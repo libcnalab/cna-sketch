@@ -6,6 +6,7 @@
 #include <sstream>
 
 #include "Hand.hpp"
+#include "core/Pdf.hpp"
 #include "core/Colors.hpp"
 #include "core/Commands.hpp"
 #include "core/Edit.hpp"
@@ -416,4 +417,40 @@ TEST(Export, TheWholeLibrary)
         EXPECT_LT(distance(box.low, gltf.box.low), 1e-3) << entry.name;
         EXPECT_LT(distance(box.high, gltf.box.high), 1e-3) << entry.name;
     }
+}
+
+TEST(Pdf, KeepsAScaleOnThePage)
+{
+    // A4 lying, 10 mm around: 277 x 190 mm for the picture.
+    const pdf::Sheet scaled = pdf::layOut(210, 297, true, 10, 1.5, 50);
+    EXPECT_DOUBLE_EQ(scaled.pageWidth, 297);
+    EXPECT_DOUBLE_EQ(scaled.width, 277);
+    ASSERT_TRUE(scaled.shownHeight);
+    EXPECT_DOUBLE_EQ(*scaled.shownHeight, 190 * 50);
+    EXPECT_NEAR(static_cast<double>(scaled.pixelsWide) / scaled.pixelsHigh, 277.0 / 190, 1e-3);
+    // Without a scale the whole view is on it, in the middle.
+    const pdf::Sheet fitting = pdf::layOut(210, 297, false, 10, 2, std::nullopt);
+    EXPECT_DOUBLE_EQ(fitting.width, 190);
+    EXPECT_DOUBLE_EQ(fitting.height, 95);
+    EXPECT_DOUBLE_EQ(fitting.y, 101);
+    EXPECT_FALSE(fitting.shownHeight);
+    EXPECT_THROW((void)pdf::layOut(15, 15, false, 10, 1, std::nullopt), std::runtime_error);
+}
+
+TEST(Pdf, HasAPageAndAPicture)
+{
+    const Image image{2, 1, {255, 0, 0, 255, 0, 0, 0, 0}};
+    const Bytes file = pdf::write(pdf::layOut(210, 297, false, 10, 2, std::nullopt), image, "D\u016fm");
+    const std::string text(file.begin(), file.end());
+    EXPECT_TRUE(text.starts_with("%PDF-1.4\n"));
+    EXPECT_NE(text.find("/MediaBox [0 0 595.276 841.890]"), std::string::npos);
+    EXPECT_NE(text.find("/Title <FEFF0044016F006D>"), std::string::npos);
+    // The table of the objects has to be right, or no reader opens it.
+    for (int i = 1; i <= 6; ++i)
+    {
+        const auto line = text.find("0000000000 65535 f \n") + static_cast<std::size_t>(20 * i);
+        const auto at = static_cast<std::size_t>(std::stoul(text.substr(line, 10)));
+        EXPECT_EQ(text.substr(at, 7), std::to_string(i) + " 0 obj");
+    }
+    EXPECT_THROW((void)pdf::write({}, {}, ""), std::runtime_error);
 }

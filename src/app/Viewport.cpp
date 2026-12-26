@@ -221,10 +221,11 @@ namespace sketch::app
 
     sketch::Image Viewport::draw(Microsoft::Xna::Framework::Graphics::GraphicsDevice& device, const Shot& shot)
     {
-        constexpr int LARGEST = 8192;
-        const int times = shot.smooth && std::max(shot.width, shot.height) * 2 <= LARGEST ? 2 : 1;
+        // Twice as large takes four times the memory; pictures that are huge anyway do without.
+        constexpr std::int64_t MOST_PIXELS = 72'000'000;
+        const int times = shot.smooth && std::int64_t{4} * shot.width * shot.height <= MOST_PIXELS ? 2 : 1;
         const int width = shot.width * times, height = shot.height * times;
-        Picture picture{editor_.document, editor_.shapes(), editor_.camera(), editor_.surroundings, nullptr, height / std::max(1.0, getHeight()), false};
+        Picture picture{editor_.document, editor_.shapes(), shot.camera.value_or(editor_.camera()), editor_.surroundings, nullptr, height / std::max(1.0, getHeight()), false};
         const auto drawn = [&] {
             sketch::Image image = renderer_.snapshot(device, width, height, picture);
             return times == 1 ? image : resized(image, shot.width, shot.height);
@@ -258,30 +259,39 @@ namespace sketch::app
     {
         // As large as they are in the view, compared to its height.
         const double scale = shot.height / std::max(1.0, getHeight());
-        const std::vector<Label> notes = labels({shot.width / scale, shot.height / scale});
+        const std::vector<Label> notes = labels({shot.width / scale, shot.height / scale}, shot.camera.value_or(editor_.camera()));
         if (notes.empty())
             return;
-        auto sheet = std::make_shared<canvas::Canvas>(shot.width, shot.height);
-        auto& g = sheet->getGraphicsContext2D();
-        g.scale(scale, scale);
-        paintNotes(g, notes, false);
-        SnapshotParameters parameters;
-        parameters.setFill(paint::Color::TRANSPARENT);
-        parameters.setViewport(geometry::Rectangle2D(0, 0, shot.width, shot.height));
-        const auto over = sheet->snapshot(parameters);
-        std::vector<std::uint32_t> pixels(image.rgba.size() / 4);
-        over->getPixelReader()->getPixels(0, 0, shot.width, shot.height, image::PixelFormat::getIntArgbInstance(), std::span<std::uint32_t>(pixels), shot.width);
-        for (std::size_t i = 0; i < pixels.size(); ++i)
-        {
-            const std::uint32_t a = pixels[i] >> 24U;
-            if (a == 0)
-                continue;
-            std::uint8_t* const to = &image.rgba[i * 4];
-            const std::uint32_t under = to[3] * (255 - a) / 255, sum = a + under;
-            for (int k = 0; k < 3; ++k)
-                to[k] = static_cast<std::uint8_t>((((pixels[i] >> (16U - 8U * static_cast<unsigned>(k))) & 255U) * a + to[k] * under) / sum);
-            to[3] = static_cast<std::uint8_t>(sum);
-        }
+        // In pieces, because CNAUI draws them into targets that must not be too large.
+        constexpr int PIECE = 2048;
+        for (int top = 0; top < shot.height; top += PIECE)
+            for (int left = 0; left < shot.width; left += PIECE)
+            {
+                const int width = std::min(PIECE, shot.width - left), height = std::min(PIECE, shot.height - top);
+                auto sheet = std::make_shared<canvas::Canvas>(width, height);
+                auto& g = sheet->getGraphicsContext2D();
+                g.translate(-left, -top);
+                g.scale(scale, scale);
+                paintNotes(g, notes, false);
+                SnapshotParameters parameters;
+                parameters.setFill(paint::Color::TRANSPARENT);
+                parameters.setViewport(geometry::Rectangle2D(0, 0, width, height));
+                const auto over = sheet->snapshot(parameters);
+                std::vector<std::uint32_t> pixels(static_cast<std::size_t>(width) * static_cast<std::size_t>(height));
+                over->getPixelReader()->getPixels(0, 0, width, height, image::PixelFormat::getIntArgbInstance(), std::span<std::uint32_t>(pixels), width);
+                for (std::size_t i = 0; i < pixels.size(); ++i)
+                {
+                    const std::uint32_t a = pixels[i] >> 24U;
+                    if (a == 0)
+                        continue;
+                    const std::size_t x = static_cast<std::size_t>(left) + i % static_cast<std::size_t>(width), y = static_cast<std::size_t>(top) + i / static_cast<std::size_t>(width);
+                    std::uint8_t* const to = &image.rgba[(y * static_cast<std::size_t>(shot.width) + x) * 4];
+                    const std::uint32_t under = to[3] * (255 - a) / 255, sum = a + under;
+                    for (int k = 0; k < 3; ++k)
+                        to[k] = static_cast<std::uint8_t>((((pixels[i] >> (16U - 8U * static_cast<unsigned>(k))) & 255U) * a + to[k] * under) / sum);
+                    to[3] = static_cast<std::uint8_t>(sum);
+                }
+            }
     }
 
     void Viewport::updateCursor()
@@ -305,12 +315,12 @@ namespace sketch::app
         }
     }
 
-    std::vector<Viewport::Label> Viewport::labels(Vec2 size) const
+    std::vector<Viewport::Label> Viewport::labels(Vec2 size, const sketch::Camera& camera) const
     {
         const Model& model = editor_.document.model();
-        const Projection projection(editor_.camera(), size.x, size.y);
+        const Projection projection(camera, size.x, size.y);
         std::vector<Label> all;
-        walk(editor_.document, editor_.camera(), editor_.surroundings, [&](const Place& place) {
+        walk(editor_.document, camera, editor_.surroundings, [&](const Place& place) {
             const Definition& d = model.definition(place.definition);
             const bool active = place.where == Place::Where::Active;
             for (const Id n : d.notes.ids())
@@ -358,7 +368,7 @@ namespace sketch::app
     {
         const Overlay overlay = editor_.overlay();
         const Projection projection = editor_.projection();
-        const std::vector<Label> notes = labels(editor_.size());
+        const std::vector<Label> notes = labels(editor_.size(), editor_.camera());
 
         // What is empty and was empty needs no painting.
         const bool empty = overlay.dots.empty() && !overlay.tip && !overlay.rectangle && notes.empty();

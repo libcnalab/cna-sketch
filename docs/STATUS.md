@@ -10,11 +10,11 @@ SketchUp 8; the lists below say what is missing.
 | M2 | circle, arc, polygon, freehand, move, rotate, scale, offset, follow me, tape measure, protractor | done |
 | M3 | groups, components, materials, textures, layers, outliner, entity info | done, but for what is listed below |
 | M4 | styles, shadows, fog, sections, scenes, animation, dimensions, text, walk | done, but for what is listed below |
-| M5 | openings of doors and windows, export to PNG, OBJ and glTF, Intersect Faces, solid tools, axes; 3D text, terrain, import of OBJ | done |
+| M5 | openings of doors and windows, export to PNG, PDF, OBJ and glTF, printing, Intersect Faces, solid tools, axes; 3D text, terrain, import of OBJ | done |
 
 ## How it was tested
 
-- 203 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
+- 205 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
 - By eye, in a private X server with software OpenGL (`tools/run_in_window.sh`): drawing and typed dimensions, most tools, all panels, styles,
   shadows, fog, sections, scenes and their animation, components, opening and saving.
 - By eye, for Materials, Components and Styles: choosing and applying from the library, the color wheel, tinted textures, opacity, both ways of
@@ -29,6 +29,8 @@ SketchUp 8; the lists below say what is missing.
   the pages of Model Info, choosing shortcuts.
 - By eye: writing and changing texts in the view, dimensions of edges and circles, their following a push/pull, places of their numbers,
   Entity Info of a circle, turning a group with the crosses of Move, moving tool bars.
+- By eye: export of a PDF; printing, with a program in the place of `lp` that only keeps the file. A box of 2000 mm printed 1 : 20 measures
+  100 mm on the page. Nothing was sent to a real printer.
 - Only by tests: Create Group from Slice, dividing edges, Reset Scale, Reset Skew, another radius or number of segments for a curve,
   dimensions of arcs, changing a dimension from radius to diameter,
   hiding texts, dimensions, guides and section planes; From Contours, Drape, Add Detail, Flip Edge; OBJ files from other programs than this one were not tried but for small ones
@@ -50,6 +52,8 @@ Known limits of what is new:
 - Solid tools need groups without groups inside. Where the result would touch itself along an edge only, they say so and change nothing.
 - An opening is cut where the component lies in the plane of the face; a far side of the wall is opened, too, if the component reaches it.
 - Exports have no texts, dimensions, shadows or section cuts, but for the picture, which shows what the view shows.
+- Printing puts one page on paper, as a picture of 200 dots per inch; there is no printing over several sheets. It needs CUPS, so not on Windows,
+  where a PDF can be exported and printed by another program.
 - Dimensions and texts have a size and a color, one for all of a model, but always the same font.
 - Two-point perspective ends when the view is turned; a circle or an arc cannot be divided, only edges.
 - 3D text uses the fonts that are installed. Fonts are not kept in the file: the letters are faces like others.

@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: MIT
 #include "app/Exports.hpp"
 
+#include <array>
+#include <cmath>
+
 #include "app/Configuration.hpp"
 #include "app/Dialogs.hpp"
 #include "app/Files.hpp"
+#include "app/Printing.hpp"
 #include "core/Commands.hpp"
 #include "core/Export.hpp"
 #include "core/File.hpp"
@@ -118,7 +122,7 @@ namespace sketch::app
         if (!path)
             return;
         editor_.tool().cancel();
-        viewport_.take({width_, static_cast<int>(*h), transparent_, smooth_}, [this, path = *path](const sketch::Image& image, const std::string& reason) {
+        viewport_.take({width_, static_cast<int>(*h), transparent_, smooth_, std::nullopt}, [this, path = *path](const sketch::Image& image, const std::string& reason) {
             try
             {
                 if (!reason.empty())
@@ -130,6 +134,133 @@ namespace sketch::app
             {
                 fail("\"" + utf8(path.filename()) + "\" cannot be exported.", error.what());
             }
+        });
+    }
+
+    std::pair<std::shared_ptr<VBox>, std::function<std::optional<Exports::Page>()>> Exports::askPage()
+    {
+        struct Paper
+        {
+            const char* name;
+            double width, height;
+        };
+        static constexpr std::array PAPERS{Paper{"A4", 210, 297}, Paper{"A3", 297, 420}, Paper{"A5", 148, 210}, Paper{"Letter", 215.9, 279.4}, Paper{"Legal", 215.9, 355.6}};
+        const double shape = std::max(1.0, viewport_.getWidth()) / std::max(1.0, viewport_.getHeight());
+        std::vector<std::string> names;
+        for (const Paper& one : PAPERS)
+            names.emplace_back(one.name);
+        auto paper = dialogs::choice(names, paper_), way = dialogs::choice({"Portrait", "Landscape"}, shape > 1 ? 1 : 0);
+        auto white = option("White instead of sky and ground", white_);
+        auto scale = std::make_shared<TextField>(scale_);
+        scale->setPrefColumnCount(6);
+        scale->setPromptText("fits");
+        const bool parallel = !editor_.camera().perspective;
+        scale->setDisable(!parallel);
+        auto box = std::make_shared<VBox>(8);
+        box->getChildren().addAll(line("Paper", paper), line("Page", way), line("Scale  1 :", scale, parallel ? "empty: as large as it fits" : "only without perspective"), white);
+        return {box, [this, paper, way, white, scale, shape, parallel]() -> std::optional<Page> {
+                    std::optional<double> times;
+                    if (const std::string text = scale->getText(); parallel && !text.empty())
+                    {
+                        times = parseNumber(text);
+                        if (!times || *times < 0.001 || *times > 1e7)
+                        {
+                            fail("This is no scale.", "\"" + text + "\" is no number. Write 50 for 1 : 50.");
+                            return std::nullopt;
+                        }
+                    }
+                    if (parallel)
+                        scale_ = scale->getText();
+                    paper_ = dialogs::chosenIn(*paper);
+                    white_ = white->isSelected();
+                    const Paper& one = PAPERS[static_cast<std::size_t>(paper_)];
+                    return Page{pdf::layOut(one.width, one.height, dialogs::chosenIn(*way) == 1, 10, shape, times), one.name};
+                }};
+    }
+
+    void Exports::drawPage(const Page& page, const std::string& title, std::function<void(const Bytes&)> done)
+    {
+        editor_.tool().cancel();
+        Viewport::Shot shot{page.sheet.pixelsWide, page.sheet.pixelsHigh, white_, true, std::nullopt};
+        if (page.sheet.shownHeight)
+        {
+            shot.camera = editor_.camera();
+            shot.camera->height = *page.sheet.shownHeight;
+        }
+        viewport_.take(shot, [this, sheet = page.sheet, title, done = std::move(done)](const sketch::Image& image, const std::string& reason) {
+            try
+            {
+                if (!reason.empty())
+                    throw std::runtime_error(reason);
+                done(pdf::write(sheet, image, title));
+            }
+            catch (const std::exception& error)
+            {
+                fail("The page cannot be made.", error.what());
+            }
+        });
+    }
+
+    void Exports::pdf(const std::filesystem::path& model)
+    {
+        const auto [box, chosen] = askPage();
+        if (!dialogs::ask(stage_, "Export a PDF", box))
+            return;
+        const auto page = chosen();
+        if (!page)
+            return;
+        const auto path = files::askSave(stage_, "Export a PDF", {"PDF", {".pdf"}, "exports"}, utf8(named(model, ".pdf")));
+        if (!path)
+            return;
+        drawPage(*page, utf8(path->stem()), [this, path = *path](const Bytes& file) {
+            file::writeBytes(path, file);
+            tell("Exported \"" + utf8(path.filename()) + "\".");
+        });
+    }
+
+    void Exports::print(const std::filesystem::path& model)
+    {
+        const auto [box, chosen] = askPage();
+        std::vector<std::string> names{"Default printer"};
+        const auto all = printing::printers();
+        names.insert(names.end(), all.begin(), all.end());
+        auto printer = dialogs::choice(names, printer_ < static_cast<int>(names.size()) ? printer_ : 0);
+        auto copies = std::make_shared<TextField>("1");
+        copies->setPrefColumnCount(4);
+        box->getChildren().add(0, line("Printer", printer));
+        box->getChildren().add(line("Copies", copies));
+        if (!dialogs::ask(stage_, "Print", box))
+            return;
+        const auto page = chosen();
+        if (!page)
+            return;
+        const auto count = parseNumber(copies->getText());
+        if (!count || *count < 1 || *count > 999 || *count != std::floor(*count))
+        {
+            fail("It cannot be printed.", "The number of copies is a number from 1 to 999.");
+            return;
+        }
+        printer_ = dialogs::chosenIn(*printer);
+        const std::string title = utf8(named(model, "")), to = printer_ == 0 ? "" : names[static_cast<std::size_t>(printer_)];
+        drawPage(*page, title, [this, title, to, paper = page->paper, count = static_cast<int>(*count)](const Bytes& file) {
+            // The printing system takes a copy, so the file is of no use afterwards.
+            const auto path = configurationFile("print.pdf");
+            file::writeBytes(path, file);
+            const auto remove = [&] {
+                std::error_code ignored;
+                std::filesystem::remove(path, ignored);
+            };
+            try
+            {
+                printing::send(path, to, paper, title, count);
+            }
+            catch (...)
+            {
+                remove();
+                throw;
+            }
+            remove();
+            tell("Sent to " + (to.empty() ? std::string("the printer") : "\"" + to + "\"") + ".");
         });
     }
 

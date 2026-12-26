@@ -507,6 +507,19 @@ namespace sketch
         const Style& style = model.style;
         const Projection projection(picture.camera, width, height);
         const Camera& camera = projection.camera();
+        // From the whole picture to the part of it that is drawn.
+        const Picture::Part part = picture.part.value_or(Picture::Part{0, 0, width, height});
+        const double partX = static_cast<double>(width) / part.width, partY = static_cast<double>(height) / part.height;
+        const double moveX = (width - 2.0 * part.x) / part.width - 1, moveY = 1 - (height - 2.0 * part.y) / part.height;
+        const auto cropped = [&](const Matrix& clip) {
+            Matrix crop{};
+            crop[0] = partX;
+            crop[5] = partY;
+            crop[10] = crop[15] = 1;
+            crop[12] = moveX;
+            crop[13] = moveY;
+            return clip * crop;
+        };
         const Color selected = style.selected, selectedDots{selected.r, selected.g, selected.b, 200};
         for (auto& [key, texture] : d.textures)
             texture.used = false;
@@ -561,7 +574,7 @@ namespace sketch
         Matrix toClip = projection.viewMatrix();
         toClip[12] = toClip[13] = toClip[14] = 0; // positions are relative to the eye already
         const Matrix turn = toClip;
-        toClip = toClip * projection.projectionMatrix(nearest, farthest);
+        toClip = cropped(toClip * projection.projectionMatrix(nearest, farthest));
 
         const auto common = [&](gfx::ShaderEffect& effect) {
             Device::set(effect, "ToClip", toClip);
@@ -654,7 +667,7 @@ namespace sketch
                 corners[i].position[0] = static_cast<float>(x * 2 - 1);
                 corners[i].position[1] = static_cast<float>(1 - y * 2);
                 // Not of length one: these change evenly over the picture.
-                const Ray ray = projection.ray({x * width, y * height});
+                const Ray ray = projection.ray({part.x + x * part.width, part.y + y * part.height});
                 put(corners[i].ray, ray.direction / dot(ray.direction, forward));
             }
             const SkyVertex strip[] = {corners[0], corners[1], corners[2], corners[1], corners[3], corners[2]};
@@ -704,8 +717,8 @@ namespace sketch
                 for (int i = 0; i < 6; ++i)
                 {
                     const double x = i == 1 || i == 3 || i == 4 ? 1 : 0, y = i == 2 || i >= 4 ? 1 : 0;
-                    corners[i].position[0] = static_cast<float>((left + x * w) / width * 2 - 1);
-                    corners[i].position[1] = static_cast<float>(1 - (top + y * h) / height * 2);
+                    corners[i].position[0] = static_cast<float>(((left + x * w) / width * 2 - 1) * partX + moveX);
+                    corners[i].position[1] = static_cast<float>((1 - (top + y * h) / height * 2) * partY + moveY);
                     put(corners[i].ray, {x * across, y * down, 0});
                 }
                 gfx::VertexBuffer buffer(graphics, skyLayout(), 6, gfx::BufferUsage::WriteOnly);
@@ -754,7 +767,7 @@ namespace sketch
                 common(*d.edges);
                 Device::set(*d.edges, "ToClip", clip);
                 Device::set(*d.edges, "ToEye", still);
-                d.edges->SetUniformVec2("Viewport", static_cast<float>(width), static_cast<float>(height));
+                d.edges->SetUniformVec2("Viewport", static_cast<float>(part.width), static_cast<float>(part.height));
                 Device::set(*d.edges, "EdgeColors", 0);
                 Device::set(*d.edges, "ProfileWidth", 0.0);
                 Device::set(*d.edges, "Extension", 0.0);
@@ -791,7 +804,7 @@ namespace sketch
         if (style.showAxes)
         {
             const double far = std::max(1e7, farthest * 50);
-            drawAxes(turn * projection.projectionMatrix(camera.perspective ? 1.0 : -far, far), far, 0);
+            drawAxes(cropped(turn * projection.projectionMatrix(camera.perspective ? 1.0 : -far, far)), far, 0);
         }
 
         // ---- faces ----
@@ -956,7 +969,7 @@ namespace sketch
             graphics.setRasterizerStateProperty(gfx::RasterizerState::CullNone);
             Device::apply(effect);
             common(effect);
-            effect.SetUniformVec2("Viewport", static_cast<float>(width), static_cast<float>(height));
+            effect.SetUniformVec2("Viewport", static_cast<float>(part.width), static_cast<float>(part.height));
             Device::set(effect, "EdgeColor", behind ? Color{style.edge.r, style.edge.g, style.edge.b, 90} : style.edge);
             Device::set(effect, "EdgeColors", style.edgeColors == Style::EdgeColors::ByAxis ? 2 : 0);
             Device::set(effect, "Width", scale);
@@ -1254,17 +1267,46 @@ namespace sketch
     {
         const auto bound = graphics.GetRenderTargets();
         const auto viewport = graphics.getViewportProperty();
-        gfx::RenderTarget2D target(graphics, width, height, false, gfx::SurfaceFormat::Color, gfx::DepthFormat::Depth24Stencil8, 0, gfx::RenderTargetUsage::DiscardContents);
-        graphics.SetRenderTarget(&target);
-        graphics.setViewportProperty(gfx::Viewport(0, 0, width, height));
-        draw(graphics, width, height, picture);
-        if (bound.empty())
-            graphics.SetRenderTarget(nullptr);
-        else
-            graphics.SetRenderTargets(bound);
-        graphics.setViewportProperty(viewport);
+        // More than this no target of CNA may have.
+        constexpr int LARGEST = 4096;
         Image image{width, height, std::vector<std::uint8_t>(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4)};
-        target.GetData(image.rgba.data(), static_cast<int>(image.rgba.size()));
+        const auto back = [&] {
+            if (bound.empty())
+                graphics.SetRenderTarget(nullptr);
+            else
+                graphics.SetRenderTargets(bound);
+            graphics.setViewportProperty(viewport);
+        };
+        for (int top = 0; top < height; top += LARGEST)
+            for (int left = 0; left < width; left += LARGEST)
+            {
+                const int w = std::min(LARGEST, width - left), h = std::min(LARGEST, height - top);
+                gfx::RenderTarget2D target(graphics, w, h, false, gfx::SurfaceFormat::Color, gfx::DepthFormat::Depth24Stencil8, 0, gfx::RenderTargetUsage::DiscardContents);
+                graphics.SetRenderTarget(&target);
+                graphics.setViewportProperty(gfx::Viewport(0, 0, w, h));
+                Picture piece = picture;
+                piece.part = Picture::Part{left, top, w, h};
+                try
+                {
+                    draw(graphics, width, height, piece);
+                }
+                catch (...)
+                {
+                    back();
+                    throw;
+                }
+                back();
+                if (w == width && h == height)
+                {
+                    target.GetData(image.rgba.data(), static_cast<int>(image.rgba.size()));
+                    break;
+                }
+                std::vector<std::uint8_t> pixels(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4);
+                target.GetData(pixels.data(), static_cast<int>(pixels.size()));
+                const std::size_t row = static_cast<std::size_t>(w) * 4;
+                for (int y = 0; y < h; ++y)
+                    std::copy_n(&pixels[static_cast<std::size_t>(y) * row], row, &image.rgba[(static_cast<std::size_t>(top + y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(left)) * 4]);
+            }
         return image;
     }
 }

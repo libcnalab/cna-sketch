@@ -27,6 +27,7 @@ A module uses only those below it. `core` and `tools` are plain C++ and hold all
   exports ask for the faces with their openings, so that a window that is moved leaves no hole behind.
 - **`Solids`** joins solid bodies: both get edges where they meet, then every face is wholly inside the other body, outside or on it, and is kept
   or not. `Intersect Faces` uses the same lines. **`Export`** writes OBJ and glTF, **`Smooth`** has the normals of soft edges for it and for the renderer.
+  **`Pdf`** lays a picture out on a page, to a scale if wanted, and writes it as a PDF file.
 - **`ObjImport`** reads OBJ: it joins equal points, then the pieces of flat surfaces group by group, so that large files stay quick. **`Lettering`** gets
   outlines of letters from FreeType and makes faces of them.
 - **`Terrain`** triangulates between points and given lines (Delaunay), and works on meshes seen from above. `Drape` cuts the ground with upright
@@ -52,6 +53,9 @@ The shaders are GLSL, so the program needs one of CNA's OpenGL renderers.
 
 `Shortcuts` goes through the menus, so every entry can get another key; only what differs from the usual keys is kept in the settings. Templates are
 `.csk` files in the folder of the settings.
+
+Pictures may be larger than a target of CNA (4096 pixels): `SceneRenderer::snapshot` draws them in parts, each with its piece of the projection,
+and `Viewport` paints the texts over them in pieces, too. `Printing` hands a PDF to `lp`, without a shell in between.
 
 `Viewport` puts a `CnaView` (a node in which the application draws with CNA) under a `Canvas` for what is flat: numbers, texts, tips. `MainWindow`
 has menus, scene tabs, the measurement box and keys; its tool bars are in `Bars.cpp`, commands that ask for something in `Actions.cpp`. What the user

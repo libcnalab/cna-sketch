@@ -28,6 +28,7 @@ namespace sketch::app
             int width = 1920, height = 1080;
             bool transparent = false; ///< nothing is behind the model
             bool smooth = true;       ///< drawn twice as large first
+            std::optional<sketch::Camera> camera; ///< another one than that of the view
         };
         /// The view as a picture of any size, with its texts, but without what is selected. It is known after the next
         /// picture; empty, with a reason, if it could not be drawn.
@@ -55,7 +56,7 @@ namespace sketch::app
             std::optional<sketch::Color> color;
         };
         /// As they are seen in a view of this size.
-        [[nodiscard]] std::vector<Label> labels(Vec2 size) const;
+        [[nodiscard]] std::vector<Label> labels(Vec2 size, const sketch::Camera& camera) const;
         void paintNotes(canvas::GraphicsContext& g, const std::vector<Label>& all, bool withSelection) const;
         void putNotes(sketch::Image& image, const Shot& shot);
         [[nodiscard]] sketch::Image draw(Microsoft::Xna::Framework::Graphics::GraphicsDevice& device, const Shot& shot);

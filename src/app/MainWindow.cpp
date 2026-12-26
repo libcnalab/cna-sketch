@@ -268,7 +268,7 @@ namespace sketch::app
         auto file = menuOf("_File", {item("New", "Shortcut+N", later([this] { newModel(); })), item("Open...", "Shortcut+O", later([this] { openModel(); })), recent_, line(),
                                      item("Save", "Shortcut+S", later([this] { (void)save(); })), item("Save As...", "Shortcut+Shift+S", later([this] { (void)saveAs(); })), item("Save A Copy As...", "", later([this] { saveCopy(); })), item("Save As Template...", "", [this] { saveTemplate(); }),
                                      item("Revert", "", later([this] { revert(); }), [this] { return !path_.empty() && editor_.document.isModified(); }), line(), item("Import...", "", later([this] { import(); })),
-                                     menuOf("Export", {item("Picture (PNG)...", "", later([this] { exports_->picture(path_); })), line(), item("Wavefront OBJ...", "", later([this] { exports_->obj(path_); })), item("glTF...", "", later([this] { exports_->gltf(path_); }))}), line(),
+                                     menuOf("Export", {item("Picture (PNG)...", "", later([this] { exports_->picture(path_); })), item("PDF...", "", later([this] { exports_->pdf(path_); })), line(), item("Wavefront OBJ...", "", later([this] { exports_->obj(path_); })), item("glTF...", "", later([this] { exports_->gltf(path_); }))}), line(), item("Print...", "Shortcut+P", later([this] { exports_->print(path_); })), line(),
                                      item("Exit", "Shortcut+Q", later([this] {
                                               if (mayClose())
                                                   application::Platform::exit();

@@ -27,7 +27,8 @@ a trademark of its owner, who has nothing to do with this program.
   section planes, scenes with animated transitions, walking and looking around, perspective with two vanishing points.
 - **One's own ways**: keys for every command of the menus, one's own drawings as templates for new ones.
 - **Importing**: Wavefront OBJ with materials and textures, other `.csk` models as components.
-- **Exporting**: pictures (PNG, in any size, also with a transparent background), Wavefront OBJ, glTF.
+- **Exporting**: pictures (PNG, in any size, also with a transparent background), PDF, Wavefront OBJ, glTF.
+- **Printing**: on a page of any usual size, without perspective also to a scale such as 1 : 50. It needs CUPS (Linux, macOS).
 - **Measuring**: axes that can be placed anywhere, tape measure, protractor, guides, dimensions that follow what they measure, radius and
   diameter, texts.
 
