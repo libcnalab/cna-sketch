@@ -115,25 +115,8 @@ namespace sketch
         }
         if (entity->kind == Entity::Kind::Note || entity->kind == Entity::Kind::Dimension)
         {
-            if (clicks != 2 || !editor_.writeText)
-                return;
-            const bool note = entity->kind == Entity::Kind::Note;
-            const Id id = entity->id;
-            const Definition& d = editor_.document.activeContent();
-            const Transform world = editor_.document.activeTransform();
-            const auto box = note ? labelOf(d.notes[id], world, editor_.projection(), editor_.document.model().notation) : labelOf(d.dimensions[id], world, editor_.projection(), editor_.document.model());
-            editor_.writeText(box ? box->at : pixel, note ? d.notes[id].text : d.dimensions[id].text, [&editor = editor_, note, id](const std::string& text) {
-                if (!editor.document.exists({note ? Entity::Kind::Note : Entity::Kind::Dimension, id}))
-                    return;
-                editor.tool().cancel();
-                editor.document.begin("Edit Text");
-                if (note)
-                    editor.document.active().notes[id].text = text;
-                else
-                    editor.document.active().dimensions[id].text = text;
-                editor.document.commit();
-                editor.changed();
-            });
+            if (clicks == 2)
+                editor_.writeAgain(*entity);
             return;
         }
         const Mesh& mesh = editor_.document.activeContent().mesh;

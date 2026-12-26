@@ -56,6 +56,7 @@ namespace sketch
     struct Guide
     {
         Vec3 point, direction; ///< no direction: a point
+        bool hidden = false;
         [[nodiscard]] bool isLine() const { return direction != Vec3{}; }
     };
 
@@ -67,6 +68,7 @@ namespace sketch
         bool onScreen = false;
         Vec2 place; ///< on the screen, from 0 to 1
         Id layer = 0;
+        bool hidden = false;
     };
 
     struct Dimension
@@ -77,6 +79,7 @@ namespace sketch
         std::string text;  ///< instead of the length, if not empty; "<>" in it is the length
         Id layer = 0;
         Kind kind = Kind::Linear;
+        bool hidden = false;
         [[nodiscard]] Vec3 center() const { return kind == Kind::Diameter ? (a + b) * 0.5 : a; }
     };
 
@@ -100,6 +103,7 @@ namespace sketch
         double size = 1000;
         bool active = false;
         Id layer = 0;
+        bool hidden = false; ///< it cuts all the same
     };
 
     /// The content of the model itself, of a group or of a component.

@@ -198,11 +198,28 @@ namespace sketch::app
                     side("Back", true);
                 }
                 const auto flag = [&](const std::string& text, bool value, auto set) { box->getChildren().add(check(text, value, [this, set](bool on) { run([&] { set(on); }); })); };
-                if (!edges.empty() || !faces.empty() || !instances.empty())
+                const auto isHidden = [&](const Entity& e) {
+                    switch (e.kind)
+                    {
+                    case Entity::Kind::Edge: return d.mesh.edges[e.id].hidden;
+                    case Entity::Kind::Face: return d.mesh.faces[e.id].look.hidden;
+                    case Entity::Kind::Instance: return d.instances[e.id].hidden;
+                    case Entity::Kind::Guide: return d.guides[e.id].hidden;
+                    case Entity::Kind::Note: return d.notes[e.id].hidden;
+                    case Entity::Kind::Dimension: return d.dimensions[e.id].hidden;
+                    case Entity::Kind::Section: return d.sections[e.id].hidden;
+                    }
+                    return false;
+                };
+                // Of one text or dimension also what it says.
+                if (selection.size() == 1 && (first.kind == Entity::Kind::Note || first.kind == Entity::Kind::Dimension))
                 {
-                    const bool hidden = first.kind == Entity::Kind::Edge ? d.mesh.edges[first.id].hidden : first.kind == Entity::Kind::Face ? d.mesh.faces[first.id].look.hidden : first.kind == Entity::Kind::Instance && d.instances[first.id].hidden;
-                    flag("Hidden", hidden, [this](bool on) { commands::setHidden(document(), on); });
+                    const bool note = first.kind == Entity::Kind::Note;
+                    if (!note)
+                        box->getChildren().add(row("Length", std::make_shared<Label>(formatLength(distance(d.dimensions[first.id].a, d.dimensions[first.id].b), units))));
+                    box->getChildren().add(row("Text", button(note || !d.dimensions[first.id].text.empty() ? "Edit" : "Write Instead", [this, first] { context_.editor.writeAgain(first); })));
                 }
+                flag("Hidden", isHidden(first), [this](bool on) { commands::setHidden(document(), on); });
                 if (!instances.empty())
                     flag("Locked", d.instances[*instances.begin()].locked, [this](bool on) { commands::setLocked(document(), on); });
                 if (!edges.empty())

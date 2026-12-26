@@ -9,7 +9,7 @@ namespace sketch
 {
     namespace colors
     {
-        inline constexpr Color RED{214, 40, 40, 255}, GREEN{30, 150, 50, 255}, BLUE{40, 80, 220, 255}, MAGENTA{200, 40, 190, 255}, CYAN{0, 160, 190, 255}, BLACK{0, 0, 0, 255},
+        inline constexpr Color RED{214, 40, 40, 255}, GREEN{30, 150, 50, 255}, BLUE{40, 80, 220, 255}, MAGENTA{200, 40, 190, 255}, VIOLET{150, 70, 215, 255}, CYAN{0, 160, 190, 255}, BLACK{0, 0, 0, 255},
             ORANGE{240, 140, 20, 255};
     }
 

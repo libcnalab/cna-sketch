@@ -430,3 +430,35 @@ TEST(Section, OnAFaceTakesTheFaceAway)
     ASSERT_TRUE(after) << "one looks into the box";
     EXPECT_GT(after->point.y, 1);
 }
+
+TEST(MoveTool, TurnsAGroupByTheCrossesOnItsSides)
+{
+    Hand hand;
+    hand.box(200, 100, 80);
+    Document& document = hand.editor.document;
+    hand.editor.selectAll();
+    commands::makeInstance(document, Definition::Kind::Group, "");
+    hand.editor.selectNone();
+    const Id group = *document.activeContent().instances.ids().begin();
+    hand.use(ToolKind::Move);
+    // On the top, beside its right end.
+    hand.move({120, 50, 80});
+    hand.click({180, 50, 80});
+    EXPECT_EQ(hand.editor.tool().measureLabel(), "Angle");
+    hand.move({100, 200, 80});
+    ASSERT_TRUE(hand.type("90"));
+    const Transform at = document.activeContent().instances[group].at;
+    EXPECT_TRUE(same(at.point({100, 50, 80}), {100, 50, 80}));
+    EXPECT_TRUE(same(at.point({200, 50, 80}), {100, 150, 80}));
+    EXPECT_TRUE(document.selection().empty());
+    // Another number instead, and it can be taken back as one step.
+    ASSERT_TRUE(hand.type("30"));
+    EXPECT_NEAR(document.activeContent().instances[group].at.vector(X_AXIS).x, std::cos(std::numbers::pi / 6), 1e-9);
+    hand.editor.undo();
+    EXPECT_TRUE(document.activeContent().instances[group].at.isIdentity());
+    // Elsewhere on the group it is moved as ever.
+    hand.click({120, 60, 80});
+    hand.move({160, 60, 80});
+    ASSERT_TRUE(hand.type("50"));
+    EXPECT_NEAR(document.activeContent().instances[group].at.t.x, 50, 1e-6);
+}

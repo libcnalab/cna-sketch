@@ -99,9 +99,10 @@ namespace sketch
             for (std::size_t i = 0; i < edges.size(); ++i)
             {
                 const EdgeHit& e = edges[i];
-                offer(e.a, Snap::Kind::Endpoint, POINT_RADIUS, "Endpoint", colors::GREEN);
-                offer(e.b, Snap::Kind::Endpoint, POINT_RADIUS, "Endpoint", colors::GREEN);
-                offer(lerp(e.a, e.b, 0.5), Snap::Kind::Midpoint, LINE_RADIUS, "Midpoint", colors::CYAN);
+                const char* const end = e.isActive() ? "Endpoint" : "Endpoint in Group";
+                offer(e.a, Snap::Kind::Endpoint, POINT_RADIUS, end, e.isActive() ? colors::GREEN : colors::VIOLET);
+                offer(e.b, Snap::Kind::Endpoint, POINT_RADIUS, end, e.isActive() ? colors::GREEN : colors::VIOLET);
+                offer(lerp(e.a, e.b, 0.5), Snap::Kind::Midpoint, LINE_RADIUS, e.isActive() ? "Midpoint" : "Midpoint in Group", e.isActive() ? colors::CYAN : colors::VIOLET);
                 // Edges of different groups cross without a common vertex.
                 for (std::size_t k = 0; k < i && i < 24; ++k)
                     if (const auto near = nearestOfLines(e.a, e.b - e.a, edges[k].a, edges[k].b - edges[k].a);
@@ -121,6 +122,8 @@ namespace sketch
                     const Definition& d = view.document().model().definition(place.definition);
                     for (const Id g : d.guides.ids())
                     {
+                        if (!isShown(view.document().model(), d.guides[g]))
+                            continue;
                         const Vec3 p = place.world.point(d.guides[g].point);
                         if (!d.guides[g].isLine())
                             offer(p, Snap::Kind::GuidePoint, POINT_RADIUS, "Guide Point", colors::BLACK);
@@ -179,7 +182,7 @@ namespace sketch
             snap.kind = Snap::Kind::Edge;
             snap.point = e.point;
             snap.tip = e.isActive() ? "On Edge" : "On Edge in Group";
-            snap.color = colors::RED;
+            snap.color = e.isActive() ? colors::RED : colors::VIOLET;
             snap.direction = normalized(e.b - e.a);
             return snap;
         };
@@ -188,7 +191,7 @@ namespace sketch
             snap.kind = Snap::Kind::Face;
             snap.point = f.point;
             snap.tip = f.isActive() ? "On Face" : "On Face in Group";
-            snap.color = colors::BLUE;
+            snap.color = f.isActive() ? colors::BLUE : colors::VIOLET;
             snap.plane = f.plane;
             snap.face = f.isActive() ? f.face : NONE;
             return snap;

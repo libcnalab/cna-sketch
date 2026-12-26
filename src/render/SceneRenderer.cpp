@@ -1011,6 +1011,8 @@ namespace sketch
                 for (const Id g : definition.guides.ids())
                 {
                     const Guide& guide = definition.guides[g];
+                    if (!isShown(model, guide))
+                        continue;
                     const Vec3 p = place.world.point(guide.point);
                     const bool chosen = picture.selection && place.where == Place::Where::Active && document.isSelected({Entity::Kind::Guide, g});
                     const Color color = chosen ? selected : style.guides;
@@ -1057,7 +1059,7 @@ namespace sketch
             for (const Id n : definition.notes.ids())
             {
                 const Note& note = definition.notes[n];
-                if (note.onScreen || length(note.offset) < TOLERANCE || !model.isLayerVisible(note.layer))
+                if (note.onScreen || length(note.offset) < TOLERANCE || !isShown(model, note))
                     continue;
                 const Vec3 a = place.world.point(note.anchor), text = place.world.point(note.anchor + note.offset);
                 // The end at the text comes nearer to the viewer, which is not seen, so that the line does not run into
@@ -1073,7 +1075,7 @@ namespace sketch
             for (const Id n : definition.dimensions.ids())
             {
                 const Dimension& one = definition.dimensions[n];
-                if (!model.isLayerVisible(one.layer))
+                if (!isShown(model, one))
                     continue;
                 const bool chosen = picture.selection && place.where == Place::Where::Active && document.isSelected({Entity::Kind::Dimension, n});
                 const Color color = chosen ? selected : notation.dimensionColor.value_or(inkOn(style.background));
@@ -1149,7 +1151,7 @@ namespace sketch
                 for (const Id s : definition.sections.ids())
                 {
                     const Section& section = definition.sections[s];
-                    if (!model.isLayerVisible(section.layer))
+                    if (!isShown(model, section))
                         continue;
                     const bool chosen = picture.selection && place.where == Place::Where::Active && document.isSelected({Entity::Kind::Section, s});
                     const Color color = chosen ? selected : section.active ? style.activeSection : style.inactiveSection;

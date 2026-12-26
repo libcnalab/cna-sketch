@@ -75,6 +75,10 @@ namespace sketch
     [[nodiscard]] Transform placeOf(const Instance& instance, const Definition& definition, const Transform& parent, const Camera& camera);
     [[nodiscard]] bool isShown(const Model& model, const Edge& edge);
     [[nodiscard]] bool isShown(const Model& model, const Face& face);
+    [[nodiscard]] bool isShown(const Model& model, const Guide& guide);
+    [[nodiscard]] bool isShown(const Model& model, const Note& note);
+    [[nodiscard]] bool isShown(const Model& model, const Dimension& dimension);
+    [[nodiscard]] bool isShown(const Model& model, const Section& section);
 
     struct FaceHit
     {

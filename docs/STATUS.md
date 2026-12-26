@@ -14,7 +14,7 @@ SketchUp 8; the lists below say what is missing.
 
 ## How it was tested
 
-- 200 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
+- 203 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
 - By eye, in a private X server with software OpenGL (`tools/run_in_window.sh`): drawing and typed dimensions, most tools, all panels, styles,
   shadows, fog, sections, scenes and their animation, components, opening and saving.
 - By eye, for Materials, Components and Styles: choosing and applying from the library, the color wheel, tinted textures, opacity, both ways of
@@ -28,9 +28,10 @@ SketchUp 8; the lists below say what is missing.
   click offers for faces, edges and curves; two-point perspective, areas, templates, section planes on a face,
   the pages of Model Info, choosing shortcuts.
 - By eye: writing and changing texts in the view, dimensions of edges and circles, their following a push/pull, places of their numbers,
-  Entity Info of a circle.
+  Entity Info of a circle, turning a group with the crosses of Move.
 - Only by tests: Create Group from Slice, dividing edges, Reset Scale, Reset Skew, another radius or number of segments for a curve,
-  dimensions of arcs, changing a dimension from radius to diameter; From Contours, Drape, Add Detail, Flip Edge; OBJ files from other programs than this one were not tried but for small ones
+  dimensions of arcs, changing a dimension from radius to diameter,
+  hiding texts, dimensions, guides and section planes; From Contours, Drape, Add Detail, Flip Edge; OBJ files from other programs than this one were not tried but for small ones
   written by hand.
 - Only by tests: replacing components, `.cskm` and `.csks`, unique textures, Outer Shell, Trim, Split, Intersect (of solids), the axes of a group.
 - Only by tests, not in the window: Follow Me, Protractor, freehand and arcs, Hide Rest of Model, Hide Similar Components.

@@ -314,11 +314,11 @@ namespace sketch::app
             const Definition& d = model.definition(place.definition);
             const bool active = place.where == Place::Where::Active;
             for (const Id n : d.notes.ids())
-                if (model.isLayerVisible(d.notes[n].layer))
+                if (isShown(model, d.notes[n]))
                     if (const auto box = labelOf(d.notes[n], place.world, projection, model.notation))
                         all.push_back({*box, d.notes[n].text, active && editor_.document.isSelected({Entity::Kind::Note, n}), d.notes[n].onScreen ? model.notation.screenSize : model.notation.textSize, d.notes[n].onScreen ? model.notation.screenColor : model.notation.textColor});
             for (const Id n : d.dimensions.ids())
-                if (model.isLayerVisible(d.dimensions[n].layer))
+                if (isShown(model, d.dimensions[n]))
                     if (const auto box = labelOf(d.dimensions[n], place.world, projection, model))
                         all.push_back({*box, textOf(d.dimensions[n], place.world, model.units), active && editor_.document.isSelected({Entity::Kind::Dimension, n}), model.notation.dimensionSize, model.notation.dimensionColor});
         });

@@ -28,7 +28,8 @@ a trademark of its owner, who has nothing to do with this program.
 - **One's own ways**: keys for every command of the menus, one's own drawings as templates for new ones.
 - **Importing**: Wavefront OBJ with materials and textures, other `.csk` models as components.
 - **Exporting**: pictures (PNG, in any size, also with a transparent background), Wavefront OBJ, glTF.
-- **Measuring**: axes that can be placed anywhere, tape measure, protractor, guides, dimensions, texts.
+- **Measuring**: axes that can be placed anywhere, tape measure, protractor, guides, dimensions that follow what they measure, radius and
+  diameter, texts.
 
 A new window has one tool bar with what one needs first; the others are in View > Toolbars.
 

@@ -56,6 +56,11 @@ namespace sketch
     bool isShown(const Model& model, const Edge& edge) { return (!edge.hidden || model.style.showHidden) && model.isLayerVisible(edge.layer); }
     bool isShown(const Model& model, const Face& face) { return (!face.look.hidden || model.style.showHidden) && model.isLayerVisible(face.look.layer); }
 
+    bool isShown(const Model& model, const Guide& guide) { return model.style.showGuides && (!guide.hidden || model.style.showHidden); }
+    bool isShown(const Model& model, const Note& note) { return (!note.hidden || model.style.showHidden) && model.isLayerVisible(note.layer); }
+    bool isShown(const Model& model, const Dimension& dimension) { return (!dimension.hidden || model.style.showHidden) && model.isLayerVisible(dimension.layer); }
+    bool isShown(const Model& model, const Section& section) { return model.style.showSections && (!section.hidden || model.style.showHidden) && model.isLayerVisible(section.layer); }
+
     Transform placeOf(const Instance& instance, const Definition& definition, const Transform& parent, const Camera& camera)
     {
         const Transform world = parent * instance.at;
@@ -360,10 +365,10 @@ namespace sketch
         const Definition& active = document_.activeContent();
         const Transform world = document_.activeTransform();
         for (const Id n : active.notes.ids())
-            if (const auto box = labelOf(active.notes[n], world, projection_, model.notation); box && box->contains(pixel) && model.isLayerVisible(active.notes[n].layer))
+            if (const auto box = labelOf(active.notes[n], world, projection_, model.notation); box && box->contains(pixel) && isShown(model, active.notes[n]))
                 return Entity{Entity::Kind::Note, n};
         for (const Id n : active.dimensions.ids())
-            if (const auto box = labelOf(active.dimensions[n], world, projection_, model); box && model.isLayerVisible(active.dimensions[n].layer))
+            if (const auto box = labelOf(active.dimensions[n], world, projection_, model); box && isShown(model, active.dimensions[n]))
             {
                 if (box->contains(pixel))
                     return Entity{Entity::Kind::Dimension, n};
@@ -389,6 +394,8 @@ namespace sketch
         if (model.style.showGuides)
             for (const Id g : active.guides.ids())
             {
+                if (!isShown(model, active.guides[g]))
+                    continue;
                 const Guide& guide = active.guides[g];
                 const Vec3 p = world.point(guide.point);
                 const Vec3 reach = guide.isLine() ? normalized(world.vector(guide.direction)) * 1e6 : Vec3{};
@@ -404,6 +411,8 @@ namespace sketch
         if (model.style.showSections)
             for (const Id s : active.sections.ids())
             {
+                if (!isShown(model, active.sections[s]))
+                    continue;
                 const auto corners = cornersOf(active.sections[s]);
                 for (std::size_t i = 0; i < 4; ++i)
                     if (nearLine(world.point(corners[i]), world.point(corners[(i + 1) % 4])))
@@ -512,20 +521,24 @@ namespace sketch
         {
             const Guide& guide = active.guides[g];
             const Vec3 p = world.point(guide.point), reach = world.vector(guide.direction) * 1e6;
-            if (model.style.showGuides)
+            if (isShown(model, guide))
                 take(Entity::Kind::Guide, g, partOf(p - reach, p + reach));
         }
         for (const Id n : active.notes.ids())
-            if (const auto box = labelOf(active.notes[n], world, projection_, model.notation); box && inside(box->at) && inside(box->at + box->size))
+            if (const auto box = labelOf(active.notes[n], world, projection_, model.notation); box && isShown(model, active.notes[n]) && inside(box->at) && inside(box->at + box->size))
                 chosen.insert({Entity::Kind::Note, n});
         for (const Id n : active.dimensions.ids())
         {
+            if (!isShown(model, active.dimensions[n]))
+                continue;
             const auto [p, q] = lineOf(active.dimensions[n], world);
             take(Entity::Kind::Dimension, n, partOf(p, q));
         }
         if (model.style.showSections)
             for (const Id s : active.sections.ids())
             {
+                if (!isShown(model, active.sections[s]))
+                    continue;
                 const auto corners = cornersOf(active.sections[s]);
                 bool all = true, some = false;
                 for (std::size_t i = 0; i < 4; ++i)

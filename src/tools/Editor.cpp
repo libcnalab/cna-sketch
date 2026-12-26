@@ -610,16 +610,38 @@ namespace sketch
             if ((!d.instances[i].hidden || model.style.showHidden) && model.isLayerVisible(d.instances[i].layer))
                 all.insert({Entity::Kind::Instance, i});
         for (const Id g : d.guides.ids())
-            if (model.style.showGuides)
+            if (isShown(model, d.guides[g]))
                 all.insert({Entity::Kind::Guide, g});
         for (const Id n : d.notes.ids())
-            all.insert({Entity::Kind::Note, n});
+            if (isShown(model, d.notes[n]))
+                all.insert({Entity::Kind::Note, n});
         for (const Id n : d.dimensions.ids())
-            all.insert({Entity::Kind::Dimension, n});
+            if (isShown(model, d.dimensions[n]))
+                all.insert({Entity::Kind::Dimension, n});
         for (const Id s : d.sections.ids())
-            all.insert({Entity::Kind::Section, s});
+            if (isShown(model, d.sections[s]))
+                all.insert({Entity::Kind::Section, s});
         document.select(std::move(all));
         changed();
+    }
+
+    void Editor::writeAgain(const Entity& entity)
+    {
+        const bool note = entity.kind == Entity::Kind::Note;
+        if (!writeText || (!note && entity.kind != Entity::Kind::Dimension) || !document.exists(entity))
+            return;
+        const Definition& d = document.activeContent();
+        const Transform world = document.activeTransform();
+        const auto box = note ? labelOf(d.notes[entity.id], world, projection(), document.model().notation) : labelOf(d.dimensions[entity.id], world, projection(), document.model());
+        writeText(box ? box->at : mouse(), note ? d.notes[entity.id].text : d.dimensions[entity.id].text, [this, entity, note](const std::string& text) {
+            if (!document.exists(entity) || (note ? document.activeContent().notes[entity.id].text : document.activeContent().dimensions[entity.id].text) == text)
+                return;
+            tool().cancel();
+            document.begin("Edit Text");
+            (note ? document.active().notes[entity.id].text : document.active().dimensions[entity.id].text) = text;
+            document.commit();
+            changed();
+        });
     }
 
     void Editor::selectNone()

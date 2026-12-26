@@ -575,6 +575,11 @@ namespace sketch::app
                     });
             }
         }
+        if (selection.size() == 1 && (selection.begin()->kind == Entity::Kind::Dimension || selection.begin()->kind == Entity::Kind::Note))
+        {
+            separate();
+            add("Edit Text", [this, one = *selection.begin()] { editor_.writeAgain(one); });
+        }
         if (selection.size() == 1 && selection.begin()->kind == Entity::Kind::Dimension && content.dimensions[selection.begin()->id].kind != Dimension::Kind::Linear)
         {
             const Id id = selection.begin()->id;
@@ -588,7 +593,6 @@ namespace sketch::app
                     });
                 });
             };
-            separate();
             submenu("Type", {{"Radius", as(Dimension::Kind::Radius)}, {"Diameter", as(Dimension::Kind::Diameter)}});
         }
         if (canIntersect())

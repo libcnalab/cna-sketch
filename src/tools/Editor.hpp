@@ -91,6 +91,8 @@ namespace sketch
         /// @{
         void deleteSelection();
         void selectAll();
+        /// Lets the user change a text or what stands at a dimension, where it is.
+        void writeAgain(const Entity& entity);
         void selectNone();
         void copySelection();
         void cutSelection();

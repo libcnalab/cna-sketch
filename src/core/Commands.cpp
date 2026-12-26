@@ -538,6 +538,14 @@ namespace sketch::commands
                     d.mesh.faces[e.id].look.hidden = hidden;
                 else if (e.kind == Entity::Kind::Instance)
                     d.instances[e.id].hidden = hidden;
+                else if (e.kind == Entity::Kind::Guide)
+                    d.guides[e.id].hidden = hidden;
+                else if (e.kind == Entity::Kind::Note)
+                    d.notes[e.id].hidden = hidden;
+                else if (e.kind == Entity::Kind::Dimension)
+                    d.dimensions[e.id].hidden = hidden;
+                else if (e.kind == Entity::Kind::Section)
+                    d.sections[e.id].hidden = hidden;
             if (hidden)
                 document.select({});
         });
@@ -553,6 +561,14 @@ namespace sketch::commands
                 d.mesh.faces[f].look.hidden = false;
             for (const Id i : d.instances.ids())
                 d.instances[i].hidden = false;
+            const auto show = [](auto& all) {
+                for (const Id id : all.ids())
+                    all[id].hidden = false;
+            };
+            show(d.guides);
+            show(d.notes);
+            show(d.dimensions);
+            show(d.sections);
         });
     }
 

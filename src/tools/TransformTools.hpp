@@ -50,24 +50,39 @@ namespace sketch
     {
     public:
         using TransformTool::TransformTool;
+        void cancel() override;
+        void draw(Overlay& overlay) const override;
         bool key(Key key, bool pressed, Modifiers modifiers) override;
         bool enter(const std::string& text) override;
         [[nodiscard]] std::string status() const override;
-        [[nodiscard]] std::string measureLabel() const override { return "Length"; }
+        [[nodiscard]] std::string measureLabel() const override { return turning_ || hovered_ || (!isRunning_ && lastTurn_) ? "Angle" : "Length"; }
         [[nodiscard]] std::string measure() const override;
-        [[nodiscard]] Cursor cursor() const override { return Cursor::Move; }
+        [[nodiscard]] Cursor cursor() const override { return turning_ || hovered_ ? Cursor::Rotate : Cursor::Move; }
 
     protected:
         void clicked() override;
         void moved() override;
         void prepare(Inference::Request& request) const override;
         [[nodiscard]] std::optional<Vec3> basePoint() const override { return isRunning_ ? std::optional(from_) : std::nullopt; }
-        [[nodiscard]] Transform transformation(double times) const override { return Transform::translation(by_ * times); }
+        [[nodiscard]] Transform transformation(double times) const override { return turning_ ? Transform::rotation(turning_->center, turning_->normal, angle_ * times) : Transform::translation(by_ * times); }
 
     private:
         [[nodiscard]] Vec3 along(Vec3 by) const { return on_ ? by - *on_ * dot(by, *on_) : by; }
         Vec3 from_, by_;
         std::optional<Vec3> on_; ///< normal of the face on which it slides
+
+        /// A group or component can be turned, too: around the middle of the side of its box that is under the mouse.
+        struct Turn
+        {
+            Vec3 center, normal, arm;
+        };
+        /// The four crosses on that side, each with the turn that begins there.
+        [[nodiscard]] std::vector<std::pair<Vec3, Turn>> grips();
+        bool enterAngle(const std::string& text);
+        std::vector<std::pair<Vec3, Turn>> grips_;
+        std::optional<Turn> hovered_, turning_, lastTurn_;
+        Id over_ = NONE; ///< the instance to which the crosses belong
+        double angle_ = 0;
     };
 
     /// A protractor: a centre, a direction to begin with, and an angle. It turns things or makes a guide line.

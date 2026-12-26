@@ -223,6 +223,7 @@ namespace sketch::file
                 Json one = {{"point", out(d.guides[g].point)}};
                 if (d.guides[g].isLine())
                     one["direction"] = out(d.guides[g].direction);
+                put(one, "hidden", d.guides[g].hidden);
                 j["guides"].push_back(std::move(one));
             }
             for (const Id n : d.notes.ids())
@@ -234,6 +235,7 @@ namespace sketch::file
                 else
                     one.update({{"anchor", out(note.anchor)}, {"offset", out(note.offset)}});
                 putLayer(one, note.layer, numbers);
+                put(one, "hidden", note.hidden);
                 j["texts"].push_back(std::move(one));
             }
             for (const Id n : d.dimensions.ids())
@@ -244,6 +246,7 @@ namespace sketch::file
                 if (dimension.kind != Dimension::Kind::Linear)
                     one["kind"] = DIMENSIONS(dimension.kind);
                 putLayer(one, dimension.layer, numbers);
+                put(one, "hidden", dimension.hidden);
                 j["dimensions"].push_back(std::move(one));
             }
             for (const Id s : d.sections.ids())
@@ -253,6 +256,7 @@ namespace sketch::file
                 put(one, "name", section.name);
                 put(one, "active", section.active);
                 putLayer(one, section.layer, numbers);
+                put(one, "hidden", section.hidden);
                 j["sections"].push_back(std::move(one));
             }
             return j;
@@ -625,6 +629,7 @@ namespace sketch::file
             each("guides", [&](const json& one) {
                 Guide guide{vec3(one.at("point")), {}};
                 get(one, "direction", guide.direction);
+                get(one, "hidden", guide.hidden);
                 d.guides.add(guide);
             });
             each("texts", [&](const json& one) {
@@ -638,12 +643,14 @@ namespace sketch::file
                     note.place = {place->at(0).get<double>(), place->at(1).get<double>()};
                 }
                 note.layer = optionalIndex(one, "layer", counts.layers, 0);
+                get(one, "hidden", note.hidden);
                 d.notes.add(std::move(note));
             });
             each("dimensions", [&](const json& one) {
                 Dimension dimension{vec3(one.at("from")), vec3(one.at("to")), vec3(one.at("offset")), {}, optionalIndex(one, "layer", counts.layers, 0)};
                 get(one, "text", dimension.text);
                 DIMENSIONS.read(one, "kind", dimension.kind);
+                get(one, "hidden", dimension.hidden);
                 d.dimensions.add(std::move(dimension));
             });
             each("sections", [&](const json& one) {
@@ -654,6 +661,7 @@ namespace sketch::file
                 get(one, "size", section.size);
                 get(one, "active", section.active);
                 section.layer = optionalIndex(one, "layer", counts.layers, 0);
+                get(one, "hidden", section.hidden);
                 d.sections.add(std::move(section));
             });
         }

@@ -430,6 +430,50 @@ TEST(MarkTools, RoundDimensions)
     EXPECT_EQ(textOf(document.activeContent().dimensions[1], {}, document.model().units), "R 50 mm");
 }
 
+TEST(Hiding, WorksForTextsDimensionsGuidesAndSections)
+{
+    Hand hand;
+    Document& document = hand.editor.document;
+    document.begin("Marks");
+    Definition& d = document.active();
+    d.dimensions.add({{0, 0, 0}, {100, 0, 0}, {0, -50, 0}, "", 0});
+    d.notes.add({"Here", {0, 50, 0}, {10, 0, 60}, false, {}, 0});
+    d.guides.add({{0, 80, 0}, X_AXIS});
+    Section section;
+    section.plane = Plane::through({50, 0, 0}, X_AXIS);
+    section.center = {50, 0, 0};
+    d.sections.add(section);
+    document.commit();
+    hand.editor.selectAll();
+    ASSERT_EQ(document.selection().size(), 4U);
+    commands::setHidden(document, true);
+    EXPECT_TRUE(document.selection().empty());
+    hand.editor.selectAll();
+    EXPECT_TRUE(document.selection().empty());
+    const file::Contents back = file::read(file::write({document.model(), hand.editor.camera(), {}}));
+    EXPECT_TRUE(back.model.root().dimensions[0].hidden && back.model.root().notes[0].hidden && back.model.root().guides[0].hidden && back.model.root().sections[0].hidden);
+    commands::showAll(document);
+    hand.editor.selectAll();
+    EXPECT_EQ(document.selection().size(), 4U);
+}
+
+TEST(MarkTools, WritingAgainIsOneStep)
+{
+    Hand hand;
+    Document& document = hand.editor.document;
+    document.begin("Marks");
+    document.active().dimensions.add({{0, 0, 0}, {100, 0, 0}, {0, -50, 0}, "", 0});
+    document.commit();
+    hand.editor.writeText = [](Vec2, const std::string& present, std::function<void(std::string)> done) {
+        EXPECT_EQ(present, "");
+        done("Door");
+    };
+    hand.editor.writeAgain({Entity::Kind::Dimension, 0});
+    EXPECT_EQ(document.activeContent().dimensions[0].text, "Door");
+    hand.editor.undo();
+    EXPECT_EQ(document.activeContent().dimensions[0].text, "");
+}
+
 TEST(File, KeepsWhatTheCommandsMake)
 {
     Hand hand;

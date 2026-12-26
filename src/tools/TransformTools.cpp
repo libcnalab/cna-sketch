@@ -2,6 +2,7 @@
 #include "tools/TransformTools.hpp"
 
 #include <algorithm>
+#include <array>
 #include <numbers>
 #include <utility>
 
@@ -26,6 +27,41 @@ namespace sketch
             }
             const auto degrees = parseNumber(text);
             return degrees ? std::optional(*degrees * DEGREE) : std::nullopt;
+        }
+
+        /// The angle from the arm to where the mouse is, around the normal. On the disc the marks catch, outside every
+        /// angle is possible.
+        double angleTo(const Editor& editor, const Plane& plane, Vec3 center, Vec3 arm, const Snap& snap, Vec2 pixel)
+        {
+            const Vec3 to = plane.project(snap.point) - center;
+            if (length(to) <= TOLERANCE)
+                return 0;
+            const double angle = std::atan2(dot(cross(arm, to), plane.normal), dot(arm, to));
+            const auto middle = editor.projection().toPixel(center);
+            return middle && length(pixel - *middle) < DISC * 1.35 && !snap.isPoint() ? std::round(angle / (15 * DEGREE)) * 15 * DEGREE : angle;
+        }
+
+        /// A protractor in the color of the axis around which it turns.
+        void addDisc(Overlay& overlay, const Editor& editor, const PlaneFrame& frame)
+        {
+            const Vec3 center = frame.to3D({0, 0}), normal = cross(frame.u, frame.v);
+            const double radius = DISC * editor.projection().pixelSize(center);
+            const Transform axes = editor.axes();
+            const Color color = parallel(normal, axes.x, 1e-3) ? colors::RED : parallel(normal, axes.y, 1e-3) ? colors::GREEN : parallel(normal, axes.z, 1e-3) ? colors::BLUE : colors::BLACK;
+            const auto on = [&](double r, double angle) { return frame.to3D({r * std::cos(angle), r * std::sin(angle)}); };
+            for (const double part : {1.0, 0.68})
+            {
+                std::vector<Vec3> ring;
+                for (int i = 0; i < 48; ++i)
+                    ring.push_back(on(radius * part, i * std::numbers::pi / 24));
+                overlay.add(ring, true, color, 1.5);
+            }
+            for (int i = 0; i < 24; ++i)
+                overlay.lines.push_back({on(radius * (i % 6 == 0 ? 0.68 : 0.86), i * 15 * DEGREE), on(radius, i * 15 * DEGREE), color, 1, false});
+            std::vector<Vec3> fill;
+            for (int i = 0; i < 24; ++i)
+                fill.insert(fill.end(), {center, on(radius, i * 15 * DEGREE), on(radius, (i + 1) * 15 * DEGREE)});
+            overlay.fills.emplace_back(std::move(fill), Color{color.r, color.g, color.b, 28});
         }
     }
 
@@ -190,8 +226,99 @@ namespace sketch
 
     // ---- Move --------------------------------------------------------------------------------------
 
+    std::vector<std::pair<Vec3, MoveTool::Turn>> MoveTool::grips()
+    {
+        const Model& model = editor_.document.model();
+        const Definition& d = editor_.document.activeContent();
+        const Selection& selection = editor_.document.selection();
+        if (selection.empty())
+        {
+            // The crosses may lie where the box is empty: then what was under the mouse before counts.
+            if (const auto hit = editor_.view().pick(pixel_))
+                over_ = hit->kind == Entity::Kind::Instance ? hit->id : NONE;
+        }
+        else
+            over_ = selection.size() == 1 && selection.begin()->kind == Entity::Kind::Instance ? selection.begin()->id : NONE;
+        if (over_ == NONE || !d.instances.has(over_) || d.instances[over_].locked || model.definition(d.instances[over_].definition).facesCamera)
+            return {};
+        const Box box = model.bounds(d.instances[over_].definition, true);
+        if (box.isEmpty())
+            return {};
+        const Transform world = editor_.document.activeTransform() * d.instances[over_].at, back = world.inverse();
+        const Ray ray = editor_.projection().ray(pixel_);
+        const Vec3 origin = back.point(ray.origin), way = back.vector(ray.direction), size = box.size(), middle = box.center();
+        const auto part = [](const Vec3& v, int axis) { return axis == 0 ? v.x : axis == 1 ? v.y : v.z; };
+        const std::array<Vec3, 3> axes{X_AXIS, Y_AXIS, Z_AXIS};
+        const auto sticks = stickingTo({{Entity::Kind::Instance, over_}});
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            const int u = (axis + 1) % 3, v = (axis + 2) % 3;
+            if (std::abs(part(way, axis)) < 1e-12 || part(size, u) < 1e-3 || part(size, v) < 1e-3)
+                continue;
+            const double side = part(way, axis) < 0 ? 0.5 : -0.5; // the one that looks to the viewer
+            const Vec3 center = middle + axes[static_cast<std::size_t>(axis)] * (part(size, axis) * side);
+            const double t = (part(center, axis) - part(origin, axis)) / part(way, axis);
+            const Vec3 at = origin + way * t;
+            if (t <= 0 || std::abs(part(at, u) - part(middle, u)) > part(size, u) / 2 || std::abs(part(at, v) - part(middle, v)) > part(size, v) / 2)
+                continue;
+            const Vec3 normal = normalized(world.normal(axes[static_cast<std::size_t>(axis)] * (side * 2)));
+            if (sticks && !parallel(*sticks, normal))
+                return {};
+            std::vector<std::pair<Vec3, Turn>> all;
+            for (const int along : {u, v})
+                for (const double way2 : {-0.4, 0.4})
+                {
+                    const Vec3 place = world.point(center + axes[static_cast<std::size_t>(along)] * (part(size, along) * way2)), c = world.point(center);
+                    const Vec3 arm = place - c;
+                    all.push_back({place, {c, normal, normalized(arm - normal * dot(arm, normal))}});
+                }
+            return all;
+        }
+        return {};
+    }
+
+    void MoveTool::cancel()
+    {
+        TransformTool::cancel();
+        hovered_.reset();
+        turning_.reset();
+        grips_.clear();
+        over_ = NONE;
+    }
+
+    void MoveTool::draw(Overlay& overlay) const
+    {
+        const auto& turn = turning_ ? turning_ : hovered_;
+        if (!turn)
+            PointTool::draw(overlay);
+        const Projection projection = editor_.projection();
+        if (!isRunning_)
+            for (const auto& [at, one] : grips_)
+            {
+                const double half = 6 * projection.pixelSize(at);
+                const Vec3 u = one.arm * half, v = cross(one.normal, one.arm) * half;
+                overlay.lines.push_back({at - u, at + u, colors::RED, 2, false});
+                overlay.lines.push_back({at - v, at + v, colors::RED, 2, false});
+            }
+        if (!turn)
+            return;
+        const PlaneFrame frame(turn->center, turn->normal, turn->arm);
+        addDisc(overlay, editor_, frame);
+        if (!turning_)
+            return;
+        const double reach = std::max(DISC * projection.pixelSize(turn->center), distance(turn->center, snap_.point));
+        overlay.lines.push_back({turn->center, frame.to3D({reach, 0}), colors::BLACK, 1, true});
+        overlay.lines.push_back({turn->center, frame.to3D({reach * std::cos(angle_), reach * std::sin(angle_)}), colors::BLACK, 1.5, false});
+    }
+
     void MoveTool::prepare(Inference::Request& request) const
     {
+        if (turning_)
+        {
+            request.plane = Plane::through(turning_->center, turning_->normal);
+            request.planeOnly = true;
+            return;
+        }
         if (!isRunning_ || !on_)
             return;
         request.plane = Plane::through(from_, *on_);
@@ -201,7 +328,20 @@ namespace sketch
     void MoveTool::moved()
     {
         if (!isRunning_)
+        {
+            grips_ = grips();
+            hovered_.reset();
+            for (const auto& [at, turn] : grips_)
+                if (const auto pixel = editor_.projection().toPixel(at); pixel && length(*pixel - pixel_) <= 8)
+                    hovered_ = turn;
             return;
+        }
+        if (turning_)
+        {
+            angle_ = angleTo(editor_, Plane::through(turning_->center, turning_->normal), turning_->center, turning_->arm, snap_, pixel_);
+            apply();
+            return;
+        }
         by_ = along(snap_.point - from_);
         apply();
     }
@@ -211,10 +351,25 @@ namespace sketch
         if (isRunning_)
         {
             finish();
+            lastTurn_ = std::exchange(turning_, {});
+            return;
+        }
+        if (hovered_)
+        {
+            const bool was = !editor_.document.selection().empty();
+            if (!was)
+                editor_.document.select({{Entity::Kind::Instance, over_}});
+            if (!take("Rotate"))
+                return;
+            wasSelected_ = was;
+            turning_ = std::exchange(hovered_, {});
+            angle_ = 0;
+            on_.reset();
             return;
         }
         if (!take("Move"))
             return;
+        lastTurn_.reset();
         on_ = stickingTo(taken_);
         from_ = snap_.point;
         by_ = {};
@@ -227,11 +382,42 @@ namespace sketch
             toggleCopy();
             return true;
         }
+        if (turning_ && (key == Key::Left || key == Key::Right || key == Key::Up || key == Key::Down || key == Key::Shift))
+            return false; // the axis is given
         return PointTool::key(key, pressed, modifiers);
+    }
+
+    bool MoveTool::enterAngle(const std::string& text)
+    {
+        if (enterRow(text))
+            return true;
+        const auto angle = parseAngle(text);
+        if (!angle)
+            return false;
+        if (isRunning_)
+        {
+            editor_.document.restart();
+            editor_.document.select(taken_);
+        }
+        else if (!again())
+            return false;
+        angle_ = angle_ < 0 ? -*angle : *angle;
+        apply();
+        finish();
+        return true;
     }
 
     bool MoveTool::enter(const std::string& text)
     {
+        if (turning_ || (!isRunning_ && lastTurn_))
+        {
+            if (!isRunning_)
+                turning_ = lastTurn_;
+            const bool done = enterAngle(text);
+            if (!isRunning_)
+                lastTurn_ = std::exchange(turning_, {});
+            return done;
+        }
         if (enterRow(text))
             return true;
         Vec3 by;
@@ -273,6 +459,10 @@ namespace sketch
 
     std::string MoveTool::status() const
     {
+        if (turning_)
+            return "Click where the rotation ends, or type an angle. Ctrl = copy; afterwards 5x makes a row of copies.";
+        if (hovered_)
+            return "Click to turn it around the middle of this side.";
         if (isRunning_ && on_ && !copies_)
             return "It slides on its face: click where it goes or type a distance. Ctrl = copy. To take it off, choose Unglue in its menu.";
         if (isRunning_)
@@ -280,7 +470,7 @@ namespace sketch
                            : "Click where it goes or type a distance. Ctrl = copy, Shift or arrow keys = keep the direction.";
         return copies_ ? "Click a point to copy from. Ctrl = move instead." : "Click a point to move from. Without a selection, what is clicked is moved. Ctrl = copy.";
     }
-    std::string MoveTool::measure() const { return by_ == Vec3{} ? "" : formatLength(length(by_), editor_.units()); }
+    std::string MoveTool::measure() const { return hovered_ ? "" : turning_ || (!isRunning_ && lastTurn_) ? formatAngle(std::abs(angle_), editor_.units()) : by_ == Vec3{} ? "" : formatLength(length(by_), editor_.units()); }
 
     // ---- Rotate and Protractor ---------------------------------------------------------------------
 
@@ -304,17 +494,7 @@ namespace sketch
         }
         if (!arm_)
             return;
-        const Vec3 to = Plane::through(*center_, normal_).project(snap_.point) - *center_;
-        if (length(to) <= TOLERANCE)
-            angle_ = 0;
-        else
-        {
-            angle_ = std::atan2(dot(cross(*arm_, to), normal_), dot(*arm_, to));
-            // On the disc the marks catch, outside every angle is possible.
-            const auto middle = editor_.projection().toPixel(*center_);
-            if (middle && length(pixel_ - *middle) < DISC * 1.35 && !snap_.isPoint())
-                angle_ = std::round(angle_ / (15 * DEGREE)) * 15 * DEGREE;
-        }
+        angle_ = angleTo(editor_, Plane::through(*center_, normal_), *center_, *arm_, snap_, pixel_);
         if (isRunning_)
             apply();
     }
@@ -514,25 +694,10 @@ namespace sketch
         if (!hasSnap_)
             return;
         const Vec3 center = center_.value_or(snap_.point);
-        const Projection projection = editor_.projection();
-        const double radius = DISC * projection.pixelSize(center);
-        const Transform axes = editor_.axes();
-        const Color color = parallel(normal_, axes.x, 1e-3) ? colors::RED : parallel(normal_, axes.y, 1e-3) ? colors::GREEN : parallel(normal_, axes.z, 1e-3) ? colors::BLUE : colors::BLACK;
+        const double radius = DISC * editor_.projection().pixelSize(center);
         const PlaneFrame frame(center, normal_, arm_ ? *arm_ : anyPerpendicular(normal_));
         const auto on = [&](double r, double angle) { return frame.to3D({r * std::cos(angle), r * std::sin(angle)}); };
-        for (const double part : {1.0, 0.68})
-        {
-            std::vector<Vec3> ring;
-            for (int i = 0; i < 48; ++i)
-                ring.push_back(on(radius * part, i * std::numbers::pi / 24));
-            overlay.add(ring, true, color, 1.5);
-        }
-        for (int i = 0; i < 24; ++i)
-            overlay.lines.push_back({on(radius * (i % 6 == 0 ? 0.68 : 0.86), i * 15 * DEGREE), on(radius, i * 15 * DEGREE), color, 1, false});
-        std::vector<Vec3> fill;
-        for (int i = 0; i < 24; ++i)
-            fill.insert(fill.end(), {center, on(radius, i * 15 * DEGREE), on(radius, (i + 1) * 15 * DEGREE)});
-        overlay.fills.emplace_back(std::move(fill), Color{color.r, color.g, color.b, 28});
+        addDisc(overlay, editor_, frame);
         if (center_ && !arm_)
             overlay.lines.push_back({center, Plane::through(center, normal_).project(snap_.point), colors::BLACK, 1, true});
         if (arm_)
