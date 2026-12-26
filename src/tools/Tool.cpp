@@ -188,6 +188,7 @@ namespace sketch
         case ToolKind::Drape: return "Drape";
         case ToolKind::AddDetail: return "Add Detail";
         case ToolKind::FlipEdge: return "Flip Edge";
+        case ToolKind::Divide: return "Divide";
         }
         return "";
     }

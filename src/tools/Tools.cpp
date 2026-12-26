@@ -57,6 +57,7 @@ namespace sketch
         case ToolKind::Drape: return std::make_unique<DrapeTool>(editor);
         case ToolKind::AddDetail: return std::make_unique<AddDetailTool>(editor);
         case ToolKind::FlipEdge: return std::make_unique<FlipEdgeTool>(editor);
+        case ToolKind::Divide: return std::make_unique<DivideTool>(editor);
         }
         throw std::logic_error("There is no such tool");
     }

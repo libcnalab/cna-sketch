@@ -27,6 +27,26 @@ namespace sketch
         [[nodiscard]] std::optional<Aim> aim(Vec2 pixel);
     };
 
+    /// Divides the selected edge or curve: into halves near its middle, into more parts the nearer the mouse is to an end.
+    class DivideTool final : public Tool
+    {
+    public:
+        using Tool::Tool;
+        void move(Vec2 pixel, Modifiers modifiers) override;
+        void down(Vec2 pixel, Modifiers modifiers) override;
+        bool key(Key key, bool pressed, Modifiers modifiers) override;
+        bool enter(const std::string& text) override;
+        [[nodiscard]] std::string status() const override { return "Click where the first part ends, or type how many parts."; }
+        [[nodiscard]] std::string measureLabel() const override { return "Segments"; }
+        [[nodiscard]] std::string measure() const override { return std::to_string(parts_); }
+        void draw(Overlay& overlay) const override;
+
+    private:
+        bool finish(int parts);
+        int parts_ = 2;
+        std::optional<Vec2> pixel_;
+    };
+
     /// A length written beside what it measures.
     class DimensionTool final : public PointTool
     {

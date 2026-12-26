@@ -61,6 +61,7 @@ namespace sketch
         PaintBucket, Dimension, Text, SectionPlane, Walk, LookAround, PositionCamera,
         Axes, OuterShell, Intersect, Union, Subtract, Trim, Split,
         FromScratch, Smoove, Stamp, Drape, AddDetail, FlipEdge,
+        Divide, ///< only from the menu of what is selected
     };
 
     /// Something the user holds. Points are in the coordinates of the model; Editor::toLocal brings them into the open group.

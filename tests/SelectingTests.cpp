@@ -330,3 +330,92 @@ TEST(Reshape, AnArcKeepsItsEnds)
     for (const Id v : hand.mesh().vertices.ids())
         EXPECT_NEAR(distance(hand.mesh().vertices[v].position, center), radius, 1e-6);
 }
+
+TEST(Divide, FollowsTheMouse)
+{
+    Hand hand;
+    hand.box(200, 100, 80);
+    Document& document = hand.editor.document;
+    const Id edge = hand.mesh().findEdge(hand.mesh().findVertex({0, 0, 80}), hand.mesh().findVertex({200, 0, 80}));
+    document.select({{Entity::Kind::Edge, edge}});
+    hand.use(ToolKind::Divide);
+    hand.move({100, 0, 80});
+    EXPECT_EQ(hand.editor.tool().measure(), "2");
+    EXPECT_EQ(hand.editor.overlay().dots.size(), 3U);
+    hand.move({150, 0, 80});
+    EXPECT_GE(std::stoi(hand.editor.tool().measure()), 4);
+    ASSERT_FALSE(hand.type("1"));
+    ASSERT_TRUE(hand.type("5"));
+    EXPECT_EQ(hand.editor.toolKind(), ToolKind::Select);
+    EXPECT_EQ(hand.mesh().edges.size(), 16U);
+    EXPECT_NE(hand.mesh().findVertex({40, 0, 80}), NONE);
+    EXPECT_EQ(document.selection().size(), 1U);
+    EXPECT_TRUE(hand.mesh().problems().empty());
+    // Escape leaves everything as it is.
+    hand.use(ToolKind::Divide);
+    hand.press(Key::Escape);
+    EXPECT_EQ(hand.editor.toolKind(), ToolKind::Select);
+    EXPECT_EQ(hand.mesh().edges.size(), 16U);
+}
+
+TEST(Divide, MakesArcsOfACircle)
+{
+    for (const int parts : {2, 3, 5, 7, 12, 40})
+    {
+        SCOPED_TRACE(parts);
+        Hand hand;
+        hand.use(ToolKind::Circle);
+        hand.click({0, 0, 0});
+        hand.move({100, 0, 0});
+        ASSERT_TRUE(hand.type("100"));
+        Document& document = hand.editor.document;
+        Selection all;
+        for (const Id e : hand.mesh().edges.ids())
+            all.insert({Entity::Kind::Edge, e});
+        const std::size_t segments = all.size();
+        document.select(all);
+        ASSERT_TRUE(commands::divideLine(document, parts));
+        const Mesh& mesh = hand.mesh();
+        EXPECT_TRUE(mesh.problems().empty());
+        EXPECT_EQ(mesh.faces.size(), 1U);
+        EXPECT_EQ(mesh.edges.size() % static_cast<std::size_t>(parts), 0U);
+        const std::size_t each = mesh.edges.size() / static_cast<std::size_t>(parts);
+        EXPECT_EQ(mesh.curves.size(), each > 1 ? static_cast<std::size_t>(parts) : 0U);
+        EXPECT_EQ(document.selection().size(), each);
+        if (segments % static_cast<std::size_t>(parts) == 0)
+        {
+            EXPECT_EQ(mesh.edges.size(), segments);
+        }
+        for (const Id c : mesh.curves.ids())
+        {
+            EXPECT_EQ(mesh.curves[c].kind, Curve::Kind::Arc);
+            EXPECT_EQ(mesh.curves[c].segments, static_cast<int>(each));
+        }
+        for (const Id v : mesh.vertices.ids())
+            EXPECT_NEAR(length(mesh.position(v)), 100, 1e-6);
+        // It is one step.
+        hand.editor.undo();
+        EXPECT_EQ(hand.mesh().edges.size(), segments);
+        EXPECT_EQ(hand.mesh().curves.size(), 1U);
+    }
+}
+
+TEST(Divide, KeepsAPolygonAsItIs)
+{
+    Hand hand;
+    hand.use(ToolKind::Polygon);
+    ASSERT_TRUE(hand.type("6s"));
+    hand.click({0, 0, 0});
+    hand.move({100, 0, 0});
+    ASSERT_TRUE(hand.type("100"));
+    const double area = hand.mesh().area(*hand.mesh().faces.ids().begin());
+    Selection all;
+    for (const Id e : hand.mesh().edges.ids())
+        all.insert({Entity::Kind::Edge, e});
+    hand.editor.document.select(all);
+    ASSERT_TRUE(commands::divideLine(hand.editor.document, 4));
+    EXPECT_TRUE(hand.mesh().problems().empty());
+    EXPECT_EQ(hand.mesh().edges.size(), 8U); // two sides have got a corner in their middle
+    EXPECT_EQ(hand.mesh().curves.size(), 4U);
+    EXPECT_NEAR(hand.mesh().area(*hand.mesh().faces.ids().begin()), area, 1e-6);
+}

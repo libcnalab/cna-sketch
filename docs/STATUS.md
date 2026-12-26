@@ -14,7 +14,7 @@ SketchUp 8; the lists below say what is missing.
 
 ## How it was tested
 
-- 208 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
+- 211 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
 - By eye, in a private X server with software OpenGL (`tools/run_in_window.sh`): drawing and typed dimensions, most tools, all panels, styles,
   shadows, fog, sections, scenes and their animation, components, opening and saving.
 - By eye, for Materials, Components and Styles: choosing and applying from the library, the color wheel, tinted textures, opacity, both ways of
@@ -31,7 +31,7 @@ SketchUp 8; the lists below say what is missing.
   Entity Info of a circle, turning a group with the crosses of Move, moving tool bars.
 - By eye: export of a PDF; printing, with a program in the place of `lp` that only keeps the file. A box of 2000 mm printed 1 : 20 measures
   100 mm on the page. Nothing was sent to a real printer.
-- By eye: what Move shows under the mouse, the lines of a selected component, the shadow of the figure from two sides.
+- By eye: dividing a circle, what Move shows under the mouse, the lines of a selected component, the shadow of the figure from two sides.
 - Only by tests: Smoove along selected edges, Create Group from Slice, dividing edges, Reset Scale, Reset Skew, another radius or number of segments for a curve,
   dimensions of arcs, changing a dimension from radius to diameter,
   hiding texts, dimensions, guides and section planes; From Contours, Drape, Add Detail, Flip Edge; OBJ files from other programs than this one were not tried but for small ones
@@ -55,7 +55,7 @@ Known limits of what is new:
 - Printing puts one page on paper, as a picture of 200 dots per inch; there is no printing over several sheets. It needs CUPS, so not on Windows,
   where a PDF can be exported and printed by another program.
 - Dimensions and texts have a size and a color, one for all of a model, but always the same font.
-- Two-point perspective ends when the view is turned; a circle or an arc cannot be divided, only edges.
+- Two-point perspective ends when the view is turned.
 - 3D text uses the fonts that are installed. Fonts are not kept in the file: the letters are faces like others.
 - Import reads faces, lines, materials, textures, groups and smooth edges of OBJ. Curved surfaces (`curv`, `surf`) are left out.
 - Ground is worked on along the blue axis. Smoove, Add Detail and Flip Edge work in the group that is open, Stamp and Drape also from outside.

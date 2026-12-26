@@ -115,6 +115,83 @@ namespace sketch
             editor_.tell("This face in the group has a material of its own: double-click the group with Select, then paint the face.");
     }
 
+    // ---- Divide ------------------------------------------------------------------------------------
+
+    void DivideTool::move(Vec2 pixel, Modifiers)
+    {
+        pixel_ = pixel;
+        const auto line = commands::divisionOf(editor_.document, 1);
+        if (!line)
+            return;
+        // How far along the line the mouse is.
+        const Transform world = editor_.document.activeTransform();
+        const Projection projection = editor_.projection();
+        double whole = 0, wide = 0, at = 0, nearest = std::numeric_limits<double>::infinity();
+        for (std::size_t i = 1; i < line->path.size(); ++i)
+        {
+            const double part = distance(line->path[i - 1], line->path[i]);
+            const auto a = projection.toPixel(world.point(line->path[i - 1])), b = projection.toPixel(world.point(line->path[i]));
+            if (a && b)
+            {
+                const Vec2 way = *b - *a;
+                const double t = dot(way, way) > 0 ? std::clamp(dot(pixel - *a, way) / dot(way, way), 0.0, 1.0) : 0, away = length(*a + way * t - pixel);
+                wide += length(way);
+                if (away < nearest)
+                {
+                    nearest = away;
+                    at = whole + part * t;
+                }
+            }
+            whole += part;
+        }
+        if (!(whole > 0))
+            return;
+        const double part = std::min(at, whole - at) / whole;
+        const int most = std::clamp(static_cast<int>(wide / 8), 2, 200);
+        parts_ = part * most <= 1 ? most : std::clamp(static_cast<int>(std::lround(1 / part)), 2, most);
+    }
+
+    bool DivideTool::finish(int parts)
+    {
+        const bool done = commands::divideLine(editor_.document, parts);
+        if (done)
+            editor_.use(ToolKind::Select);
+        return done;
+    }
+
+    void DivideTool::down(Vec2 pixel, Modifiers modifiers)
+    {
+        move(pixel, modifiers);
+        if (!finish(parts_))
+            editor_.use(ToolKind::Select);
+    }
+
+    bool DivideTool::key(Key key, bool pressed, Modifiers)
+    {
+        if (!pressed || key != Key::Escape)
+            return false;
+        editor_.use(ToolKind::Select);
+        return true;
+    }
+
+    bool DivideTool::enter(const std::string& text)
+    {
+        const auto parts = parseNumber(text);
+        return parts && *parts >= 2 && *parts <= 1000 && *parts == std::floor(*parts) && finish(static_cast<int>(*parts));
+    }
+
+    void DivideTool::draw(Overlay& overlay) const
+    {
+        const auto line = commands::divisionOf(editor_.document, parts_);
+        if (!line)
+            return;
+        const Transform world = editor_.document.activeTransform();
+        for (const Vec3 p : line->points)
+            overlay.dots.push_back({world.point(p), colors::RED, Overlay::Dot::Shape::Square, 8});
+        if (pixel_)
+            overlay.tip = Overlay::Label{*pixel_ + Vec2{16, 24}, std::to_string(parts_) + " segments of " + formatLength(length(world.x) * line->length, editor_.units())};
+    }
+
     // ---- Dimensions --------------------------------------------------------------------------------
 
     Plane DimensionTool::planeOf() const

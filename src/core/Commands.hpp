@@ -78,6 +78,17 @@ namespace sketch::commands
     [[nodiscard]] double areaOnLayer(const Document& document, Id layer);
     /// Divides every selected edge into equal parts. Edges of a curve belong to no curve any more.
     void divide(Document& document, int parts);
+    /// One edge, or the edges of one curve, in equal parts. Points are in the coordinates of the open group.
+    struct Division
+    {
+        std::vector<Vec3> path;   ///< the corners of the line as it is; the first once more at the end if it is closed
+        std::vector<Vec3> points; ///< where parts begin or end
+        double length = 0;        ///< of one part, along its edges
+    };
+    /// How the selection would be divided. Nothing if it is something else than one edge or curve.
+    [[nodiscard]] std::optional<Division> divisionOf(const Document& document, int parts);
+    /// Divides it: arcs come of circles and arcs, as evenly made as they were. The first part is selected afterwards.
+    bool divideLine(Document& document, int parts);
     /// Makes single edges of the curves of which something is selected.
     void explodeCurves(Document& document);
     /// Puts guide points at the centers of the selected circles, arcs and polygons. @return how many

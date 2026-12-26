@@ -329,9 +329,11 @@ namespace sketch::commands
         for (const Id f : look.faces)
             (isInside(before, f, old.size()) && !inside ? inside : outside) = std::pair{before.faces[f].look, before.faces[f].plane.normal};
         Selection made;
-        change(document, "Change Curve", [&](Model&) {
+        const auto work = [&](Model&) {
             Mesh& mesh = document.mesh();
             mesh.erase(old, {});
+            if (mesh.curves.has(curve))
+                mesh.curves.remove(curve);
             Mesh::Drawing drawing;
             drawing.makeFaces = inside.has_value();
             drawing.layer = look.layer;
@@ -355,8 +357,162 @@ namespace sketch::commands
                         mesh.reverse(f);
                     mesh.faces[f].look = was->first;
                 }
-        });
+        };
+        if (document.isRunning())
+            work(document.change()); // as a part of something greater
+        else
+            change(document, "Change Curve", work);
         document.select(made);
+        return true;
+    }
+
+    namespace
+    {
+        /// The one curve or the one edge that is selected, and nothing else.
+        std::pair<Id, Id> lineOf(const Document& document)
+        {
+            const Mesh& mesh = document.activeContent().mesh;
+            const std::set<Id> edges = document.selected(Entity::Kind::Edge);
+            if (edges.empty() || edges.size() != document.selection().size())
+                return {NONE, NONE};
+            const Id curve = mesh.edges[*edges.begin()].curve;
+            if (curve == NONE)
+                return {NONE, edges.size() == 1 ? *edges.begin() : NONE};
+            return {std::ranges::all_of(edges, [&](Id e) { return mesh.edges[e].curve == curve; }) ? curve : NONE, NONE};
+        }
+        /// Into how many segments a circle or an arc has to be made again, so that every part gets as many. 0: not at all
+        int segmentsFor(const Document& document, Id curve, std::size_t edges, int parts)
+        {
+            const Curve::Kind kind = document.activeContent().mesh.curves[curve].kind;
+            if ((kind != Curve::Kind::Arc && kind != Curve::Kind::Circle) || edges % static_cast<std::size_t>(parts) == 0 || !canReshape(document, curve))
+                return 0;
+            const int segments = parts * std::max(1, static_cast<int>(std::lround(static_cast<double>(edges) / parts)));
+            return segments > 999 ? 0 : segments;
+        }
+    }
+
+    std::optional<Division> divisionOf(const Document& document, int parts)
+    {
+        const auto [curve, edge] = lineOf(document);
+        if ((curve == NONE && edge == NONE) || parts < 1)
+            return std::nullopt;
+        const Mesh& mesh = document.activeContent().mesh;
+        Division division;
+        bool closed = false;
+        if (edge != NONE)
+        {
+            const auto [a, b] = mesh.ends(edge);
+            division.path = {a, b};
+        }
+        else
+        {
+            const auto order = pointsOf(mesh, curve);
+            if (order.first.size() < 2)
+                return std::nullopt;
+            closed = order.second;
+            for (const Id v : order.first)
+                division.path.push_back(mesh.position(v));
+            if (closed)
+                division.path.push_back(division.path.front());
+        }
+        const auto& path = division.path;
+        double whole = 0;
+        for (std::size_t i = 1; i < path.size(); ++i)
+            whole += distance(path[i - 1], path[i]);
+        division.length = whole / parts;
+        if (curve != NONE && segmentsFor(document, curve, path.size() - 1, parts) != 0)
+        {
+            const Curve& shape = mesh.curves[curve];
+            const Vec3 u = path[0] - shape.center, way = path[1] - shape.center, turn = cross(u, way);
+            const double angle = closed ? 2 * std::numbers::pi : std::atan2(length(turn), dot(u, way)) * static_cast<double>(path.size() - 1);
+            for (int i = 0; i < parts; ++i)
+                division.points.push_back(shape.center + Transform::rotation({}, normalized(turn), angle * i / parts).vector(u));
+        }
+        else
+        {
+            std::size_t next = 1;
+            double before = 0;
+            for (int i = 0; i < parts; ++i)
+            {
+                const double at = division.length * i;
+                while (next + 1 < path.size() && before + distance(path[next - 1], path[next]) < at)
+                {
+                    before += distance(path[next - 1], path[next]);
+                    ++next;
+                }
+                const double piece = distance(path[next - 1], path[next]);
+                division.points.push_back(lerp(path[next - 1], path[next], piece > 0 ? std::clamp((at - before) / piece, 0.0, 1.0) : 0));
+            }
+        }
+        if (!closed)
+            division.points.push_back(path.back());
+        return division;
+    }
+
+    bool divideLine(Document& document, int parts)
+    {
+        const auto division = divisionOf(document, parts);
+        if (!division || parts < 2 || division->length <= 2 * TOLERANCE)
+            return false;
+        auto [curve, edge] = lineOf(document);
+        Selection first;
+        change(document, "Divide", [&](Model&) {
+            if (edge != NONE)
+            {
+                Mesh& mesh = document.mesh();
+                first.insert({Entity::Kind::Edge, edge});
+                const Id end = mesh.edges[edge].b;
+                for (std::size_t i = 1; i + 1 < division->points.size(); ++i)
+                    edge = mesh.findEdge(mesh.splitEdge(edge, division->points[i]), end);
+                return;
+            }
+            const Curve::Kind kind = document.activeContent().mesh.curves[curve].kind;
+            const bool round = kind == Curve::Kind::Arc || kind == Curve::Kind::Circle;
+            if (const int segments = segmentsFor(document, curve, division->path.size() - 1, parts); segments != 0)
+                if (reshape(document, curve, document.activeContent().mesh.curves[curve].radius, segments))
+                    curve = lineOf(document).first;
+            Mesh& mesh = document.mesh();
+            // Where a part ends within an edge.
+            bool even = true;
+            for (const Vec3 p : division->points)
+                for (const Id e : mesh.edges.ids().list())
+                    if (mesh.edges[e].curve == curve)
+                        if (const auto [a, b] = mesh.ends(e); !same(a, p) && !same(b, p) && distance(p, lerp(a, b, nearestOnSegment(a, b, p))) <= TOLERANCE)
+                        {
+                            (void)mesh.splitEdge(e, p);
+                            even = false;
+                            break;
+                        }
+            const auto [order, closed] = pointsOf(mesh, curve);
+            const auto isEnd = [&](Id v) { return std::ranges::any_of(division->points, [&](Vec3 p) { return same(p, mesh.position(v)); }); };
+            const std::size_t count = order.size(), begin = static_cast<std::size_t>(std::ranges::find_if(order, isEnd) - order.begin());
+            std::vector<std::vector<Id>> pieces;
+            for (std::size_t i = 0; i < count - (closed ? 0 : 1); ++i)
+            {
+                const Id from = order[(begin + i) % count], to = order[(begin + i + 1) % count];
+                if (pieces.empty() || isEnd(from))
+                    pieces.emplace_back();
+                pieces.back().push_back(mesh.findEdge(from, to));
+            }
+            const Curve whole = mesh.curves[curve];
+            for (const auto& piece : pieces)
+            {
+                Id own = NONE;
+                if (piece.size() > 1)
+                {
+                    Curve part = whole;
+                    part.kind = round && even ? Curve::Kind::Arc : Curve::Kind::Freehand;
+                    part.segments = static_cast<int>(piece.size());
+                    own = mesh.curves.add(part);
+                }
+                for (const Id e : piece)
+                    mesh.edges[e].curve = own;
+            }
+            mesh.curves.remove(curve);
+            for (const Id e : pieces.front())
+                first.insert({Entity::Kind::Edge, e});
+        });
+        document.select(first);
         return true;
     }
 

@@ -494,7 +494,9 @@ namespace sketch::app
             }();
             const bool soft = std::ranges::all_of(edges, [&](Id e) { return content.mesh.edges[e].soft; });
             add(soft ? "Unsoften" : "Soften", command([soft](Document& d) { commands::setSoft(d, !soft); }));
-            if (curves.empty())
+            if (commands::divisionOf(editor_.document, 2))
+                add("Divide", [this] { editor_.use(ToolKind::Divide); });
+            else if (curves.empty())
                 add("Divide...", [this] {
                     editor_.askText("How many pieces of each edge?", "2", [this](const std::string& text) {
                         if (const auto parts = parseNumber(text); parts && *parts >= 2 && *parts <= 1000)
@@ -503,7 +505,7 @@ namespace sketch::app
                             showStatus("The number of pieces is from 2 to 1000.");
                     });
                 });
-            else
+            if (!curves.empty())
             {
                 const auto kinds = [&](auto... kind) { return std::ranges::any_of(curves, [&](Id curve) { return ((content.mesh.curves[curve].kind == kind) || ...); }); };
                 if (kinds(Curve::Kind::Arc, Curve::Kind::Circle, Curve::Kind::Polygon))
