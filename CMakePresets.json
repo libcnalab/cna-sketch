@@ -1,0 +1,26 @@
+{
+  "version": 4,
+  "cmakeMinimumRequired": {"major": 3, "minor": 25, "patch": 0},
+  "configurePresets": [
+    {
+      "name": "base", "hidden": true, "generator": "Ninja",
+      "cacheVariables": {"CMAKE_C_COMPILER_LAUNCHER": "ccache", "CMAKE_CXX_COMPILER_LAUNCHER": "ccache"}
+    },
+    {
+      "name": "default", "displayName": "CNA Sketch (RelWithDebInfo)", "inherits": "base", "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {"CMAKE_BUILD_TYPE": "RelWithDebInfo"}
+    },
+    {
+      "name": "asan", "displayName": "Core and tools without CNA, with ASan and UBSan", "inherits": "base", "binaryDir": "${sourceDir}/build-asan",
+      "cacheVariables": {"CMAKE_BUILD_TYPE": "Debug", "SKETCH_BUILD_APP": "OFF", "SKETCH_SANITIZE": "ON"}
+    }
+  ],
+  "buildPresets": [
+    {"name": "default", "configurePreset": "default", "jobs": 3},
+    {"name": "asan", "configurePreset": "asan", "jobs": 3}
+  ],
+  "testPresets": [
+    {"name": "default", "configurePreset": "default", "output": {"outputOnFailure": true}},
+    {"name": "asan", "configurePreset": "asan", "output": {"outputOnFailure": true}}
+  ]
+}

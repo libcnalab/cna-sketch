@@ -1,0 +1,86 @@
+# The file format `.csk`, version 2
+
+A ZIP archive, so that any tool can look inside:
+
+| Entry | Content |
+|---|---|
+| `manifest.json` | `format` (`"csk"`), `version` (2), `generator`, `lengthUnit` (`"mm"`) |
+| `model.json` | the model |
+| `textures/<name>` | pictures of materials and watermarks, PNG or JPEG among others, as they were imported |
+| `thumbnail.png` | a small picture of the model; may be missing |
+
+A reader refuses a `version` larger than its own and ignores members it does not know. Members with their usual value are left out.
+The JSON is UTF-8. Lengths are millimetres, whatever units the user sees; z points up. Points and vectors are `[x, y, z]`, colours are
+`"#rrggbbaa"`. Definitions, materials, layers, vertices and curves are referred to by their index in their list, from 0.
+
+## `model.json`
+
+| Member | |
+|---|---|
+| `title`, `description` | |
+| `units` | what the user sees: `length` (`"mm"`, `"cm"`, `"m"`, `"in"`, `"ft"`, `"ft-in"`), `decimals` (for feet and inches: the fraction as a power of 1/2), `angleDecimals` |
+| `camera` | `eye`, `target`, `up`, `perspective`, and `fieldOfView` in degrees or, without perspective, the `height` that is seen |
+| `style`, `shadows`, `fog` | see below |
+| `styles`, `activeStyle` | the styles of the model: `name`, `description`, `style`; and the index of the one that `style` began as |
+| `layers` | `name`, `color`, `visible` (usually true); the first one always exists |
+| `activeLayer` | usually 0 |
+| `materials` | `name`, `color`; with a picture `texture` (a name in `textures/`), `width` and `height` of one tile; the alpha of `color` holds for the picture, too. A picture that is shown in another color has `textureColor`, its own mean color: `color` differs from it by what every pixel is shifted in hue, lightness and saturation. With `colorize` all pixels get the hue of `color` |
+| `definitions` | the first is the model itself, the others are groups and components |
+| `scenes`, `animation` | see below |
+
+### Definitions
+
+`kind` is `"model"`, `"group"` or `"component"`; `name`, `description`; `facesCamera`: turned to the viewer about the vertical axis. A definition must
+not contain itself, at any depth. Its content:
+
+- `mesh`
+  - `vertices`: points
+  - `edges`: `[a, b]` or `[a, b, {...}]` with `soft`, `smooth`, `hidden`, `curve`, `material`, `layer`
+  - `faces`: `loops` (lists of vertices; the first is the outer one, counter-clockwise seen from the front, the others are holes), `front` and
+    `back` (materials), `layer`, `hidden`, `frontPlacement` and `backPlacement`. Between neighbouring vertices of a loop there is an edge in `edges`.
+  - `curves`: edges that are one thing to the user: `kind` (`"freehand"`, `"arc"`, `"circle"`, `"polygon"`), and but for the first `center`, `normal`,
+    `radius`, `segments`
+- `instances`: `definition`, `at`, `name`, `material` (for faces without one), `layer`, `hidden`, `locked`. `at` has 12 numbers: the images of the
+  x, y and z axes and of the origin.
+- `guides`: `point`, and for a line `direction`
+- `texts`: `text` with `anchor` and `offset`, or with `place` on the screen, from 0 to 1; `layer`
+- `dimensions`: `from`, `to`, `offset` of the line from the measured points, `text` instead of the length, `layer`
+- `sections`: `normal` (what is on its side is cut away), `center`, `size`, `name`, `active`, `layer`
+
+A placement is six numbers `[a, b, c, d, e, f]` that take a point (u, v) of the face's plane, in millimetres from the origin, to
+(a·u + b·v + c, d·u + e·v + f), of which the size of the tile gives the place in the picture. Without one u and v are used as they are.
+The directions of u and v follow from the normal n: u is z × n made one long, or where n is vertical x (n up) or -x (n down); v is n × u.
+
+### Style, shadows, fog
+
+`style`: `faces` (`"wireframe"`, `"hiddenLine"`, `"shaded"`, `"textured"`, `"monochrome"`), `edgeColors` (`"same"`, `"byMaterial"`, `"byAxis"`), the flags `xray`, `edges`, `backEdges`, `profiles`,
+`depthCue`, `extension`, `endpoints`, `jitter`, `sky`, `ground`, `axes`, `guides`, `hiddenGeometry`, `sectionPlanes`, `sectionCuts`, `colorByLayer`,
+`transparency`, `showWatermarks`, the pixels `profileWidth`, `extensionLength`, `depthCueWidth`, `endpointLength`, `sectionCutWidth`, and `colors` (`edge`, `front`,
+`back`, `background`, `sky`, `ground`, `selected`, `locked`, `guides`, `inactiveSection`, `activeSection`, `sectionCut`; without the last one a cut has the color of
+the edges).
+
+`watermarks` of a style, the farthest first: `name`, `texture` (a name in `textures/`), `inFront` of the model, `opacity` (0 to 100), `fit` (`"stretch"`, `"whole"`,
+`"tile"`, `"place"`), for the last two `scale` (part of the height of the view), and for the last one `place`: `[x, y]`, from `[0, 0]` left and top to `[1, 1]`.
+
+`shadows`: `shown`, `onFaces`, `onGround`, `useSunForShading`, `month`, `day`, `minute` (after midnight), `latitude`, `longitude`, `zone` (hours to the east of
+UTC), `north` (degrees from the y axis, clockwise), `light`, `dark` (0 to 100).
+
+`fog`: `shown`, `from` and `to` (parts of the depth of the model), `useBackground`, `color`.
+
+### Scenes
+
+`name`, `description`, `inAnimation` (usually true), and what the scene keeps: `camera`, `style`, `shadows` with `fog`, `hiddenLayers`, `activeSection` (an
+index into the sections of the model itself, or null). What is missing stays as it is when the scene is shown. `animation` has
+`sceneSeconds` for the way to a scene and `sceneDelay` for staying there.
+
+## `.cskm` and `.csks`
+
+One material or one style by itself, as it lies in a collection of the user. They are built like `.csk`: a `manifest.json` whose `format` is `"cskm"`
+or `"csks"`, then `material.json` (a member of `materials`) or `style.json` (a member of `styles`), and the pictures in `textures/`. A component by
+itself is an ordinary `.csk`.
+
+## Versions
+
+- 2: watermarks, styles of the model, more colors and lengths of a style, pictures in other colors, `.cskm`, `.csks`. Files of version 1 are read; their
+  style becomes the only one of the model.
+- 1: the first.

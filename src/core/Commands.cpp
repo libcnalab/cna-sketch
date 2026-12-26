@@ -1,0 +1,712 @@
+// SPDX-License-Identifier: MIT
+#include "core/Commands.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+#include "core/Edit.hpp"
+#include "core/Import.hpp"
+
+namespace sketch::commands
+{
+    namespace
+    {
+        void addTo(Definition& to, const Definition& from, const Selection& entities)
+        {
+            std::set<Id> edges, faces;
+            for (const Entity& e : entities)
+                switch (e.kind)
+                {
+                case Entity::Kind::Edge: edges.insert(e.id); break;
+                case Entity::Kind::Face: faces.insert(e.id); break;
+                case Entity::Kind::Instance: to.instances.add(from.instances[e.id]); break;
+                case Entity::Kind::Guide: to.guides.add(from.guides[e.id]); break;
+                case Entity::Kind::Note: to.notes.add(from.notes[e.id]); break;
+                case Entity::Kind::Dimension: to.dimensions.add(from.dimensions[e.id]); break;
+                case Entity::Kind::Section:
+                    to.sections.add(from.sections[e.id]);
+                    break;
+                }
+            if (!edges.empty() || !faces.empty())
+                to.mesh = from.mesh.extract(edges, faces);
+        }
+
+        /// Moves everything in a definition that is not in the open group.
+        void moveContent(Definition& d, const Transform& by)
+        {
+            d.mesh.transform(by);
+            for (const Id i : d.instances.ids())
+                d.instances[i].at = by * d.instances[i].at;
+            for (const Id g : d.guides.ids())
+            {
+                d.guides[g].point = by.point(d.guides[g].point);
+                if (d.guides[g].isLine())
+                    d.guides[g].direction = normalized(by.vector(d.guides[g].direction));
+            }
+            for (const Id n : d.notes.ids())
+            {
+                d.notes[n].anchor = by.point(d.notes[n].anchor);
+                d.notes[n].offset = by.vector(d.notes[n].offset);
+            }
+            for (const Id n : d.dimensions.ids())
+            {
+                Dimension& one = d.dimensions[n];
+                one = {by.point(one.a), by.point(one.b), by.vector(one.offset), one.text, one.layer};
+            }
+            for (const Id s : d.sections.ids())
+            {
+                Section& one = d.sections[s];
+                one.plane = by.plane(one.plane);
+                one.center = by.point(one.center);
+                one.size *= std::cbrt(std::abs(by.determinant()));
+            }
+        }
+
+        /// Puts a definition's content into the open group and joins it to what is there.
+        Selection pour(Definition& into, const Definition& content, const Transform& at)
+        {
+            Definition moved = content;
+            const Mesh mesh = moved.mesh;
+            moved.mesh = {};
+            moveContent(moved, at);
+            Selection all;
+            if (!mesh.empty())
+                all = selectionOf(into.mesh.insert(mesh, at));
+            for (const Id i : moved.instances.ids())
+                all.insert({Entity::Kind::Instance, into.instances.add(moved.instances[i])});
+            for (const Id i : moved.guides.ids())
+                all.insert({Entity::Kind::Guide, into.guides.add(moved.guides[i])});
+            for (const Id i : moved.notes.ids())
+                all.insert({Entity::Kind::Note, into.notes.add(moved.notes[i])});
+            for (const Id i : moved.dimensions.ids())
+                all.insert({Entity::Kind::Dimension, into.dimensions.add(moved.dimensions[i])});
+            for (const Id i : moved.sections.ids())
+            {
+                Section section = moved.sections[i];
+                section.active = false; // there is one in a group at most
+                all.insert({Entity::Kind::Section, into.sections.add(std::move(section))});
+            }
+            return all;
+        }
+
+        void run(Document& document, const char* name, const std::function<void()>& change)
+        {
+            document.begin(name);
+            try
+            {
+                change();
+            }
+            catch (...)
+            {
+                document.abort();
+                throw;
+            }
+            document.commit();
+        }
+
+        /// Everything in every definition that refers to a material or a layer.
+        template <typename OnLook, typename OnEdge, typename OnInstance>
+        void everywhere(Document& document, OnLook onLook, OnEdge onEdge, OnInstance onInstance)
+        {
+            for (const Id id : document.model().definitions.ids().list())
+            {
+                Definition& d = document.edit(id);
+                for (const Id f : d.mesh.faces.ids())
+                    onLook(d.mesh.faces[f].look);
+                for (const Id e : d.mesh.edges.ids())
+                    onEdge(d.mesh.edges[e]);
+                for (const Id i : d.instances.ids())
+                    onInstance(d.instances[i]);
+            }
+        }
+    }
+
+    // ---- groups and components ---------------------------------------------------------------------
+
+    Id makeInstance(Document& document, Definition::Kind kind, const std::string& name, const std::string& description, bool facesCamera)
+    {
+        const Selection selection = document.selection();
+        if (selection.empty())
+            return NONE;
+        const Box box = boundsOf(document, selection);
+        if (box.isEmpty())
+            return NONE;
+        Id made = NONE;
+        run(document, kind == Definition::Kind::Group ? "Make Group" : "Make Component", [&] {
+            Definition& d = document.active();
+            Definition content;
+            content.kind = kind;
+            content.name = kind == Definition::Kind::Group ? "Group" : document.model().freeDefinitionName(name.empty() ? "Component" : name);
+            content.description = description;
+            content.facesCamera = facesCamera;
+            addTo(content, d, selection);
+            // Its origin is the corner that is nearest to the axes' beginning, below, as things stand on the ground.
+            const Vec3 origin = facesCamera ? Vec3{box.center().x, box.center().y, box.low.z} : box.low;
+            moveContent(content, Transform::translation(-origin));
+            for (const Entity& e : selection)
+                switch (e.kind)
+                {
+                case Entity::Kind::Instance: d.instances.remove(e.id); break;
+                case Entity::Kind::Guide: d.guides.remove(e.id); break;
+                case Entity::Kind::Note: d.notes.remove(e.id); break;
+                case Entity::Kind::Dimension: d.dimensions.remove(e.id); break;
+                case Entity::Kind::Section: d.sections.remove(e.id); break;
+                case Entity::Kind::Face: d.mesh.removeFace(e.id); break;
+                case Entity::Kind::Edge: break;
+                }
+            for (const Entity& e : selection) // an edge stays where a face outside still needs it
+                if (e.kind == Entity::Kind::Edge && d.mesh.edges.has(e.id) && d.mesh.edges[e.id].faces.empty())
+                    d.mesh.removeEdge(e.id);
+            Instance instance;
+            instance.definition = document.change().definitions.add(std::make_shared<const Definition>(std::move(content)));
+            instance.at = Transform::translation(origin);
+            instance.layer = document.model().activeLayer;
+            made = document.active().instances.add(instance);
+            document.select({{Entity::Kind::Instance, made}});
+        });
+        return made;
+    }
+
+    bool canExplode(const Document& document)
+    {
+        const auto& instances = document.activeContent().instances;
+        return std::ranges::any_of(document.selected(Entity::Kind::Instance), [&](Id i) { return instances.has(i) && !instances[i].locked; });
+    }
+
+    void explode(Document& document)
+    {
+        if (!canExplode(document))
+            return;
+        run(document, "Explode", [&] {
+            Selection all = document.selection();
+            for (const Id i : document.selected(Entity::Kind::Instance))
+            {
+                Definition& d = document.active();
+                const Instance instance = d.instances[i];
+                if (instance.locked)
+                    continue;
+                Definition content = document.model().definition(instance.definition);
+                // Where the component is still used elsewhere, the groups in it stay there and new ones come here.
+                Importer(document.change(), document.model()).adopt(content);
+                // What had the colour of the group keeps it.
+                if (instance.material != NONE)
+                {
+                    for (const Id f : content.mesh.faces.ids())
+                        for (Id* const m : {&content.mesh.faces[f].look.front, &content.mesh.faces[f].look.back})
+                            *m = *m == NONE ? instance.material : *m;
+                    for (const Id n : content.instances.ids())
+                        if (content.instances[n].material == NONE)
+                            content.instances[n].material = instance.material;
+                }
+                d.instances.remove(i);
+                all.erase({Entity::Kind::Instance, i});
+                all.merge(pour(d, content, instance.at));
+            }
+            std::erase_if(all, [&](const Entity& e) { return !document.exists(e); });
+            document.select(std::move(all));
+        });
+    }
+
+    void makeUnique(Document& document)
+    {
+        std::vector<Id> shared;
+        for (const Id i : document.selected(Entity::Kind::Instance))
+            if (document.model().uses(document.activeContent().instances[i].definition) > 1)
+                shared.push_back(i);
+        if (shared.empty())
+            return;
+        run(document, "Make Unique", [&] {
+            std::map<Id, Id> made; // several of one kind stay of one kind
+            for (const Id i : shared)
+            {
+                Instance& instance = document.active().instances[i];
+                const auto [at, fresh] = made.try_emplace(instance.definition, NONE);
+                if (fresh)
+                {
+                    Definition copy = document.model().definition(instance.definition);
+                    Importer(document.change(), document.model()).adopt(copy);
+                    if (copy.kind == Definition::Kind::Component)
+                        copy.name = document.model().freeDefinitionName(copy.name);
+                    at->second = document.change().definitions.add(std::make_shared<const Definition>(std::move(copy)));
+                }
+                document.active().instances[i].definition = at->second;
+            }
+        });
+    }
+
+    void setLocked(Document& document, bool locked)
+    {
+        std::vector<Id> some;
+        for (const Id i : document.selected(Entity::Kind::Instance))
+            if (document.activeContent().instances[i].locked != locked)
+                some.push_back(i);
+        if (!some.empty())
+            run(document, locked ? "Lock" : "Unlock", [&] {
+                for (const Id i : some)
+                    document.active().instances[i].locked = locked;
+            });
+    }
+
+    void rename(Document& document, Id definition, const std::string& name, const std::string& description)
+    {
+        const Definition& d = document.model().definition(definition);
+        if (name.empty() || (d.name == name && d.description == description))
+            return;
+        run(document, "Rename", [&] {
+            const std::string free = document.model().definition(definition).name == name ? name : document.model().freeDefinitionName(name);
+            Definition& mine = document.edit(definition);
+            mine.name = free;
+            mine.description = description;
+        });
+    }
+
+    // ---- clipboard ---------------------------------------------------------------------------------
+
+    Clip copy(const Document& document)
+    {
+        Clip clip;
+        clip.model = document.model();
+        addTo(clip.content, document.activeContent(), document.selection());
+        clip.place = document.activeTransform();
+        clip.box = boundsOf(document, document.selection());
+        return clip;
+    }
+
+    Clip clipOf(const Model& model, const std::string& name)
+    {
+        Clip clip;
+        clip.model = model;
+        Definition whole = model.root();
+        whole.kind = Definition::Kind::Component;
+        whole.name = name;
+        Instance instance;
+        instance.definition = clip.model.definitions.add(std::make_shared<const Definition>(std::move(whole)));
+        clip.content.instances.add(instance);
+        clip.box = model.bounds();
+        // What was made to be put somewhere has its origin where it stands; what was drawn far from it has not.
+        Box around = clip.box;
+        const Vec3 room = clip.box.isEmpty() ? Vec3{} : Vec3{1, 1, 1} * (clip.box.diagonal() * 0.1);
+        around.low -= room;
+        around.high += room;
+        if (!clip.box.isEmpty() && around.low.x <= 0 && around.low.y <= 0 && around.low.z <= 0 && around.high.x >= 0 && around.high.y >= 0 && around.high.z >= 0)
+            clip.grip = Vec3{};
+        return clip;
+    }
+
+    Selection insert(Document& document, const Clip& clip, const Transform& at)
+    {
+        Importer importer(document.change(), clip.model);
+        Definition content = clip.content;
+        importer.adopt(content);
+        // What would contain itself cannot be put there.
+        const Id open = document.activeDefinition();
+        for (const Id i : content.instances.ids().list())
+            if (document.model().isWithin(open, content.instances[i].definition))
+                content.instances.remove(i);
+        return pour(document.active(), content, at);
+    }
+
+    void pasteInPlace(Document& document, const Clip& clip)
+    {
+        if (!clip.empty())
+            run(document, "Paste", [&] { document.select(insert(document, clip, document.activeTransform().inverse() * clip.place)); });
+    }
+
+    // ---- the selection -----------------------------------------------------------------------------
+
+    void setHidden(Document& document, bool hidden)
+    {
+        const Selection selection = document.selection();
+        if (selection.empty())
+            return;
+        run(document, hidden ? "Hide" : "Unhide", [&] {
+            Definition& d = document.active();
+            for (const Entity& e : selection)
+                if (e.kind == Entity::Kind::Edge)
+                    d.mesh.edges[e.id].hidden = hidden;
+                else if (e.kind == Entity::Kind::Face)
+                    d.mesh.faces[e.id].look.hidden = hidden;
+                else if (e.kind == Entity::Kind::Instance)
+                    d.instances[e.id].hidden = hidden;
+            if (hidden)
+                document.select({});
+        });
+    }
+
+    void showAll(Document& document)
+    {
+        run(document, "Unhide All", [&] {
+            Definition& d = document.active();
+            for (const Id e : d.mesh.edges.ids())
+                d.mesh.edges[e].hidden = false;
+            for (const Id f : d.mesh.faces.ids())
+                d.mesh.faces[f].look.hidden = false;
+            for (const Id i : d.instances.ids())
+                d.instances[i].hidden = false;
+        });
+    }
+
+    void activateSection(Document& document, Id section)
+    {
+        const auto& sections = document.activeContent().sections;
+        const bool same = std::ranges::all_of(sections.ids().list(), [&](Id s) { return sections[s].active == (s == section); });
+        if (!same)
+            run(document, section == NONE ? "Deactivate Section" : "Activate Section", [&] {
+                Definition& d = document.active();
+                for (const Id s : d.sections.ids())
+                    d.sections[s].active = s == section;
+            });
+    }
+
+    void reverseSections(Document& document)
+    {
+        const auto chosen = document.selected(Entity::Kind::Section);
+        if (!chosen.empty())
+            run(document, "Reverse Section", [&] {
+                for (const Id s : chosen)
+                    document.active().sections[s].plane = document.active().sections[s].plane.flipped();
+            });
+    }
+
+    void deleteGuides(Document& document)
+    {
+        std::vector<Id> having;
+        for (const Id id : document.model().definitions.ids())
+            if (!document.model().definition(id).guides.empty())
+                having.push_back(id);
+        if (!having.empty())
+            run(document, "Delete Guides", [&] {
+                for (const Id id : having)
+                    document.edit(id).guides.clear();
+            });
+    }
+
+    void reverseFaces(Document& document)
+    {
+        const auto faces = document.selected(Entity::Kind::Face);
+        if (!faces.empty())
+            run(document, "Reverse Faces", [&] {
+                for (const Id f : faces)
+                    document.mesh().reverse(f);
+            });
+    }
+
+    void orientFaces(Document& document)
+    {
+        const auto faces = document.selected(Entity::Kind::Face);
+        if (!faces.empty())
+            run(document, "Orient Faces", [&] { document.mesh().orientLike(*faces.begin()); });
+    }
+
+    void flip(Document& document, int axis, const Transform& axes)
+    {
+        const Selection selection = document.selection();
+        const Transform inGroup = document.activeTransform().inverse() * axes;
+        const Transform frame{normalized(inGroup.x), normalized(inGroup.y), normalized(inGroup.z), {}};
+        const Box box = boundsOf(document, selection, frame);
+        if (box.isEmpty())
+            return;
+        run(document, "Flip", [&] {
+            transformEntities(document, selection, Transform::scaling(frame.point(box.center()), {axis == 0 ? -1.0 : 1.0, axis == 1 ? -1.0 : 1.0, axis == 2 ? -1.0 : 1.0}, {frame.x, frame.y, frame.z}));
+            document.select(settle(document, selection));
+        });
+    }
+
+    void soften(Document& document, double radians, bool smooth, bool coplanar)
+    {
+        std::set<Id> edges = document.selected(Entity::Kind::Edge);
+        for (const Id f : document.selected(Entity::Kind::Face))
+            for (const Id e : document.activeContent().mesh.faceEdges(f))
+                edges.insert(e);
+        if (edges.empty())
+            return;
+        run(document, "Soften Edges", [&] {
+            Mesh& mesh = document.mesh();
+            for (const Id e : edges)
+            {
+                Edge& edge = mesh.edges[e];
+                if (edge.faces.size() != 2)
+                    continue;
+                const double angle = std::acos(std::clamp(dot(mesh.faces[edge.faces[0]].plane.normal, mesh.faces[edge.faces[1]].plane.normal), -1.0, 1.0));
+                const bool flat = angle < 1e-4;
+                const bool chosen = angle <= radians + 1e-9 && (!flat || coplanar);
+                edge.soft = chosen;
+                edge.smooth = chosen && smooth;
+            }
+        });
+    }
+
+    // ---- materials ---------------------------------------------------------------------------------
+
+    namespace
+    {
+        /// Keeps a picture under a name that nothing else has; the same picture is there once.
+        std::string addTexture(Model& model, const std::string& name, const Bytes& picture)
+        {
+            for (const auto& [known, bytes] : model.textures)
+                if (*bytes == picture)
+                    return known;
+            std::string free = name.empty() ? "texture" : name;
+            const auto dot = free.find_last_of('.');
+            const std::string stem = free.substr(0, dot), extension = dot == std::string::npos ? "" : free.substr(dot);
+            for (int n = 2; model.textures.contains(free); ++n)
+                free = stem + "-" + std::to_string(n) + extension;
+            model.textures[free] = std::make_shared<const Bytes>(picture);
+            return free;
+        }
+    }
+
+    namespace
+    {
+        Id add(Model& model, Material material, const Bytes& picture)
+        {
+            material.name = model.freeMaterialName(material.name.empty() ? "Material" : material.name);
+            if (!picture.empty())
+                material.texture = addTexture(model, material.texture, picture);
+            return model.materials.add(std::move(material));
+        }
+        void give(Definition& d, const Selection& entities, Id material, bool back, const std::optional<std::array<double, 6>>& placement)
+        {
+            for (const Entity& e : entities)
+                if (e.kind == Entity::Kind::Face && d.mesh.faces.has(e.id))
+                {
+                    FaceLook& look = d.mesh.faces[e.id].look;
+                    // Where a texture lies is a matter of that texture.
+                    if (Id& now = back ? look.back : look.front; now != material || placement)
+                    {
+                        now = material;
+                        (back ? look.backPlacement : look.frontPlacement) = placement;
+                    }
+                }
+                else if (e.kind == Entity::Kind::Edge && d.mesh.edges.has(e.id))
+                    d.mesh.edges[e.id].material = material;
+                else if (e.kind == Entity::Kind::Instance && d.instances.has(e.id) && !d.instances[e.id].locked)
+                    d.instances[e.id].material = material;
+        }
+    }
+
+    Id addMaterial(Document& document, Material material, const Bytes& picture)
+    {
+        Id made = NONE;
+        run(document, "Create Material", [&] { made = add(document.change(), std::move(material), picture); });
+        return made;
+    }
+
+    void changeMaterial(Document& document, Id material, const Material& to, const std::optional<Bytes>& picture)
+    {
+        if (!document.model().materials.has(material) || (document.model().materials[material] == to && !picture))
+            return;
+        run(document, "Edit Material", [&] {
+            Model& model = document.change();
+            Material changed = to;
+            if (changed.name != model.materials[material].name)
+                changed.name = model.freeMaterialName(changed.name.empty() ? "Material" : changed.name);
+            if (picture)
+                changed.texture = picture->empty() ? "" : addTexture(model, to.texture, *picture);
+            changed.width = std::clamp(changed.width, 0.01, 1e7);
+            changed.height = std::clamp(changed.height, 0.01, 1e7);
+            model.materials[material] = std::move(changed);
+        });
+    }
+
+    void removeMaterial(Document& document, Id material)
+    {
+        if (!document.model().materials.has(material))
+            return;
+        run(document, "Delete Material", [&] {
+            const auto drop = [&](Id& m) { m = m == material ? NONE : m; };
+            everywhere(
+                document,
+                [&](FaceLook& look) {
+                    drop(look.front);
+                    drop(look.back);
+                },
+                [&](Edge& edge) { drop(edge.material); }, [&](Instance& instance) { drop(instance.material); });
+            document.change().materials.remove(material);
+        });
+    }
+
+    void paint(Document& document, const Selection& entities, Id material, bool back, const std::optional<std::array<double, 6>>& placement)
+    {
+        if (!entities.empty())
+            run(document, "Paint", [&] { give(document.active(), entities, material, back, placement); });
+    }
+
+    Id paint(Document& document, const Selection& entities, const NewMaterial& material, bool back, const std::optional<std::array<double, 6>>& placement)
+    {
+        Id made = NONE;
+        run(document, "Paint", [&] {
+            made = add(document.change(), material.material, material.picture);
+            give(document.active(), entities, made, back, placement);
+        });
+        return made;
+    }
+
+    // ---- layers ------------------------------------------------------------------------------------
+
+    Id addLayer(Document& document)
+    {
+        // Colours that differ well from one another.
+        static constexpr Color colors[]{{198, 79, 70, 255}, {76, 145, 86, 255}, {72, 111, 184, 255}, {214, 163, 66, 255}, {139, 92, 168, 255}, {68, 158, 165, 255}, {190, 104, 143, 255}, {126, 118, 84, 255}};
+        Id made = NONE;
+        run(document, "Add Layer", [&] {
+            Model& model = document.change();
+            std::string name;
+            for (int n = 1; name.empty(); ++n)
+            {
+                name = "Layer" + std::to_string(n);
+                for (const Id l : model.layers.ids())
+                    if (model.layers[l].name == name)
+                    {
+                        name.clear();
+                        break;
+                    }
+            }
+            made = model.layers.add({name, true, colors[model.layers.size() % std::size(colors)]});
+        });
+        return made;
+    }
+
+    void changeLayer(Document& document, Id layer, const Layer& to)
+    {
+        if (!document.model().layers.has(layer) || document.model().layers[layer] == to || to.name.empty())
+            return;
+        // The layer that is drawn on stays visible.
+        if (!to.visible && document.model().activeLayer == layer)
+            return;
+        run(document, "Edit Layer", [&] { document.change().layers[layer] = to; });
+    }
+
+    void activateLayer(Document& document, Id layer)
+    {
+        if (document.model().layers.has(layer) && document.model().activeLayer != layer)
+            run(document, "Active Layer", [&] {
+                document.change().activeLayer = layer;
+                document.change().layers[layer].visible = true;
+            });
+    }
+
+    void removeLayer(Document& document, Id layer, bool withContent)
+    {
+        if (layer == 0 || !document.model().layers.has(layer))
+            return;
+        run(document, "Delete Layer", [&] {
+            for (const Id id : document.model().definitions.ids().list())
+            {
+                Definition& d = document.edit(id);
+                std::vector<Id> edges, faces;
+                for (const Id f : d.mesh.faces.ids())
+                    if (d.mesh.faces[f].look.layer == layer)
+                    {
+                        d.mesh.faces[f].look.layer = 0;
+                        faces.push_back(f);
+                    }
+                for (const Id e : d.mesh.edges.ids())
+                    if (d.mesh.edges[e].layer == layer)
+                    {
+                        d.mesh.edges[e].layer = 0;
+                        edges.push_back(e);
+                    }
+                if (withContent)
+                    d.mesh.erase(edges, faces);
+                const auto clear = [&](auto& slots) {
+                    for (const Id i : slots.ids().list())
+                        if (slots[i].layer == layer)
+                        {
+                            if (withContent)
+                                slots.remove(i);
+                            else
+                                slots[i].layer = 0;
+                        }
+                };
+                clear(d.instances);
+                clear(d.notes);
+                clear(d.dimensions);
+                clear(d.sections);
+            }
+            Model& model = document.change();
+            for (Scene& scene : model.scenes)
+                std::erase(scene.hiddenLayers, layer);
+            if (model.activeLayer == layer)
+                model.activeLayer = 0;
+            model.layers.remove(layer);
+        });
+    }
+
+    void moveToLayer(Document& document, Id layer)
+    {
+        const Selection selection = document.selection();
+        if (selection.empty() || !document.model().layers.has(layer))
+            return;
+        run(document, "Change Layer", [&] {
+            Definition& d = document.active();
+            for (const Entity& e : selection)
+                switch (e.kind)
+                {
+                case Entity::Kind::Edge: d.mesh.edges[e.id].layer = layer; break;
+                case Entity::Kind::Face: d.mesh.faces[e.id].look.layer = layer; break;
+                case Entity::Kind::Instance: d.instances[e.id].layer = layer; break;
+                case Entity::Kind::Note: d.notes[e.id].layer = layer; break;
+                case Entity::Kind::Dimension: d.dimensions[e.id].layer = layer; break;
+                case Entity::Kind::Section: d.sections[e.id].layer = layer; break;
+                case Entity::Kind::Guide: break;
+                }
+        });
+    }
+
+    // ---- the model ---------------------------------------------------------------------------------
+
+    void change(Document& document, const std::string& name, const std::function<void(Model&)>& change)
+    {
+        run(document, name.c_str(), [&] { change(document.change()); });
+    }
+
+    Scene sceneOf(const Document& document, const Camera& camera, const std::string& name)
+    {
+        const Model& model = document.model();
+        Scene scene;
+        scene.name = name;
+        scene.camera = camera;
+        scene.style = model.style;
+        scene.shadows = model.shadows;
+        scene.fog = model.fog;
+        for (const Id l : model.layers.ids())
+            if (!model.layers[l].visible)
+                scene.hiddenLayers.push_back(l);
+        for (const Id s : model.root().sections.ids())
+            if (model.root().sections[s].active)
+                scene.activeSection = s;
+        return scene;
+    }
+
+    void show(Document& document, const Scene& scene)
+    {
+        document.adjust([&](Model& model) {
+            if (scene.keepsStyle)
+            {
+                model.style = scene.style;
+                model.fog = scene.fog;
+            }
+            if (scene.keepsShadows)
+                model.shadows = scene.shadows;
+            if (scene.keepsLayers)
+                for (const Id l : model.layers.ids())
+                    model.layers[l].visible = std::ranges::find(scene.hiddenLayers, l) == scene.hiddenLayers.end();
+            if (!scene.keepsSections)
+                return;
+            const auto& now = model.root().sections;
+            if (std::ranges::all_of(now.ids().list(), [&](Id s) { return now[s].active == (s == scene.activeSection); }))
+                return;
+            Definition root = model.root();
+            for (const Id s : root.sections.ids())
+                root.sections[s].active = s == scene.activeSection;
+            root.touch();
+            model.definitions[Model::ROOT] = std::make_shared<const Definition>(std::move(root));
+        });
+    }
+
+    void purge(Document& document)
+    {
+        run(document, "Purge Unused", [&] { document.change().purge(true, true, true); });
+    }
+}

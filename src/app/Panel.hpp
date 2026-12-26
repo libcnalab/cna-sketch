@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include <map>
+
+#include "app/Ui.hpp"
+#include "tools/Editor.hpp"
+
+namespace sketch::app
+{
+    /// What the panels and the main window need of each other.
+    struct Context
+    {
+        stage::Stage& stage;
+        Editor& editor;
+        std::function<void(const std::string& header, const std::string& text)> showError;
+        std::function<void(std::size_t scene)> goToScene;
+        std::function<void()> addScene;
+        std::function<void(std::size_t scene)> updateScene;
+        /// Finds out which colour the view shows at a pixel.
+        std::function<void(Vec2 pixel, std::function<void(Color)>)> colorAt;
+        /// The model as a picture, for a component or a thumbnail; may be empty.
+        std::function<Bytes()> thumbnail;
+    };
+
+    /// A small window beside the model that shows a part of it. It is built anew when that part has changed from elsewhere.
+    class Panel
+    {
+    public:
+        Panel(Context& context, std::string title, double width, double height);
+        virtual ~Panel();
+        Panel(const Panel&) = delete;
+        Panel& operator=(const Panel&) = delete;
+        [[nodiscard]] const std::string& title() const { return title_; }
+        [[nodiscard]] bool isShown() const;
+        void show();
+        void hide();
+        /// The model, the selection or the tool may have changed.
+        void refresh();
+
+    protected:
+        /// Everything that the content depends on; another text means other content.
+        [[nodiscard]] virtual std::string state() const = 0;
+        [[nodiscard]] virtual std::shared_ptr<Node> build() = 0;
+        /// Runs a change that a control of this panel has made. The control shows it already, so nothing is built anew.
+        void own(const std::function<void()>& change);
+        /// The same for something after which the panel has to look different.
+        void run(const std::function<void()>& change);
+        /// Changes the model while a control is being dragged: all of it is one step, which ends when the button is let go.
+        void live(const std::string& name, const std::function<void(Model&)>& change);
+        /// Called after each part of such a change; the panel is not built anew until it has ended.
+        virtual void changedLive() {}
+        /// Content that is longer than the panel. It stays where the user has scrolled it to when it is built anew.
+        [[nodiscard]] std::shared_ptr<Node> scrolled(const std::string& key, const std::shared_ptr<Node>& content);
+        /// Builds the panel anew soon, whatever has changed.
+        void rebuildLater();
+        [[nodiscard]] stage::Stage* window() const { return stage_.get(); }
+        [[nodiscard]] Document& document() const { return context_.editor.document; }
+        [[nodiscard]] const Model& model() const { return context_.editor.document.model(); }
+
+        /// @name Parts of panels
+        /// @{
+        using Row = std::shared_ptr<Node>;
+        [[nodiscard]] static Row row(const std::string& label, std::shared_ptr<Node> control);
+        [[nodiscard]] static std::shared_ptr<Label> heading(const std::string& text);
+        [[nodiscard]] std::shared_ptr<CheckBox> check(const std::string& text, bool value, std::function<void(bool)> change);
+        /// A line of text that takes effect with Enter or when the user goes elsewhere.
+        [[nodiscard]] std::shared_ptr<TextField> field(const std::string& value, std::function<void(const std::string&)> change);
+        [[nodiscard]] std::shared_ptr<Node> slider(double least, double most, double value, std::function<void(double)> change);
+        [[nodiscard]] std::shared_ptr<Node> color(Color value, std::function<void(Color)> change);
+        [[nodiscard]] std::shared_ptr<Node> choice(const std::vector<std::string>& names, int chosen, std::function<void(int)> change);
+        [[nodiscard]] std::shared_ptr<Button> button(const std::string& text, std::function<void()> action);
+        /// @}
+
+        Context& context_;
+
+    private:
+        void rebuild();
+        void endLive();
+        /// Shortcuts mean the same in a panel as in the main window, as long as no control here has a use for the key.
+        void passKeysOn(scene::Scene& scene);
+        std::string title_, state_;
+        double width_, height_;
+        std::shared_ptr<stage::Stage> stage_;
+        std::shared_ptr<StackPane> root_;
+        std::map<std::string, double> places_;
+        std::vector<util::ScopedSubscription> keys_;
+        bool waiting_ = false, changing_ = false, dragging_ = false, live_ = false;
+        std::shared_ptr<int> alive_ = std::make_shared<int>(0);
+    };
+
+    enum class PanelKind { EntityInfo, Materials, Components, Layers, Outliner, Scenes, Styles, Shadows, Fog, SoftenEdges, ModelInfo };
+    [[nodiscard]] std::unique_ptr<Panel> makePanel(PanelKind kind, Context& context);
+    [[nodiscard]] std::unique_ptr<Panel> makeMaterials(Context& context);
+    [[nodiscard]] std::unique_ptr<Panel> makeComponents(Context& context);
+    [[nodiscard]] std::unique_ptr<Panel> makeStyles(Context& context);
+}

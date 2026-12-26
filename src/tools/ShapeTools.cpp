@@ -1,0 +1,702 @@
+// SPDX-License-Identifier: MIT
+#include "tools/ShapeTools.hpp"
+
+#include <algorithm>
+#include <map>
+#include <queue>
+#include <utility>
+
+#include "core/Edit.hpp"
+
+namespace sketch
+{
+    // ---- Offset ------------------------------------------------------------------------------------
+
+    double OffsetTool::scale() const { return length(editor_.document.activeTransform().vector(path_ ? anyPerpendicular(path_->plane.normal) : X_AXIS)); }
+
+    void OffsetTool::prepare(Inference::Request& request) const
+    {
+        if (!path_)
+            return;
+        request.plane = editor_.document.activeTransform().plane(path_->plane);
+        request.planeOnly = true;
+    }
+
+    std::optional<OffsetTool::Path> OffsetTool::pathOfSelection() const
+    {
+        const Mesh& mesh = editor_.document.activeContent().mesh;
+        const auto chosen = editor_.document.selected(Entity::Kind::Edge);
+        if (chosen.size() < 2 || !editor_.document.selected(Entity::Kind::Face).empty())
+            return std::nullopt;
+        // One chain without forks, in one plane.
+        std::map<Id, std::vector<Id>> at;
+        for (const Id e : chosen)
+        {
+            at[mesh.edges[e].a].push_back(e);
+            at[mesh.edges[e].b].push_back(e);
+        }
+        std::vector<Id> ends;
+        for (const auto& [v, some] : at)
+            if (some.size() == 1)
+                ends.push_back(v);
+            else if (some.size() != 2)
+                return std::nullopt;
+        if (!ends.empty() && ends.size() != 2)
+            return std::nullopt;
+        Path path;
+        path.closed = ends.empty();
+        Id v = ends.empty() ? at.begin()->first : ends[0], last = NONE;
+        const Id first = v;
+        do
+        {
+            path.points.push_back(mesh.position(v));
+            Id e = NONE;
+            for (const Id one : at[v])
+                if (one != last)
+                    e = one;
+            if (e == NONE)
+                break;
+            const Id curve = mesh.edges[e].curve;
+            path.curves.push_back(curve);
+            path.radii.push_back(curve != NONE && mesh.curves.has(curve) ? mesh.curves[curve].radius : 0);
+            v = mesh.edges[e].other(v);
+            last = e;
+        } while (v != first);
+        if (path.curves.size() != chosen.size())
+            return std::nullopt; // several chains
+        const Vec3 normal = loopNormal(path.points);
+        if (length(normal) < TOLERANCE)
+            return std::nullopt;
+        path.plane = Plane::through(path.points[0], normal);
+        return std::ranges::all_of(path.points, [&](Vec3 p) { return path.plane.contains(p); }) ? std::optional(path) : std::nullopt;
+    }
+
+    std::optional<OffsetTool::Path> OffsetTool::pathAt(const Snap& snap) const
+    {
+        const Mesh& mesh = editor_.document.activeContent().mesh;
+        const auto hit = editor_.view().faceAt(pixel_);
+        Id face = snap.face;
+        if (face == NONE && hit && hit->isActive())
+            face = hit->face;
+        if (face == NONE || !mesh.faces.has(face))
+            return std::nullopt;
+        // The border that is nearest: the outer one or that of a hole.
+        const Vec3 at = local(hit && hit->isActive() && hit->face == face ? hit->point : snap.point);
+        const Face& of = mesh.faces[face];
+        const Loop* best = &of.outer;
+        double nearest = INFINITY;
+        const auto look = [&](const Loop& loop) {
+            for (std::size_t i = 0; i < loop.size(); ++i)
+            {
+                const Vec3 a = mesh.position(loop[i]), b = mesh.position(loop[(i + 1) % loop.size()]);
+                if (const double d = distance(at, lerp(a, b, nearestOnSegment(a, b, at))); d < nearest)
+                {
+                    nearest = d;
+                    best = &loop;
+                }
+            }
+        };
+        look(of.outer);
+        for (const auto& hole : of.holes)
+            look(hole);
+        Path path;
+        path.plane = of.plane;
+        path.points = mesh.points(*best);
+        for (const Id e : mesh.loopEdges(*best))
+        {
+            const Id curve = mesh.edges[e].curve;
+            path.curves.push_back(curve);
+            path.radii.push_back(curve != NONE && mesh.curves.has(curve) ? mesh.curves[curve].radius : 0);
+        }
+        return path;
+    }
+
+    void OffsetTool::moved()
+    {
+        if (!path_)
+        {
+            const auto hit = editor_.view().faceAt(pixel_);
+            hovered_ = hit && hit->isActive() ? hit->face : NONE;
+            return;
+        }
+        const Vec3 at = path_->plane.project(local(snap_.point));
+        const auto& points = path_->points;
+        double nearest = INFINITY, side = 0;
+        for (std::size_t i = 0; i + (path_->closed ? 0 : 1) < points.size(); ++i)
+        {
+            const Vec3 a = points[i], b = points[(i + 1) % points.size()];
+            const double d = distance(at, lerp(a, b, nearestOnSegment(a, b, at)));
+            // At a corner, where two are as near, the one that is seen more from the side.
+            const double s = dot(cross(normalized(b - a), path_->plane.normal), at - a);
+            if (d < nearest - TOLERANCE || (d < nearest + TOLERANCE && std::abs(s) > std::abs(side)))
+            {
+                nearest = std::min(nearest, d);
+                side = s;
+            }
+        }
+        by_ = std::copysign(std::isfinite(nearest) ? nearest : 0, side) * scale();
+    }
+
+    std::vector<OffsetPath> OffsetTool::result() const
+    {
+        const PlaneFrame frame(path_->plane);
+        std::vector<Vec2> flat;
+        for (const Vec3 p : path_->points)
+            flat.push_back(frame.to2D(p));
+        return offsetPath(flat, path_->closed, by_ / scale());
+    }
+
+    void OffsetTool::clicked()
+    {
+        if (path_)
+        {
+            make();
+            return;
+        }
+        path_ = pathOfSelection();
+        if (!path_)
+            path_ = pathAt(snap_);
+        if (!path_)
+            editor_.tell("Click a face, or select two or more edges in one plane first.");
+        by_ = 0;
+    }
+
+    void OffsetTool::make()
+    {
+        const auto paths = result();
+        lastPath_ = path_;
+        if (paths.empty())
+        {
+            if (std::abs(by_) > TOLERANCE)
+                editor_.tell("Nothing is left at that distance.");
+            path_.reset();
+            return;
+        }
+        const PlaneFrame frame(path_->plane);
+        editor_.document.begin("Offset");
+        Mesh& mesh = editor_.document.mesh();
+        Mesh::Drawing drawing = editor_.drawing();
+        std::vector<Id> all;
+        for (const OffsetPath& one : paths)
+        {
+            const std::size_t count = one.sources.size();
+            const auto curveOf = [&](std::size_t i) { return path_->curves[static_cast<std::size_t>(one.sources[i % count])]; };
+            // Pieces beside one arc are an arc again. A loop is begun where one of them begins.
+            std::size_t start = 0;
+            if (one.closed)
+                while (start < count && curveOf(start) != NONE && curveOf(start) == curveOf(start + count - 1))
+                    ++start;
+            start %= count;
+            for (std::size_t i = 0; i < count;)
+            {
+                const Id curve = curveOf(start + i);
+                std::vector<Vec3> run{frame.to3D(one.points[(start + i) % one.points.size()])};
+                std::size_t k = i;
+                do
+                    run.push_back(frame.to3D(one.points[(start + ++k) % one.points.size()]));
+                while (k < count && curve != NONE && curveOf(start + k) == curve);
+                Mesh::Drawing line = drawing;
+                line.makeFaces = false;
+                if (curve != NONE && mesh.curves.has(curve))
+                {
+                    Curve beside = mesh.curves[curve];
+                    // The corners of a circle go outwards farther than its sides.
+                    beside.radius = beside.kind == Curve::Kind::Freehand ? 0 : distance(run[0], beside.center);
+                    line.curve = mesh.curves.add(beside);
+                }
+                for (const Id e : mesh.addPath(run, false, line).edges)
+                    all.push_back(e);
+                i = k;
+            }
+        }
+        std::erase_if(all, [&](Id e) { return !mesh.edges.has(e); });
+        drawing.makeFaces = path_->closed; // a line only divides what is there
+        mesh.findFaces(all, drawing);
+        editor_.document.commit();
+        last_ = by_;
+        made_ = editor_.document.revision();
+        path_.reset();
+    }
+
+    void OffsetTool::multiClick(Vec2, int clicks, Modifiers)
+    {
+        if (clicks != 2 || last_ == 0)
+            return;
+        if (!path_)
+        {
+            path_ = pathAt(snap_);
+            if (!path_)
+                return;
+        }
+        by_ = last_;
+        make();
+    }
+
+    bool OffsetTool::enter(const std::string& text)
+    {
+        const auto value = parseLength(text, editor_.units());
+        if (!value || std::abs(*value) <= TOLERANCE)
+            return false;
+        if (!path_)
+        {
+            if (made_ == 0 || made_ != editor_.document.revision() || !editor_.document.canUndo() || !lastPath_)
+                return false;
+            editor_.document.undo();
+            path_ = lastPath_;
+            by_ = last_;
+        }
+        by_ = by_ < 0 ? -*value : *value;
+        make();
+        return true;
+    }
+
+    bool OffsetTool::key(Key key, bool pressed, Modifiers modifiers)
+    {
+        if (key != Key::Escape)
+            return false; // there are no directions to keep
+        return PointTool::key(key, pressed, modifiers);
+    }
+
+    void OffsetTool::cancel()
+    {
+        PointTool::cancel();
+        path_.reset();
+    }
+
+    std::string OffsetTool::measure() const { return path_ ? formatLength(std::abs(by_), editor_.units()) : last_ != 0 ? formatLength(std::abs(last_), editor_.units()) : ""; }
+
+    void OffsetTool::draw(Overlay& overlay) const
+    {
+        const Transform world = editor_.document.activeTransform();
+        if (path_)
+        {
+            const PlaneFrame frame(path_->plane);
+            for (const auto& one : result())
+            {
+                std::vector<Vec3> points;
+                for (const Vec2 p : one.points)
+                    points.push_back(world.point(frame.to3D(p)));
+                overlay.add(points, one.closed, colors::BLACK, 1.5);
+            }
+            if (!snap_.tip.empty() && snap_.kind != Snap::Kind::Plane)
+                PointTool::draw(overlay);
+            return;
+        }
+        const Mesh& mesh = editor_.document.activeContent().mesh;
+        if (hovered_ == NONE || !mesh.faces.has(hovered_) || !editor_.document.selected(Entity::Kind::Edge).empty())
+            return;
+        std::vector<Vec3> triangles = mesh.triangles(hovered_);
+        for (Vec3& p : triangles)
+            p = world.point(p);
+        overlay.fills.emplace_back(std::move(triangles), Color{60, 110, 230, 60});
+    }
+
+    // ---- Follow Me ---------------------------------------------------------------------------------
+
+    std::optional<FollowMeTool::Way> FollowMeTool::chain(const Mesh& mesh, const std::set<Id>& edges)
+    {
+        if (edges.empty())
+            return std::nullopt;
+        std::map<Id, std::vector<Id>> at;
+        for (const Id e : edges)
+        {
+            at[mesh.edges[e].a].push_back(e);
+            at[mesh.edges[e].b].push_back(e);
+        }
+        Id v = NONE;
+        std::size_t ends = 0;
+        for (const auto& [vertex, some] : at)
+        {
+            if (some.size() > 2)
+                return std::nullopt;
+            if (some.size() == 1)
+            {
+                ++ends;
+                v = v == NONE ? vertex : v;
+            }
+        }
+        if (ends != 0 && ends != 2)
+            return std::nullopt;
+        Way way;
+        way.closed = ends == 0;
+        if (v == NONE)
+            v = at.begin()->first;
+        const Id first = v;
+        Id last = NONE;
+        std::size_t count = 0;
+        do
+        {
+            const auto& some = at[v];
+            way.points.push_back(mesh.position(v));
+            const Id curve = mesh.edges[some[0]].curve;
+            way.soft.push_back(some.size() == 2 && curve != NONE && curve == mesh.edges[some[1]].curve && mesh.curves.has(curve) && mesh.curves[curve].kind != Curve::Kind::Polygon ? 1 : 0);
+            Id e = NONE;
+            for (const Id one : some)
+                if (one != last)
+                    e = one;
+            if (e == NONE)
+                break;
+            ++count;
+            v = mesh.edges[e].other(v);
+            last = e;
+        } while (v != first);
+        return count == edges.size() ? std::optional(way) : std::nullopt;
+    }
+
+    std::optional<FollowMeTool::Way> FollowMeTool::wayTo(Id edge) const
+    {
+        const Mesh& mesh = editor_.document.activeContent().mesh;
+        const Face& profile = mesh.faces[profile_];
+        const auto own = mesh.faceEdges(profile_);
+        const std::set<Id> border(own.begin(), own.end());
+        if (border.contains(edge))
+            return std::nullopt;
+        // From both ends of the edge to the corners in the plane of the profile; the nearest to it is where the way begins.
+        std::map<Id, double> away;
+        std::map<Id, Id> cameBy;
+        using Entry = std::pair<double, Id>;
+        std::priority_queue<Entry, std::vector<Entry>, std::greater<>> open;
+        const Edge& to = mesh.edges[edge];
+        const auto inPlane = [&](Id v) { return profile.plane.contains(mesh.position(v)); };
+        // The edge that is pointed at belongs to the way as a whole: it is entered from either side.
+        for (const Id v : {to.a, to.b})
+        {
+            away[v] = 0;
+            cameBy[v] = NONE;
+            open.emplace(0, v);
+        }
+        Id begin = NONE;
+        double best = INFINITY;
+        std::vector<Vec3> corners = mesh.points(profile.outer);
+        while (!open.empty())
+        {
+            const auto [d, v] = open.top();
+            open.pop();
+            if (d > away[v] || d > best)
+                continue;
+            if (inPlane(v))
+            {
+                double beside = INFINITY;
+                for (std::size_t i = 0; i < corners.size(); ++i)
+                {
+                    const Vec3 a = corners[i], b = corners[(i + 1) % corners.size()];
+                    beside = std::min(beside, distance(mesh.position(v), lerp(a, b, nearestOnSegment(a, b, mesh.position(v)))));
+                }
+                if (d + 4 * beside < best)
+                {
+                    best = d + 4 * beside;
+                    begin = v;
+                }
+                continue; // the way leaves the plane of the profile at once
+            }
+            for (const Id e : mesh.vertices[v].edges)
+            {
+                if (border.contains(e) || e == edge)
+                    continue;
+                const Id next = mesh.edges[e].other(v);
+                const double further = d + mesh.edgeLength(e);
+                if (const auto known = away.find(next); known == away.end() || further < known->second)
+                {
+                    away[next] = further;
+                    cameBy[next] = e;
+                    open.emplace(further, next);
+                }
+            }
+        }
+        if (begin == NONE)
+            return std::nullopt;
+        std::set<Id> edges{edge};
+        for (Id v = begin; cameBy[v] != NONE;)
+        {
+            const Id e = cameBy[v];
+            edges.insert(e);
+            v = mesh.edges[e].other(v);
+        }
+        return chain(mesh, edges);
+    }
+
+    void FollowMeTool::moved()
+    {
+        const Mesh& mesh = editor_.document.activeContent().mesh;
+        const auto hit = editor_.view().faceAt(pixel_);
+        if (profile_ == NONE)
+        {
+            hovered_ = hit && hit->isActive() ? hit->face : NONE;
+            return;
+        }
+        if (modifiers_.alt && hit && hit->isActive() && hit->face != profile_ && mesh.faces.has(hit->face))
+        {
+            // Once around the face under the mouse.
+            const auto border = mesh.loopEdges(mesh.faces[hit->face].outer);
+            way_ = chain(mesh, {border.begin(), border.end()});
+            return;
+        }
+        for (const EdgeHit& edge : editor_.view().edgesNear(pixel_, 14))
+            if (edge.isActive() && editor_.view().isVisible(edge.point))
+                if (auto way = wayTo(edge.edge))
+                {
+                    way_ = std::move(way);
+                    return;
+                }
+    }
+
+    void FollowMeTool::clicked()
+    {
+        const Mesh& mesh = editor_.document.activeContent().mesh;
+        if (profile_ != NONE)
+        {
+            if (way_)
+                make(*way_);
+            else
+                editor_.tell("Move along edges that begin at the profile.");
+            return;
+        }
+        if (hovered_ == NONE)
+        {
+            editor_.tell("Click the face that is to follow a path.");
+            return;
+        }
+        profile_ = hovered_;
+        way_.reset();
+        // What is selected already is the path: edges, or the border of a face.
+        std::set<Id> edges = editor_.document.selected(Entity::Kind::Edge);
+        const auto faces = editor_.document.selected(Entity::Kind::Face);
+        if (faces.size() == 1 && *faces.begin() != profile_)
+        {
+            const auto border = mesh.loopEdges(mesh.faces[*faces.begin()].outer);
+            edges = {border.begin(), border.end()};
+        }
+        if (faces.contains(profile_) || edges.empty())
+            return;
+        if (std::ranges::all_of(mesh.faceEdges(profile_), [&](Id e) { return edges.contains(e); }))
+            return; // the profile itself is selected
+        if (const auto way = chain(mesh, edges))
+            make(*way);
+        else
+        {
+            editor_.tell("The selected edges are not one path.");
+            profile_ = NONE;
+        }
+    }
+
+    void FollowMeTool::up(Vec2 pixel, Modifiers modifiers)
+    {
+        // Dragging along the edges ends where the button is let go.
+        const bool dragged = isDown_ && length(pixel - pressed_) >= 6;
+        isDown_ = false;
+        if (!dragged || profile_ == NONE)
+            return;
+        move(pixel, modifiers);
+        if (way_)
+            make(*way_);
+    }
+
+    void FollowMeTool::make(const Way& way)
+    {
+        const Id profile = std::exchange(profile_, NONE);
+        editor_.document.begin("Follow Me");
+        editor_.document.clearSelection();
+        const std::string problem = editor_.document.mesh().sweep(profile, way.points, way.closed, way.soft);
+        if (problem.empty())
+            editor_.document.commit();
+        else
+        {
+            editor_.document.abort();
+            editor_.tell(problem);
+        }
+        way_.reset();
+        hovered_ = NONE;
+    }
+
+    void FollowMeTool::cancel()
+    {
+        PointTool::cancel();
+        profile_ = NONE;
+        way_.reset();
+    }
+
+    std::string FollowMeTool::status() const
+    {
+        return profile_ == NONE ? "Click the face to carry along a path. Edges that are selected already are the path."
+                                : "Move along the edges to follow and click at the end. Alt = all around the face under the mouse.";
+    }
+
+    void FollowMeTool::draw(Overlay& overlay) const
+    {
+        const Transform world = editor_.document.activeTransform();
+        const Mesh& mesh = editor_.document.activeContent().mesh;
+        if (const Id face = profile_ != NONE ? profile_ : hovered_; face != NONE && mesh.faces.has(face))
+        {
+            std::vector<Vec3> triangles = mesh.triangles(face);
+            for (Vec3& p : triangles)
+                p = world.point(p);
+            overlay.fills.emplace_back(std::move(triangles), Color{60, 110, 230, 70});
+        }
+        if (profile_ == NONE || !way_)
+            return;
+        std::vector<Vec3> points;
+        for (const Vec3 p : way_->points)
+            points.push_back(world.point(p));
+        overlay.add(points, way_->closed, colors::RED, 3);
+    }
+
+    // ---- Tape Measure ------------------------------------------------------------------------------
+
+    void TapeMeasureTool::moved()
+    {
+        if (!from_)
+            return;
+        by_ = snap_.point - *from_;
+        if (along_)
+            by_ = by_ - *along_ * dot(by_, *along_); // a parallel is beside, not farther along
+    }
+
+    void TapeMeasureTool::clicked()
+    {
+        if (!from_)
+        {
+            from_ = snap_.point;
+            by_ = {};
+            lastWasMeasure_ = false;
+            along_ = guides_ && (snap_.kind == Snap::Kind::Edge || snap_.kind == Snap::Kind::Guide) && snap_.direction != Vec3{} ? std::optional(normalized(snap_.direction)) : std::nullopt;
+            return;
+        }
+        if (length(by_) <= TOLERANCE)
+            return;
+        lastFrom_ = *from_;
+        lastBy_ = by_;
+        lastAlong_ = along_;
+        // From one point of the model to another it only measures.
+        if (guides_ && (along_ || !snap_.isPoint()))
+            makeGuide(length(by_));
+        else
+            lastWasMeasure_ = true;
+        made_ = editor_.document.revision();
+        from_.reset();
+        along_.reset();
+        releaseLock();
+    }
+
+    void TapeMeasureTool::makeGuide(double length)
+    {
+        const Transform back = editor_.document.activeTransform().inverse();
+        editor_.document.begin("Guide");
+        editor_.document.active().guides.add({back.point(lastFrom_ + normalized(lastBy_) * length), lastAlong_ ? normalized(back.vector(*lastAlong_)) : Vec3{}});
+        editor_.document.commit();
+        lastBy_ = normalized(lastBy_) * length;
+        lastWasMeasure_ = false;
+        made_ = editor_.document.revision();
+    }
+
+    bool TapeMeasureTool::enter(const std::string& text)
+    {
+        const auto value = parseLength(text, editor_.units());
+        if (!value || std::abs(*value) <= TOLERANCE)
+            return false;
+        if (from_)
+        {
+            if (length(by_) <= TOLERANCE)
+                return false;
+            lastFrom_ = *from_;
+            lastBy_ = by_;
+            lastAlong_ = along_;
+            from_.reset();
+            along_.reset();
+            releaseLock();
+            makeGuide(*value);
+            return true;
+        }
+        if (made_ == 0 || made_ != editor_.document.revision())
+            return false;
+        if (lastWasMeasure_)
+        {
+            resizeTo(*value);
+            return true;
+        }
+        if (!editor_.document.canUndo())
+            return false;
+        editor_.document.undo();
+        makeGuide(*value);
+        return true;
+    }
+
+    void TapeMeasureTool::resizeTo(double length)
+    {
+        const double factor = length / sketch::length(lastBy_);
+        if (factor <= 0 || !editor_.confirm)
+            return;
+        editor_.confirm(editor_.document.path().empty() ? "Resize the whole model, so that what was measured is " + formatLength(length, editor_.units()) + "?"
+                                                        : "Resize the open group, so that what was measured is " + formatLength(length, editor_.units()) + "?",
+                        [&editor = editor_, factor] {
+                            editor.document.begin("Resize");
+                            Selection all;
+                            const Definition& d = editor.document.activeContent();
+                            const auto add = [&](Entity::Kind kind, const auto& slots) {
+                                for (const Id id : slots.ids())
+                                    all.insert({kind, id});
+                            };
+                            add(Entity::Kind::Edge, d.mesh.edges);
+                            add(Entity::Kind::Face, d.mesh.faces);
+                            add(Entity::Kind::Instance, d.instances);
+                            add(Entity::Kind::Guide, d.guides);
+                            add(Entity::Kind::Note, d.notes);
+                            add(Entity::Kind::Dimension, d.dimensions);
+                            add(Entity::Kind::Section, d.sections);
+                            transformEntities(editor.document, all, Transform::scaling({}, {factor, factor, factor}));
+                            for (const Id s : editor.document.active().sections.ids())
+                                editor.document.active().sections[s].size *= factor;
+                            editor.document.commit();
+                            editor.zoomExtents();
+                        });
+    }
+
+    bool TapeMeasureTool::key(Key key, bool pressed, Modifiers modifiers)
+    {
+        if (key == Key::Ctrl && pressed)
+        {
+            guides_ = !guides_;
+            if (!guides_)
+                along_.reset();
+            if (hasSnap_)
+                find();
+            return true;
+        }
+        return PointTool::key(key, pressed, modifiers);
+    }
+
+    void TapeMeasureTool::cancel()
+    {
+        PointTool::cancel();
+        from_.reset();
+        along_.reset();
+    }
+
+    std::string TapeMeasureTool::status() const
+    {
+        if (from_)
+            return along_ ? "Click where the parallel guide goes, or type its distance." : "Click where to measure to, or type a distance for a guide point.";
+        return guides_ ? "Click a point to measure from, or an edge for a guide beside it. Ctrl = only measure. Typing a length after measuring resizes the model."
+                       : "Click a point to measure from. Ctrl = make guides, too.";
+    }
+
+    std::string TapeMeasureTool::measure() const
+    {
+        const Vec3 by = from_ ? by_ : lastBy_;
+        return by == Vec3{} ? "" : formatLength(length(by), editor_.units());
+    }
+
+    void TapeMeasureTool::draw(Overlay& overlay) const
+    {
+        PointTool::draw(overlay);
+        if (!from_ || length(by_) <= TOLERANCE)
+            return;
+        overlay.lines.push_back({*from_, *from_ + by_, colors::BLACK, 1.5, false});
+        overlay.dots.push_back({*from_, colors::BLACK, Overlay::Dot::Shape::Cross, 7});
+        if (along_)
+        {
+            const double reach = 1000 * editor_.projection().pixelSize(*from_ + by_);
+            overlay.lines.push_back({*from_ + by_ - *along_ * reach, *from_ + by_ + *along_ * reach, colors::BLACK, 1, true});
+        }
+        overlay.tip = Overlay::Label{{pixel_.x + 18, pixel_.y + 20}, formatLength(length(by_), editor_.units()) + (snap_.tip.empty() ? "" : " - " + snap_.tip)};
+    }
+}

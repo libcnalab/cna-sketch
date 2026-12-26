@@ -1,0 +1,273 @@
+// SPDX-License-Identifier: MIT
+#include "app/Panel.hpp"
+
+#include "CNAUI/scene/control/ColorPicker.hpp"
+#include "CNAUI/scene/control/ComboBox.hpp"
+#include "CNAUI/scene/control/ScrollPane.hpp"
+#include "CNAUI/scene/control/Slider.hpp"
+#include "CNAUI/scene/control/TextInputControl.hpp"
+
+namespace sketch::app
+{
+    Panel::Panel(Context& context, std::string title, double width, double height) : context_(context), title_(std::move(title)), width_(width), height_(height) {}
+
+    Panel::~Panel()
+    {
+        if (stage_)
+            stage_->close();
+    }
+
+    bool Panel::isShown() const { return stage_ && stage_->isShowing(); }
+
+    void Panel::show()
+    {
+        if (isShown())
+        {
+            stage_->toFront();
+            return;
+        }
+        if (!stage_)
+        {
+            stage_ = std::make_shared<stage::Stage>(stage::StageStyle::UTILITY);
+            stage_->initOwner(&context_.stage);
+            stage_->setTitle(title_);
+            root_ = std::make_shared<StackPane>();
+            root_->setFocusTraversable(true);
+            auto scene = std::make_shared<scene::Scene>(root_, width_, height_);
+            passKeysOn(*scene);
+            stage_->setScene(scene);
+            keys_.push_back(scene->addEventFilter(MouseEvent::MOUSE_PRESSED, [this](MouseEvent&) { dragging_ = true; }));
+            keys_.push_back(scene->addEventFilter(MouseEvent::MOUSE_RELEASED, [this](MouseEvent&) {
+                dragging_ = false;
+                endLive();
+            }));
+            stage_->setOnHidden([this](auto&) {
+                dragging_ = false;
+                endLive();
+            });
+            stage_->setX(context_.stage.getX() + context_.stage.getWidth() - width_ - 24);
+            stage_->setY(context_.stage.getY() + 90);
+        }
+        rebuild();
+        stage_->show();
+        context_.stage.requestFocus(); // the keys go on belonging to the tools
+    }
+
+    void Panel::passKeysOn(scene::Scene& scene)
+    {
+        keys_.push_back(scene.addEventFilter(KeyEvent::KEY_PRESSED, [this, &scene](KeyEvent& event) {
+            const KeyCode code = event.getCode();
+            const bool writing = dynamic_cast<TextInputControl*>(scene.getFocusOwner()) != nullptr;
+            const bool ofText = code == KeyCode::A || code == KeyCode::C || code == KeyCode::V || code == KeyCode::X || code == KeyCode::Y || code == KeyCode::Z;
+            const bool meant = event.isShortcutDown() ? code.isLetterKey() && !(writing && ofText) : code.isFunctionKey() || (!writing && !event.isAltDown() && (code.isLetterKey() || code == KeyCode::DELETE || code == KeyCode::ESCAPE));
+            const auto main = context_.stage.getScene();
+            if (!meant || !main)
+                return;
+            event.consume();
+            // Later: the shortcut may close this panel.
+            application::Platform::runLater([main, code, modifiers = input::Modifiers{event.isShiftDown(), event.isControlDown(), event.isAltDown(), event.isMetaDown()}] {
+                (void)main->keyPressed(code, modifiers);
+                (void)main->keyReleased(code, modifiers);
+            });
+        }));
+    }
+
+    void Panel::hide()
+    {
+        if (stage_)
+            stage_->hide();
+    }
+
+    void Panel::refresh()
+    {
+        if (isShown() && !waiting_ && !changing_ && !document().isRunning() && state() != state_)
+            rebuildLater();
+    }
+
+    void Panel::rebuildLater()
+    {
+        if (waiting_)
+            return;
+        // Later: what has caused this may be a control in here, which would go while it is being used.
+        waiting_ = true;
+        application::Platform::runLater([this, alive = std::weak_ptr<int>(alive_)] {
+            if (alive.expired())
+                return;
+            waiting_ = false;
+            if (isShown() && !document().isRunning())
+                rebuild();
+        });
+    }
+
+    void Panel::rebuild()
+    {
+        state_ = state();
+        changing_ = true; // new controls tell of their first values
+        root_->getChildren().clear();
+        auto content = build();
+        if (std::dynamic_pointer_cast<VBox>(content) != nullptr)
+        {
+            auto pane = std::make_shared<ScrollPane>();
+            pane->setFitToWidth(true);
+            pane->setContent(content);
+            content = pane;
+        }
+        root_->getChildren().add(content);
+        root_->requestFocus(); // not the first text field: the keys are for the tools until one is clicked
+        changing_ = false;
+    }
+
+    void Panel::live(const std::string& name, const std::function<void(Model&)>& change)
+    {
+        if (changing_)
+            return;
+        if (!dragging_)
+        {
+            own([&] { commands::change(document(), name, change); });
+            changedLive();
+            return;
+        }
+        changing_ = true;
+        if (live_)
+            document().restart();
+        else
+        {
+            context_.editor.tool().cancel();
+            document().begin(name);
+            live_ = true;
+        }
+        change(document().change());
+        changing_ = false;
+        context_.editor.changed();
+        changedLive();
+    }
+
+    void Panel::endLive()
+    {
+        if (!live_)
+            return;
+        live_ = false;
+        document().commit();
+    }
+
+    std::shared_ptr<Node> Panel::scrolled(const std::string& key, const std::shared_ptr<Node>& content)
+    {
+        auto pane = std::make_shared<ScrollPane>();
+        pane->setFitToWidth(true);
+        pane->setHbarPolicy(ScrollPane::ScrollBarPolicy::NEVER);
+        pane->setContent(content);
+        if (const auto at = places_.find(key); at != places_.end())
+            pane->setVvalue(at->second);
+        pane->vvalueProperty().addListener([this, key](const auto&, const double&, const double& now) { places_[key] = now; });
+        return pane;
+    }
+
+    void Panel::own(const std::function<void()>& change)
+    {
+        if (changing_)
+            return;
+        changing_ = true;
+        context_.editor.tool().cancel();
+        change();
+        state_ = state();
+        changing_ = false;
+    }
+
+    void Panel::run(const std::function<void()>& change)
+    {
+        if (changing_)
+            return;
+        context_.editor.tool().cancel();
+        change();
+        refresh();
+    }
+
+    // ---- parts -------------------------------------------------------------------------------------
+
+    Panel::Row Panel::row(const std::string& label, std::shared_ptr<Node> control)
+    {
+        auto text = std::make_shared<Label>(label);
+        text->setMinWidth(92);
+        text->setPrefWidth(92);
+        auto line = std::make_shared<HBox>(6);
+        line->setAlignment(Pos::CENTER_LEFT);
+        HBox::setHgrow(control, Priority::ALWAYS);
+        if (const auto region = std::dynamic_pointer_cast<Region>(control))
+            region->setMaxWidth(100000);
+        line->getChildren().addAll(text, control);
+        return line;
+    }
+
+    std::shared_ptr<Label> Panel::heading(const std::string& text)
+    {
+        auto label = std::make_shared<Label>(text);
+        label->setStyle("-fx-font-weight: bold;");
+        label->setPadding(Insets(6, 0, 0, 0));
+        return label;
+    }
+
+    std::shared_ptr<CheckBox> Panel::check(const std::string& text, bool value, std::function<void(bool)> change)
+    {
+        auto box = std::make_shared<CheckBox>(text);
+        box->setSelected(value);
+        box->setOnAction([box = box.get(), change = std::move(change)] { change(box->isSelected()); });
+        return box;
+    }
+
+    std::shared_ptr<TextField> Panel::field(const std::string& value, std::function<void(const std::string&)> change)
+    {
+        auto line = std::make_shared<TextField>(value);
+        auto last = std::make_shared<std::string>(value);
+        const auto commit = [line = line.get(), last, change = std::move(change)] {
+            if (line->getText() != *last)
+            {
+                *last = line->getText();
+                change(*last);
+            }
+        };
+        line->setOnAction([commit] { commit(); });
+        line->focusedProperty().addListener([commit](const auto&, const bool&, const bool& focused) {
+            if (!focused)
+                commit();
+        });
+        return line;
+    }
+
+    std::shared_ptr<Node> Panel::slider(double least, double most, double value, std::function<void(double)> change)
+    {
+        auto line = std::make_shared<Slider>(least, most, std::clamp(value, least, most));
+        line->setBlockIncrement((most - least) / 20);
+        line->valueProperty().addListener([change = std::move(change)](const auto&, const double&, const double& now) { change(now); });
+        return line;
+    }
+
+    std::shared_ptr<Node> Panel::color(Color value, std::function<void(Color)> change)
+    {
+        auto picker = std::make_shared<ColorPicker>(toUi(value));
+        picker->setOnAction([picker = picker.get(), change = std::move(change)] { change(fromUi(picker->getValue())); });
+        return picker;
+    }
+
+    std::shared_ptr<Node> Panel::choice(const std::vector<std::string>& names, int chosen, std::function<void(int)> change)
+    {
+        auto box = std::make_shared<ComboBox<std::string>>();
+        box->getItems().addAll(names);
+        box->setVisibleRowCount(24);
+        if (chosen >= 0)
+            box->getSelectionModel()->select(chosen);
+        box->setOnAction([box = box.get(), change = std::move(change)] {
+            if (const int now = box->getSelectionModel()->getSelectedIndex(); now >= 0)
+                change(now);
+        });
+        return box;
+    }
+
+    std::shared_ptr<Button> Panel::button(const std::string& text, std::function<void()> action)
+    {
+        auto result = std::make_shared<Button>(text);
+        if (!text.empty())
+            result->setMinWidth(Region::USE_PREF_SIZE);
+        result->setOnAction([action = std::move(action)] { action(); });
+        return result;
+    }
+}

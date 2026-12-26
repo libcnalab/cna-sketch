@@ -1,0 +1,47 @@
+# Architecture
+
+    app      windows, menus, panels, icons                  CNAUI
+    render   the model as a picture                         CNA
+    tools    tools, inference, camera moves, editor         -
+    core     geometry, model, history, files, commands      zlib, nlohmann_json, stb
+
+A module uses only those below it. `core` and `tools` are plain C++ and hold all of the behaviour.
+
+## core
+
+- **`Mesh`** holds vertices, edges and faces of one group and the rules that make them stick: an edge splits what it crosses, a closed flat
+  loop gets a face, a line across a face divides it, faces without the edge between them become one. A face is a plane, an outer loop and
+  holes. Everything is in millimetres as `double`; points nearer than `TOLERANCE` are one. `problems()` tells what is unsound.
+- **`Model`** is a list of *definitions* (the model itself, groups, components), each with a mesh, instances of other definitions, guides,
+  texts, dimensions and section planes, and what belongs to all: materials, layers, scenes, style, shadows, fog, units.
+- **`Document`** adds the history, the open group and the selection. A step of the history is a copy of the `Model`. That is cheap because
+  definitions and textures are shared pointers to constant objects: only the definition that is changed is copied. `restart()` undoes the
+  running operation and goes on with it, which is how a preview follows the mouse without its own code.
+- **`Commands`** are the menus' operations. **`File`** and **`Zip`** read and write `.csk`. **`Library`** has the materials, components and
+  styles that come with the program; **`Textures`** computes the pictures from formulas and **`Props`** builds the components from dimensions, each
+  when it is first needed. **`Looks`** are the operations of the windows for materials, components and styles, **`Collections`** the directories of
+  the user. **`Preview`** draws thumbnails of components and styles with the processor, so that a list of them needs no graphics device. **`Sun`** computes where the sun stands.
+
+## tools
+
+`Editor` is the document with a camera and the tool in hand. The window passes it mouse, keys and typed text; it answers with an `Overlay` to be
+drawn (lines, dots, a tip), a sentence for the status line and the text of the measurement box. `Inference` (`Snap.hpp`) finds the point that
+is meant: ends, midpoints, centres, intersections, edges, faces, axes, directions from a point, parallels. Time is passed in from outside
+(`advance()`), so that walking and flying can be tested, too.
+
+## render
+
+`SceneRenderer` draws a `Picture` (document, camera, overlay) into whatever target is bound. For each definition it keeps a vertex buffer of
+triangles and one of edges; instances are drawn with their transformation. Positions reach the device relative to the eye, because `float`
+is too coarse for a large model. Edges are quads of a width in pixels, made in the vertex shader, which also decides whether an edge is an
+outline (both faces on one side of it) and lets it run over its ends. Shadows use a depth map of 4096 x 4096 from the sun, written into a
+colour target, as CNA cannot sample a depth buffer. Sections discard fragments; the thick line where they cut is computed by the processor.
+The shaders are GLSL, so the program needs one of CNA's OpenGL renderers.
+
+## app
+
+`Viewport` puts a `CnaView` (a node in which the application draws with CNA) under a `Canvas` for what is flat: numbers, texts, tips. `MainWindow`
+has menus, tool bars, scene tabs, the measurement box and keys. `Panel` is a small window that describes in `state()` what it depends on
+and is built anew when that has become different; a change made by one of its own controls does not rebuild it, so that a slider can be dragged. `live()` makes
+one step of the history out of a whole drag. `Browser` is the panel with collections, thumbnails, a second pane and pages; Materials, Components and
+Styles are made on it. A material of the library is no part of the model until something is painted with it (`Editor::newPaint`).

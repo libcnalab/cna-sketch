@@ -1,0 +1,801 @@
+// SPDX-License-Identifier: MIT
+#include "tools/TransformTools.hpp"
+
+#include <algorithm>
+#include <numbers>
+#include <utility>
+
+#include "core/Edit.hpp"
+#include "tools/SelectTools.hpp"
+
+namespace sketch
+{
+    namespace
+    {
+        constexpr double DEGREE = std::numbers::pi / 180;
+        constexpr double DISC = 62; ///< pixels from the centre of the protractor to its border
+
+        /// "12", "-12.5" as degrees, "3:12" as a slope.
+        std::optional<double> parseAngle(const std::string& text)
+        {
+            if (const auto colon = text.find(':'); colon != std::string::npos)
+            {
+                const auto rise = parseNumber(std::string_view(text).substr(0, colon)), run = parseNumber(std::string_view(text).substr(colon + 1));
+                return rise && run && (*rise != 0 || *run != 0) ? std::optional(std::atan2(*rise, *run)) : std::nullopt;
+            }
+            const auto degrees = parseNumber(text);
+            return degrees ? std::optional(*degrees * DEGREE) : std::nullopt;
+        }
+    }
+
+    // ---- what they have in common ------------------------------------------------------------------
+
+    bool TransformTool::hasSomething() { return !editor_.document.selection().empty() || editor_.view().pick(pixel_).has_value(); }
+
+    bool TransformTool::take(const std::string& name)
+    {
+        Selection chosen = editor_.document.selection();
+        wasSelected_ = !chosen.empty();
+        if (!wasSelected_)
+        {
+            const auto hit = editor_.view().pick(pixel_);
+            if (!hit)
+            {
+                editor_.tell("Select what to " + std::string(name == "Move" ? "move" : name == "Rotate" ? "rotate" : "scale") + " first, or click it.");
+                return false;
+            }
+            chosen = wholeOf(editor_.document.activeContent().mesh, *hit);
+        }
+        const auto& instances = editor_.document.activeContent().instances;
+        const auto locked = [&](const Entity& e) { return e.kind == Entity::Kind::Instance && instances[e.id].locked; };
+        if (std::ranges::any_of(chosen, locked))
+        {
+            std::erase_if(chosen, locked);
+            editor_.tell("What is locked stays where it is.");
+            if (chosen.empty())
+                return false;
+        }
+        taken_ = std::move(chosen);
+        name_ = name;
+        row_ = 1;
+        between_ = false;
+        editor_.document.begin(copies_ ? "Copy" : name);
+        editor_.document.select(taken_);
+        isRunning_ = true;
+        return true;
+    }
+
+    void TransformTool::beforeSnap()
+    {
+        if (isRunning_)
+        {
+            // What is looked for is where things were, not where they are shown.
+            editor_.document.restart();
+            editor_.document.select(taken_);
+        }
+    }
+
+    void TransformTool::apply()
+    {
+        const Transform place = editor_.document.activeTransform(), back = place.inverse();
+        const auto by = [&](double times) { return back * transformation(times) * place; };
+        result_ = taken_;
+        if (!copies_)
+        {
+            if (const Transform t = by(1); !t.isIdentity())
+                transformEntities(editor_.document, taken_, t);
+            return;
+        }
+        // The copies are made of what is there at first; the farthest is the one that stays selected.
+        for (int i = 1; i <= row_; ++i)
+            result_ = copyEntities(editor_.document, taken_, by(between_ ? static_cast<double>(i) / row_ : i));
+        editor_.document.select(result_);
+    }
+
+    void TransformTool::finish()
+    {
+        const Transform t = transformation(1);
+        isRunning_ = false;
+        releaseLock();
+        if (t.isIdentity())
+        {
+            editor_.document.abort();
+            if (!wasSelected_)
+                editor_.document.clearSelection();
+            return;
+        }
+        if (!copies_)
+            result_ = settle(editor_.document, taken_);
+        editor_.document.select(wasSelected_ ? result_ : Selection{});
+        editor_.document.commit();
+        made_ = editor_.document.revision();
+    }
+
+    bool TransformTool::again()
+    {
+        if (made_ == 0 || made_ != editor_.document.revision() || !editor_.document.canUndo())
+            return false;
+        editor_.document.undo();
+        editor_.document.begin(copies_ ? "Copy" : name_);
+        editor_.document.select(taken_);
+        isRunning_ = true;
+        return true;
+    }
+
+    bool TransformTool::enterRow(const std::string& text)
+    {
+        if (!copies_ || text.size() < 2)
+            return false;
+        const auto isTimes = [](char c) { return c == 'x' || c == 'X' || c == '*'; };
+        std::optional<double> count;
+        bool between = false;
+        if (isTimes(text.front()) || text.front() == '/')
+        {
+            count = parseNumber(std::string_view(text).substr(1));
+            between = text.front() == '/';
+        }
+        else if (isTimes(text.back()) || text.back() == '/')
+        {
+            count = parseNumber(std::string_view(text).substr(0, text.size() - 1));
+            between = text.back() == '/';
+        }
+        if (!count || *count < 1 || *count > 2000 || *count != std::floor(*count))
+            return false;
+        if (isRunning_)
+            editor_.document.restart();
+        else if (!again())
+            return false;
+        row_ = static_cast<int>(*count);
+        between_ = between;
+        apply();
+        finish();
+        return true;
+    }
+
+    void TransformTool::toggleCopy()
+    {
+        copies_ = !copies_;
+        if (isRunning_ && hasSnap_)
+            find();
+    }
+
+    void TransformTool::cancel()
+    {
+        PointTool::cancel();
+        if (std::exchange(isRunning_, false))
+        {
+            editor_.document.abort();
+            if (!wasSelected_)
+                editor_.document.clearSelection();
+        }
+    }
+
+    // ---- Move --------------------------------------------------------------------------------------
+
+    void MoveTool::moved()
+    {
+        if (!isRunning_)
+            return;
+        by_ = snap_.point - from_;
+        apply();
+    }
+
+    void MoveTool::clicked()
+    {
+        if (isRunning_)
+        {
+            finish();
+            return;
+        }
+        if (!take("Move"))
+            return;
+        from_ = snap_.point;
+        by_ = {};
+    }
+
+    bool MoveTool::key(Key key, bool pressed, Modifiers modifiers)
+    {
+        if (key == Key::Ctrl && pressed)
+        {
+            toggleCopy();
+            return true;
+        }
+        return PointTool::key(key, pressed, modifiers);
+    }
+
+    bool MoveTool::enter(const std::string& text)
+    {
+        if (enterRow(text))
+            return true;
+        Vec3 by;
+        const bool absolute = text.starts_with('['), relative = text.starts_with('<');
+        if (absolute || relative)
+        {
+            const auto end = text.find(absolute ? ']' : '>');
+            const auto parts = splitList(std::string_view(text).substr(1, (end == std::string::npos ? text.size() : end) - 1));
+            if (parts.size() != 3)
+                return false;
+            Vec3 p;
+            double* const into[]{&p.x, &p.y, &p.z};
+            for (std::size_t i = 0; i < 3; ++i)
+                if (const auto value = parseLength(parts[i], editor_.units()))
+                    *into[i] = *value;
+                else
+                    return false;
+            by = absolute ? editor_.axes().point(p) - from_ : editor_.axes().vector(p);
+        }
+        else
+        {
+            const auto value = parseLength(text, editor_.units());
+            if (!value || by_ == Vec3{})
+                return false;
+            by = normalized(by_) * *value;
+        }
+        if (isRunning_)
+        {
+            editor_.document.restart();
+            editor_.document.select(taken_);
+        }
+        else if (!again())
+            return false;
+        by_ = by;
+        apply();
+        finish();
+        return true;
+    }
+
+    std::string MoveTool::status() const
+    {
+        if (isRunning_)
+            return copies_ ? "Click where the copy goes or type a distance. Afterwards 5x makes a row of copies, 5/ divides the distance. Ctrl = move."
+                           : "Click where it goes or type a distance. Ctrl = copy, Shift or arrow keys = keep the direction.";
+        return copies_ ? "Click a point to copy from. Ctrl = move instead." : "Click a point to move from. Without a selection, what is clicked is moved. Ctrl = copy.";
+    }
+    std::string MoveTool::measure() const { return by_ == Vec3{} ? "" : formatLength(length(by_), editor_.units()); }
+
+    // ---- Rotate and Protractor ---------------------------------------------------------------------
+
+    void RotateTool::prepare(Inference::Request& request) const
+    {
+        if (!center_)
+            return;
+        request.plane = Plane::through(*center_, normal_);
+        request.planeOnly = true;
+    }
+
+    void RotateTool::moved()
+    {
+        if (!center_)
+        {
+            normal_ = lockedNormal_ ? *lockedNormal_ : snap_.kind == Snap::Kind::Face && snap_.plane ? snap_.plane->normal : editor_.axes().z;
+            // Seen from the back the angles would run the other way.
+            if (dot(normal_, editor_.projection().ray(pixel_).direction) > 0 && !lockedNormal_)
+                normal_ = -normal_;
+            return;
+        }
+        if (!arm_)
+            return;
+        const Vec3 to = Plane::through(*center_, normal_).project(snap_.point) - *center_;
+        if (length(to) <= TOLERANCE)
+            angle_ = 0;
+        else
+        {
+            angle_ = std::atan2(dot(cross(*arm_, to), normal_), dot(*arm_, to));
+            // On the disc the marks catch, outside every angle is possible.
+            const auto middle = editor_.projection().toPixel(*center_);
+            if (middle && length(pixel_ - *middle) < DISC * 1.35 && !snap_.isPoint())
+                angle_ = std::round(angle_ / (15 * DEGREE)) * 15 * DEGREE;
+        }
+        if (isRunning_)
+            apply();
+    }
+
+    void RotateTool::clicked()
+    {
+        if (!center_)
+        {
+            if (!guides_ && !hasSomething())
+            {
+                editor_.tell("Select what to rotate first, or click it.");
+                return;
+            }
+            if (!guides_ && !take("Rotate"))
+                return;
+            center_ = snap_.point;
+            angle_ = 0;
+            return;
+        }
+        if (!arm_)
+        {
+            const Vec3 to = Plane::through(*center_, normal_).project(snap_.point) - *center_;
+            if (length(to) > TOLERANCE)
+                arm_ = normalized(to);
+            return;
+        }
+        lastCenter_ = center_;
+        lastArm_ = arm_;
+        lastNormal_ = normal_;
+        lastAngle_ = angle_;
+        if (guides_)
+            makeGuide();
+        else
+            finish();
+        center_.reset();
+        arm_.reset();
+        lockedNormal_.reset();
+        lockedBy_ = -1;
+    }
+
+    void RotateTool::makeGuide()
+    {
+        if (copies_)
+            return; // it only measures
+        const Transform back = editor_.document.activeTransform().inverse();
+        editor_.document.begin("Guide");
+        editor_.document.active().guides.add({back.point(*lastCenter_), normalized(back.vector(Transform::rotation({}, lastNormal_, lastAngle_).vector(*lastArm_)))});
+        editor_.document.commit();
+        guideMade_ = editor_.document.revision();
+    }
+
+    bool RotateTool::key(Key key, bool pressed, Modifiers modifiers)
+    {
+        if (key == Key::Ctrl && pressed)
+        {
+            toggleCopy();
+            return true;
+        }
+        const bool arrow = key == Key::Left || key == Key::Right || key == Key::Up || key == Key::Down;
+        if (arrow && !center_)
+        {
+            if (!pressed)
+                return false;
+            const int axis = key == Key::Right ? 0 : key == Key::Left ? 1 : key == Key::Up ? 2 : -1;
+            if (axis < 0 || axis == lockedBy_)
+            {
+                lockedNormal_.reset();
+                lockedBy_ = -1;
+            }
+            else
+            {
+                const Transform axes = editor_.axes();
+                lockedNormal_ = axis == 0 ? axes.x : axis == 1 ? axes.y : axes.z;
+                lockedBy_ = axis;
+            }
+            if (hasSnap_)
+                find();
+            return true;
+        }
+        if (key == Key::Shift && !center_ && pressed && hasSnap_)
+        {
+            // Keeps the disc as it lies.
+            if (lockedNormal_)
+                lockedNormal_.reset();
+            else
+                lockedNormal_ = normal_;
+            lockedBy_ = -1;
+            return true;
+        }
+        return PointTool::key(key, pressed, modifiers);
+    }
+
+    bool RotateTool::enter(const std::string& text)
+    {
+        if (guides_)
+        {
+            const auto angle = parseAngle(text);
+            if (!angle)
+                return false;
+            if (center_ && arm_)
+            {
+                lastCenter_ = center_;
+                lastArm_ = arm_;
+                lastNormal_ = normal_;
+                lastAngle_ = angle_ < 0 ? -*angle : *angle;
+            }
+            else if (!center_ && guideMade_ != 0 && guideMade_ == editor_.document.revision() && editor_.document.canUndo())
+            {
+                editor_.document.undo();
+                lastAngle_ = lastAngle_ < 0 ? -*angle : *angle;
+            }
+            else
+                return false;
+            makeGuide();
+            center_.reset();
+            arm_.reset();
+            return true;
+        }
+        const bool running = isRunning_;
+        if (running && !arm_)
+            return false;
+        const auto takeBack = [&] {
+            center_ = lastCenter_;
+            normal_ = lastNormal_;
+            angle_ = lastAngle_;
+        };
+        const auto done = [&] {
+            lastAngle_ = angle_;
+            center_.reset();
+            arm_.reset();
+        };
+        if (running)
+        {
+            lastCenter_ = center_;
+            lastArm_ = arm_;
+            lastNormal_ = normal_;
+            lastAngle_ = angle_;
+        }
+        else if (!lastCenter_)
+            return false;
+        takeBack();
+        if (enterRow(text))
+        {
+            done();
+            return true;
+        }
+        const auto angle = parseAngle(text);
+        if (!angle || (!running && !again()))
+        {
+            if (!running)
+                center_.reset();
+            return false;
+        }
+        if (running)
+        {
+            editor_.document.restart();
+            editor_.document.select(taken_);
+        }
+        // A number goes the way the mouse has gone.
+        angle_ = lastAngle_ < 0 ? -*angle : *angle;
+        apply();
+        finish();
+        done();
+        return true;
+    }
+
+    void RotateTool::cancel()
+    {
+        TransformTool::cancel();
+        center_.reset();
+        arm_.reset();
+        lockedNormal_.reset();
+        lockedBy_ = -1;
+        angle_ = 0;
+    }
+
+    std::string RotateTool::status() const
+    {
+        if (!center_)
+            return guides_ ? "Click the center of the angle. Arrow keys or Shift = keep the direction of the protractor. Ctrl = only measure."
+                           : copies_ ? "Click the center of rotation. Ctrl = rotate without copying." : "Click the center of rotation. Arrow keys or Shift = keep the direction of the protractor. Ctrl = copy.";
+        if (!arm_)
+            return "Click the direction from which the angle begins.";
+        return guides_ ? "Click where the angle ends, or type it (30 or 3:12)." : "Click where the rotation ends, or type an angle. Ctrl = copy; afterwards 5x makes a row of copies.";
+    }
+    std::string RotateTool::measure() const
+    {
+        const double angle = center_ ? angle_ : lastAngle_;
+        return (center_ && arm_) || (!center_ && lastCenter_) ? formatAngle(std::abs(angle), editor_.units()) : "";
+    }
+
+    void RotateTool::draw(Overlay& overlay) const
+    {
+        PointTool::draw(overlay);
+        if (!hasSnap_)
+            return;
+        const Vec3 center = center_.value_or(snap_.point);
+        const Projection projection = editor_.projection();
+        const double radius = DISC * projection.pixelSize(center);
+        const Transform axes = editor_.axes();
+        const Color color = parallel(normal_, axes.x, 1e-3) ? colors::RED : parallel(normal_, axes.y, 1e-3) ? colors::GREEN : parallel(normal_, axes.z, 1e-3) ? colors::BLUE : colors::BLACK;
+        const PlaneFrame frame(center, normal_, arm_ ? *arm_ : anyPerpendicular(normal_));
+        const auto on = [&](double r, double angle) { return frame.to3D({r * std::cos(angle), r * std::sin(angle)}); };
+        for (const double part : {1.0, 0.68})
+        {
+            std::vector<Vec3> ring;
+            for (int i = 0; i < 48; ++i)
+                ring.push_back(on(radius * part, i * std::numbers::pi / 24));
+            overlay.add(ring, true, color, 1.5);
+        }
+        for (int i = 0; i < 24; ++i)
+            overlay.lines.push_back({on(radius * (i % 6 == 0 ? 0.68 : 0.86), i * 15 * DEGREE), on(radius, i * 15 * DEGREE), color, 1, false});
+        std::vector<Vec3> fill;
+        for (int i = 0; i < 24; ++i)
+            fill.insert(fill.end(), {center, on(radius, i * 15 * DEGREE), on(radius, (i + 1) * 15 * DEGREE)});
+        overlay.fills.emplace_back(std::move(fill), Color{color.r, color.g, color.b, 28});
+        if (center_ && !arm_)
+            overlay.lines.push_back({center, Plane::through(center, normal_).project(snap_.point), colors::BLACK, 1, true});
+        if (arm_)
+        {
+            const double reach = std::max(radius, distance(center, snap_.point));
+            overlay.lines.push_back({center, on(reach, 0), colors::BLACK, 1, true});
+            overlay.lines.push_back({center, on(reach, angle_), colors::BLACK, 1.5, guides_});
+        }
+    }
+
+    // ---- Scale -------------------------------------------------------------------------------------
+
+    void ScaleTool::measureBox()
+    {
+        if (isRunning_ || (boxOf_ == editor_.document.revision() && boxSelection_ == editor_.document.selectionRevision()))
+            return;
+        boxOf_ = editor_.document.revision();
+        boxSelection_ = editor_.document.selectionRevision();
+        box_ = {};
+        const Selection& selection = editor_.document.selection();
+        frame_ = editor_.axes();
+        Transform inGroup = editor_.document.activeTransform().inverse() * frame_;
+        if (selection.size() == 1 && selection.begin()->kind == Entity::Kind::Instance)
+        {
+            // One group is scaled along its own directions, unless it is askew already.
+            const Transform own = editor_.document.activeTransform() * editor_.document.activeContent().instances[selection.begin()->id].at;
+            const Vec3 x = normalized(own.x), y = normalized(own.y), z = normalized(own.z);
+            if (std::abs(dot(x, y)) < 1e-6 && std::abs(dot(x, z)) < 1e-6 && std::abs(dot(y, z)) < 1e-6)
+            {
+                frame_ = {x, y, dot(cross(x, y), z) < 0 ? -z : z, own.t};
+                inGroup = editor_.document.activeTransform().inverse() * frame_;
+            }
+        }
+        if (!selection.empty())
+            box_ = boundsOf(editor_.document, selection, inGroup);
+    }
+
+    std::vector<ScaleTool::Grip> ScaleTool::grips() const
+    {
+        std::vector<Grip> all;
+        if (box_.isEmpty())
+            return all;
+        const Vec3 size = box_.size();
+        const bool flatX = size.x <= TOLERANCE, flatY = size.y <= TOLERANCE, flatZ = size.z <= TOLERANCE;
+        for (int x = flatX ? 0 : -1; x <= (flatX ? 0 : 1); ++x)
+            for (int y = flatY ? 0 : -1; y <= (flatY ? 0 : 1); ++y)
+                for (int z = flatZ ? 0 : -1; z <= (flatZ ? 0 : 1); ++z)
+                    if (x != 0 || y != 0 || z != 0)
+                        all.push_back({x, y, z});
+        return all;
+    }
+
+    Vec3 ScaleTool::placeOf(Grip grip) const
+    {
+        const Vec3 half = box_.size() * 0.5;
+        return frame_.point(box_.center() + Vec3{half.x * grip.x, half.y * grip.y, half.z * grip.z});
+    }
+
+    Vec3 ScaleTool::anchor() const { return modifiers_.ctrl ? frame_.point(box_.center()) : placeOf({-held_->x, -held_->y, -held_->z}); }
+
+    bool ScaleTool::isUniform() const
+    {
+        const Vec3 size = box_.size();
+        const int all = (size.x > TOLERANCE ? 1 : 0) + (size.y > TOLERANCE ? 1 : 0) + (size.z > TOLERANCE ? 1 : 0);
+        // The corners keep the proportions, the others do not; Shift is the other way round.
+        return (axesOf(*held_) == all && all > 1) != modifiers_.shift;
+    }
+
+    void ScaleTool::move(Vec2 pixel, Modifiers modifiers)
+    {
+        pixel_ = pixel;
+        modifiers_ = modifiers;
+        if (isRunning_)
+        {
+            find();
+            return;
+        }
+        measureBox();
+        hovered_.reset();
+        const Projection projection = editor_.projection();
+        double best = 11, depth = INFINITY;
+        for (const Grip grip : grips())
+            if (const auto at = projection.toPixel(placeOf(grip)))
+            {
+                const double away = length(*at - pixel), far = projection.depth(placeOf(grip));
+                if (away < best - 2 || (away < best + 2 && far < depth && away < 11))
+                {
+                    best = away;
+                    depth = far;
+                    hovered_ = grip;
+                }
+            }
+    }
+
+    void ScaleTool::refresh()
+    {
+        measureBox();
+        if (isRunning_)
+            find();
+    }
+
+    void ScaleTool::prepare(Inference::Request& request) const
+    {
+        const Vec3 from = anchor(), to = placeOf(*held_);
+        if (isUniform() || axesOf(*held_) == 1)
+            request.lock = Lock{Lock::Kind::Line, from, normalized(to - from), colors::BLACK, ""};
+        else if (axesOf(*held_) == 2)
+        {
+            request.plane = Plane::through(from, held_->x == 0 ? frame_.x : held_->y == 0 ? frame_.y : frame_.z);
+            request.planeOnly = true;
+        }
+        else
+            request.plane = Plane::through(to, -editor_.camera().forward());
+    }
+
+    void ScaleTool::moved()
+    {
+        if (!isRunning_)
+            return;
+        const Vec3 from = anchor(), whole = placeOf(*held_) - from, now = snap_.point - from;
+        const auto part = [&](Vec3 axis, int side) {
+            if (side == 0)
+                return 1.0;
+            const double before = dot(whole, axis);
+            return std::abs(before) <= TOLERANCE ? 1.0 : dot(now, axis) / before;
+        };
+        Vec3 factors;
+        if (isUniform())
+        {
+            const double f = dot(now, whole) / dot(whole, whole);
+            factors = {f, f, f};
+        }
+        else
+            factors = {part(frame_.x, held_->x), part(frame_.y, held_->y), part(frame_.z, held_->z)};
+        // Round numbers catch, unless a point of the model is meant.
+        if (!snap_.isPoint())
+            for (double* f : {&factors.x, &factors.y, &factors.z})
+                for (const double round : {-1.0, 0.5, 1.0, 1.5, 2.0, 3.0})
+                    if (std::abs(*f - round) < 0.02)
+                        *f = round;
+        for (double* f : {&factors.x, &factors.y, &factors.z})
+            if (std::abs(*f) < 1e-3)
+                *f = 1e-3; // nothing can come back from zero
+        factors_ = factors;
+        apply();
+    }
+
+    Transform ScaleTool::transformation(double) const { return Transform::scaling(anchor(), factors_, {frame_.x, frame_.y, frame_.z}); }
+
+    void ScaleTool::clicked()
+    {
+        if (isRunning_)
+        {
+            finish();
+            boxOf_ = 0;
+            hovered_.reset();
+            return;
+        }
+        measureBox();
+        if (editor_.document.selection().empty())
+        {
+            const auto hit = editor_.view().pick(pixel_);
+            if (hit)
+            {
+                editor_.document.select(wholeOf(editor_.document.activeContent().mesh, *hit));
+                measureBox();
+            }
+            else
+                editor_.tell("Select what to scale first, or click it.");
+            return;
+        }
+        if (!hovered_ || !take("Scale"))
+            return;
+        held_ = hovered_;
+        factors_ = {1, 1, 1};
+    }
+
+    Vec3 ScaleTool::filled(const std::vector<double>& factors) const
+    {
+        if (factors.size() == 1 && (isUniform() || axesOf(*held_) > 1))
+            return {factors[0], factors[0], factors[0]};
+        Vec3 all{1, 1, 1};
+        std::size_t next = 0;
+        if (held_->x != 0)
+            all.x = factors[next++];
+        if (held_->y != 0 && next < factors.size())
+            all.y = factors[next++];
+        if (held_->z != 0 && next < factors.size())
+            all.z = factors[next++];
+        return all;
+    }
+
+    bool ScaleTool::enter(const std::string& text)
+    {
+        if (!held_)
+            return false;
+        const auto parts = splitList(text);
+        if (parts.empty() || (parts.size() != 1 && parts.size() != static_cast<std::size_t>(axesOf(*held_))))
+            return false;
+        // A plain number is a factor; one with a unit is the size that is wanted.
+        std::vector<double> factors;
+        const Vec3 size = box_.size();
+        const double sizes[]{size.x, size.y, size.z};
+        const int sides[]{held_->x, held_->y, held_->z};
+        std::size_t axis = 0;
+        for (const auto& part : parts)
+        {
+            while (axis < 3 && sides[axis] == 0)
+                ++axis;
+            if (const auto factor = parseNumber(part))
+                factors.push_back(*factor);
+            else if (const auto wanted = parseLength(part, editor_.units()); wanted && axis < 3 && sizes[axis] > TOLERANCE)
+                factors.push_back(*wanted / sizes[axis]);
+            else
+                return false;
+            if (std::abs(factors.back()) < 1e-6)
+                return false;
+            ++axis;
+        }
+        if (isRunning_)
+        {
+            editor_.document.restart();
+            editor_.document.select(taken_);
+        }
+        else if (!again())
+            return false;
+        factors_ = filled(factors);
+        apply();
+        finish();
+        boxOf_ = 0;
+        return true;
+    }
+
+    bool ScaleTool::key(Key key, bool pressed, Modifiers modifiers)
+    {
+        modifiers_ = modifiers;
+        if (key == Key::Ctrl || key == Key::Shift)
+        {
+            if (isRunning_)
+                find();
+            return true;
+        }
+        if (key == Key::Left || key == Key::Right || key == Key::Up || key == Key::Down)
+            return false;
+        return PointTool::key(key, pressed, modifiers);
+    }
+
+    void ScaleTool::cancel()
+    {
+        TransformTool::cancel();
+        hovered_.reset();
+        held_.reset();
+        boxOf_ = 0;
+    }
+
+    std::string ScaleTool::status() const
+    {
+        if (isRunning_)
+            return "Click where it should end, or type a factor (1.5) or a size (3m). Ctrl = about the center, Shift = keep or free the proportions.";
+        return editor_.document.selection().empty() ? "Click what to scale." : "Click a grip and move it. The opposite side stays in place.";
+    }
+
+    std::string ScaleTool::measure() const
+    {
+        if (!held_)
+            return "";
+        if (isUniform())
+            return formatNumber(factors_.x, 2);
+        std::string text;
+        for (const auto& [side, factor] : {std::pair{held_->x, factors_.x}, std::pair{held_->y, factors_.y}, std::pair{held_->z, factors_.z}})
+            if (side != 0)
+                text += (text.empty() ? "" : ", ") + formatNumber(factor, 2);
+        return text;
+    }
+
+    void ScaleTool::draw(Overlay& overlay) const
+    {
+        if (box_.isEmpty() || editor_.document.selection().empty())
+            return;
+        const Transform shown = isRunning_ ? transformation(1) : Transform{};
+        const auto corners = box_.corners();
+        for (std::size_t i = 0; i < 8; ++i)
+            for (const std::size_t bit : {1U, 2U, 4U})
+                if ((i & bit) == 0 && !same(corners[i], corners[i | bit]))
+                    overlay.lines.push_back({shown.point(frame_.point(corners[i])), shown.point(frame_.point(corners[i | bit])), Color{220, 190, 0, 255}, 1.2, false});
+        for (const Grip grip : grips())
+        {
+            const bool active = isRunning_ ? held_ == grip : hovered_ == grip;
+            const bool opposite = isRunning_ && !modifiers_.ctrl && *held_ == Grip{-grip.x, -grip.y, -grip.z};
+            if (isRunning_ && !active && !opposite)
+                continue;
+            overlay.dots.push_back({shown.point(placeOf(grip)), active || opposite ? colors::RED : colors::GREEN, Overlay::Dot::Shape::Square, active ? 12.0 : 10.0});
+        }
+        if (isRunning_ && !snap_.tip.empty())
+            overlay.tip = Overlay::Label{{pixel_.x + 18, pixel_.y + 20}, snap_.tip};
+    }
+}

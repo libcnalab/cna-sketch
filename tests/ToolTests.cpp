@@ -1,0 +1,400 @@
+// SPDX-License-Identifier: MIT
+#include "Hand.hpp"
+
+using namespace sketch;
+
+namespace
+{
+    Id faceTowards(const Mesh& mesh, Vec3 normal)
+    {
+        for (const Id f : mesh.faces.ids())
+            if (dot(mesh.faces[f].plane.normal, normal) > 0.999)
+                return f;
+        return NONE;
+    }
+}
+
+TEST(Tools, DrawingARectangleOfLines)
+{
+    Hand hand;
+    hand.use(ToolKind::Line);
+    hand.click({0, 0, 0});
+    EXPECT_EQ(hand.tip(), "Origin");
+    hand.move({100, 1, 0});
+    EXPECT_EQ(hand.tip(), "On Red Axis");
+    EXPECT_TRUE(hand.type("120"));
+    hand.move({120, 60, 0});
+    EXPECT_EQ(hand.tip(), "On Green Axis");
+    hand.click({120, 60, 0});
+    // The corner across from the first one is offered from it.
+    hand.move({0.5, 60, 0});
+    EXPECT_EQ(hand.tip(), "On Red Axis, From Point");
+    hand.click({0.5, 60, 0});
+    EXPECT_EQ(hand.mesh().faces.size(), 0U);
+    hand.click({0, 0, 0});
+    ASSERT_EQ(hand.mesh().faces.size(), 1U);
+    EXPECT_NEAR(hand.mesh().area(*hand.mesh().faces.ids().begin()), 120 * hand.mesh().position(hand.mesh().findVertex({0, 60, 0}, 3)).y, 1e-6);
+    EXPECT_FALSE(hand.editor.tool().isBusy()) << "a face ends the line";
+    for (int i = 0; i < 4; ++i)
+        hand.editor.undo();
+    EXPECT_TRUE(hand.mesh().empty());
+}
+
+TEST(Tools, LocksOfTheLine)
+{
+    Hand hand;
+    hand.use(ToolKind::Line);
+    hand.click({0, 0, 0});
+    hand.move({20, 10, 40});
+    hand.press(Key::Up);
+    EXPECT_EQ(hand.tip(), "On Blue Axis");
+    EXPECT_TRUE(hand.type("2.5cm"));
+    EXPECT_NE(hand.mesh().findVertex({0, 0, 25}), NONE);
+    hand.press(Key::Escape);
+    // Shift keeps the direction that is offered, and another point says how far.
+    hand.click({0, 0, 0});
+    hand.move({60, 0, 0});
+    EXPECT_EQ(hand.tip(), "On Red Axis");
+    hand.editor.key(Key::Shift, true, {.shift = true});
+    hand.move({50, 80, 0}, {.shift = true});
+    hand.editor.mouseDown(hand.at({50, 80, 0}), {.shift = true});
+    hand.editor.mouseUp(hand.at({50, 80, 0}), {.shift = true});
+    hand.editor.key(Key::Shift, false, {});
+    EXPECT_EQ(hand.mesh().edges.size(), 2U);
+    for (const Id e : hand.mesh().edges.ids())
+    {
+        const auto [a, b] = hand.mesh().ends(e);
+        EXPECT_TRUE(parallel(b - a, X_AXIS) || parallel(b - a, Z_AXIS));
+    }
+    hand.press(Key::Escape);
+    hand.click({0, 0, 0});
+    EXPECT_TRUE(hand.type("[10, 20, 30]"));
+    EXPECT_TRUE(hand.type("<1, 2, 3>"));
+    EXPECT_NE(hand.mesh().findVertex({11, 22, 33}), NONE);
+    EXPECT_FALSE(hand.type("nonsense"));
+}
+
+TEST(Tools, RectanglesWithTypedSizes)
+{
+    Hand hand;
+    hand.use(ToolKind::Rectangle);
+    hand.drag({0, 0, 0}, {70, 30, 0});
+    ASSERT_EQ(hand.mesh().faces.size(), 1U);
+    EXPECT_TRUE(hand.type("100, 40")) << "the one just drawn gets another size";
+    ASSERT_EQ(hand.mesh().faces.size(), 1U);
+    EXPECT_NEAR(hand.mesh().area(*hand.mesh().faces.ids().begin()), 4000, 1e-6);
+    EXPECT_TRUE(hand.type(",50"));
+    EXPECT_NEAR(hand.mesh().area(*hand.mesh().faces.ids().begin()), 5000, 1e-6);
+    hand.editor.undo();
+    EXPECT_TRUE(hand.mesh().empty()) << "all of it was one step";
+    EXPECT_FALSE(hand.type("10,10"));
+    // Upright, in the plane that the arrow key chooses.
+    hand.press(Key::Left);
+    hand.click({0, 0, 0});
+    hand.move({50, 0, 60});
+    EXPECT_TRUE(hand.type("50,60"));
+    EXPECT_NE(hand.mesh().findVertex({50, 0, 60}), NONE);
+}
+
+TEST(Tools, ABoxAndAPieceOfItsTop)
+{
+    Hand hand;
+    hand.box(100, 80, 50);
+    // Not kept as a reference: every step has a mesh of its own.
+    EXPECT_EQ(hand.mesh().faces.size(), 6U);
+    EXPECT_NEAR(hand.mesh().volume(), 400000, 1e-3);
+    EXPECT_GT(hand.mesh().bounds().high.z, 49.9) << "towards the viewer, up";
+    // A line over the top, from the middle of one edge to the middle of the other.
+    hand.use(ToolKind::Line);
+    hand.move({50, 0, 50});
+    EXPECT_EQ(hand.tip(), "Midpoint");
+    hand.click({50, 0, 50});
+    hand.move({50, 80, 50});
+    EXPECT_EQ(hand.tip(), "Midpoint");
+    hand.click({50, 80, 50});
+    EXPECT_EQ(hand.mesh().faces.size(), 7U);
+    hand.use(ToolKind::PushPull);
+    hand.click({75, 40, 50});
+    hand.move({75, 40, 65});
+    EXPECT_EQ(hand.mesh().faces.size(), 8U) << "shown while the mouse moves";
+    EXPECT_TRUE(hand.type("20"));
+    EXPECT_NEAR(hand.mesh().volume(), 400000 + 50 * 80 * 20, 1e-3);
+    EXPECT_TRUE(hand.type("30")) << "changed afterwards";
+    EXPECT_NEAR(hand.mesh().volume(), 400000 + 50 * 80 * 30, 1e-3);
+    // The same again on the other half, by a double click.
+    hand.doubleClick({25, 40, 50});
+    EXPECT_NEAR(hand.mesh().volume(), 100 * 80 * 80, 1e-3);
+    EXPECT_TRUE(hand.mesh().problems().empty());
+    hand.press(Key::Escape);
+    hand.editor.undo();
+    hand.editor.undo();
+    EXPECT_NEAR(hand.mesh().volume(), 400000, 1e-3);
+}
+
+TEST(Tools, PushingThrough)
+{
+    Hand hand;
+    hand.box(100, 80, 50);
+    hand.use(ToolKind::Rectangle);
+    hand.click({30, 30, 50});
+    hand.move({60, 50, 50});
+    EXPECT_TRUE(hand.type("30,20"));
+    hand.use(ToolKind::PushPull);
+    hand.click({45, 40, 50});
+    hand.move({45, 40, 20});
+    EXPECT_TRUE(hand.type("500"));
+    EXPECT_FALSE(hand.messages.empty()) << "told that this is too far";
+    EXPECT_NEAR(hand.mesh().volume(), 400000 - 30 * 20 * 50, 1e-3);
+    EXPECT_TRUE(hand.mesh().isSolid());
+    // Escape takes a push back.
+    hand.click({10, 10, 50});
+    hand.move({10, 10, 80});
+    EXPECT_TRUE(hand.editor.document.isRunning());
+    hand.press(Key::Escape);
+    EXPECT_NEAR(hand.mesh().volume(), 400000 - 30 * 20 * 50, 1e-3);
+}
+
+TEST(Tools, Selecting)
+{
+    Hand hand;
+    hand.box(100, 80, 50);
+    hand.use(ToolKind::Select);
+    Document& document = hand.editor.document;
+    hand.click({50, 40, 50});
+    EXPECT_EQ(document.selected(Entity::Kind::Face), std::set<Id>{faceTowards(hand.mesh(), Z_AXIS)});
+    hand.click({50, 0, 50}, {.shift = true});
+    EXPECT_EQ(document.selection().size(), 2U);
+    hand.click({50, 0, 50}, {.shift = true});
+    EXPECT_EQ(document.selection().size(), 1U);
+    hand.doubleClick({50, 40, 50});
+    EXPECT_EQ(document.selection().size(), 5U) << "with its edges";
+    hand.doubleClick({50, 40, 50}, 3);
+    EXPECT_EQ(document.selection().size(), 18U) << "all that hangs together";
+    hand.press(Key::Escape);
+    EXPECT_TRUE(document.selection().empty());
+    // From left to right what is inside, from right to left what is touched.
+    const Vec2 a = hand.at({0, 0, 50}) - Vec2{8, 8}, b = a + Vec2{16, 16};
+    const auto window = [&](Vec2 from, Vec2 to) {
+        hand.editor.mouseDown(from, {});
+        hand.editor.mouseMove(to, {});
+        hand.editor.mouseUp(to, {});
+        return document.selection().size();
+    };
+    EXPECT_EQ(window(a, b), 0U);
+    EXPECT_EQ(window(b, a), 6U) << "three edges and three faces meet in a corner";
+    EXPECT_EQ(window({0, 0}, {1000, 800}), 18U);
+    hand.editor.deleteSelection();
+    EXPECT_TRUE(hand.mesh().empty());
+    hand.editor.undo();
+    EXPECT_EQ(hand.mesh().faces.size(), 6U);
+}
+
+TEST(Tools, Erasing)
+{
+    Hand hand;
+    hand.box(100, 80, 50);
+    hand.use(ToolKind::Eraser);
+    hand.click({50, 0, 50});
+    EXPECT_EQ(hand.mesh().faces.size(), 4U);
+    EXPECT_EQ(hand.mesh().edges.size(), 11U);
+    // Over two edges in one movement.
+    hand.editor.undo();
+    hand.drag({103, 40, 50}, {100, -5, 25});
+    EXPECT_LT(hand.mesh().edges.size(), 12U);
+    hand.editor.undo();
+    hand.click({50, 0, 50}, {.shift = true});
+    EXPECT_EQ(hand.mesh().edges.size(), 12U);
+    int hidden = 0;
+    for (const Id e : hand.mesh().edges.ids())
+        hidden += hand.mesh().edges[e].hidden ? 1 : 0;
+    EXPECT_EQ(hidden, 1);
+    hand.editor.undo();
+    hand.click({50, 0, 50}, {.ctrl = true});
+    hand.use(ToolKind::Select);
+    hand.click({50, 40, 50});
+    EXPECT_EQ(hand.editor.document.selected(Entity::Kind::Face).size(), 2U) << "a softened edge makes one surface of two faces";
+}
+
+TEST(Tools, CirclesAndPolygons)
+{
+    Hand hand;
+    hand.use(ToolKind::Circle);
+    EXPECT_TRUE(hand.type("12"));
+    hand.click({0, 0, 0});
+    hand.move({40, 0, 0});
+    EXPECT_TRUE(hand.type("50"));
+    EXPECT_EQ(hand.mesh().edges.size(), 12U);
+    ASSERT_EQ(hand.mesh().curves.size(), 1U);
+    EXPECT_TRUE(hand.type("36s"));
+    EXPECT_EQ(hand.mesh().edges.size(), 36U);
+    EXPECT_TRUE(hand.type("80"));
+    EXPECT_NEAR(hand.mesh().bounds().high.x, 80, 0.5);
+    hand.use(ToolKind::PushPull);
+    hand.click({0, 0, 0});
+    hand.move({0, 0, 20});
+    EXPECT_TRUE(hand.type("60"));
+    EXPECT_EQ(hand.mesh().faces.size(), 38U);
+    // One click takes the whole mantle, and one of its pieces cannot be pulled.
+    hand.use(ToolKind::Select);
+    const Vec3 side = normalized(Vec3{600, -900, 0}) * 79.7 + Vec3{0, 0, 30};
+    hand.click(side);
+    EXPECT_EQ(hand.editor.document.selected(Entity::Kind::Face).size(), 36U);
+    hand.use(ToolKind::PushPull);
+    hand.messages.clear();
+    hand.click(side);
+    EXPECT_FALSE(hand.editor.document.isRunning());
+    EXPECT_EQ(hand.messages.size(), 1U);
+    hand.use(ToolKind::Line);
+    hand.move({0.3, 0.3, 60});
+    EXPECT_EQ(hand.tip(), "Center");
+}
+
+TEST(Tools, Arcs)
+{
+    Hand hand;
+    hand.use(ToolKind::Arc);
+    hand.click({0, 0, 0});
+    hand.move({80, 0, 0});
+    EXPECT_TRUE(hand.type("100"));
+    hand.move({50, 20, 0});
+    EXPECT_TRUE(hand.type("50"));
+    EXPECT_EQ(hand.mesh().edges.size(), 12U);
+    for (const Id v : hand.mesh().vertices.ids())
+        EXPECT_NEAR(distance(hand.mesh().position(v), {50, 0, 0}), 50, 1e-6);
+    EXPECT_TRUE(hand.type("100r"));
+    EXPECT_TRUE(hand.type("5s"));
+    EXPECT_EQ(hand.mesh().edges.size(), 5U);
+    EXPECT_NEAR(hand.mesh().curves[*hand.mesh().curves.ids().begin()].radius, 100, 1e-6);
+    // Closed by a line it is a face.
+    hand.use(ToolKind::Line);
+    hand.click({0, 0, 0});
+    hand.click({100, 0, 0});
+    EXPECT_EQ(hand.mesh().faces.size(), 1U);
+}
+
+TEST(Tools, Freehand)
+{
+    Hand hand;
+    hand.use(ToolKind::Freehand);
+    hand.editor.mouseDown(hand.at({100, 0, 0}), {});
+    for (int i = 1; i <= 60; ++i)
+        hand.editor.mouseMove(hand.at({100 * std::cos(i * std::numbers::pi / 30), 100 * std::sin(i * std::numbers::pi / 30), 0}), {});
+    hand.editor.mouseUp(hand.at({100, 0, 0}), {});
+    EXPECT_EQ(hand.mesh().faces.size(), 1U);
+    EXPECT_LT(hand.mesh().edges.size(), 60U);
+    EXPECT_TRUE(hand.mesh().problems().empty());
+}
+
+TEST(Tools, TheView)
+{
+    Hand hand;
+    hand.box(100, 80, 50);
+    Editor& editor = hand.editor;
+    const Camera before = editor.camera();
+    editor.zoomExtents();
+    for (const Vec3 corner : hand.mesh().bounds().corners())
+    {
+        const Vec2 p = hand.at(corner);
+        EXPECT_TRUE(p.x > 0 && p.y > 0 && p.x < 1000 && p.y < 800);
+    }
+    EXPECT_GT(length(hand.at({0, 0, 0}) - hand.at({100, 80, 50})), 200);
+    editor.previousView();
+    EXPECT_EQ(editor.camera(), before);
+    editor.nextView();
+    EXPECT_NE(editor.camera(), before);
+    // What is under the mouse stays there while the wheel turns.
+    const Vec2 corner = hand.at({100, 0, 50});
+    const Vec2 inside = hand.at({80, 20, 50});
+    editor.wheel(1, inside);
+    EXPECT_LT(length(hand.at({80, 20, 50}) - inside), 0.5);
+    EXPECT_GT(length(hand.at({100, 0, 50}) - inside), length(corner - inside));
+    // Turning keeps up up, also with the middle button held.
+    editor.middleDown({500, 400}, {});
+    editor.mouseMove({700, 100}, {});
+    editor.mouseMove({700, 900}, {});
+    editor.mouseMove({100, 300}, {});
+    editor.middleUp({100, 300});
+    EXPECT_GE(editor.camera().upward().z, 0);
+    for (const auto view : {StandardView::Top, StandardView::Bottom, StandardView::Front, StandardView::Back, StandardView::Left, StandardView::Right, StandardView::Iso})
+    {
+        editor.look(view);
+        const Vec2 middle = hand.at({50, 40, 25});
+        EXPECT_NEAR(middle.x, 500, 150);
+        EXPECT_NEAR(middle.y, 400, 150);
+        EXPECT_TRUE(editor.view().faceAt({500, 400})) << static_cast<int>(view);
+    }
+    editor.look(StandardView::Front);
+    EXPECT_LT(hand.at({0, 0, 0}).x, hand.at({100, 0, 0}).x);
+    EXPECT_GT(hand.at({0, 0, 0}).y, hand.at({0, 0, 50}).y);
+    editor.look(StandardView::Top);
+    EXPECT_LT(hand.at({0, 0, 50}).x, hand.at({100, 0, 50}).x);
+    EXPECT_GT(hand.at({0, 0, 50}).y, hand.at({0, 80, 50}).y);
+    // The same work without perspective.
+    editor.setPerspective(false);
+    editor.look(StandardView::Iso);
+    hand.use(ToolKind::PushPull);
+    hand.click({50, 40, 50});
+    hand.move({50, 40, 60});
+    EXPECT_TRUE(hand.type("10"));
+    EXPECT_NEAR(hand.mesh().volume(), 100 * 80 * 60, 1e-3);
+}
+
+TEST(Tools, AToolForAMoment)
+{
+    Hand hand;
+    hand.use(ToolKind::Line);
+    hand.click({0, 0, 0});
+    hand.editor.useTemporarily(ToolKind::Orbit);
+    EXPECT_EQ(hand.editor.baseToolKind(), ToolKind::Line);
+    hand.drag({0, 0, 0}, {50, 50, 0});
+    hand.editor.finishTemporary();
+    EXPECT_TRUE(hand.editor.tool().isBusy()) << "the line goes on";
+    hand.move({80, 0, 0});
+    EXPECT_TRUE(hand.type("70"));
+    EXPECT_EQ(hand.mesh().edges.size(), 1U);
+}
+
+TEST(Tools, WorkingInAGroup)
+{
+    Hand hand;
+    Document& document = hand.editor.document;
+    document.begin("Group");
+    auto inner = std::make_shared<Definition>();
+    inner->kind = Definition::Kind::Group;
+    inner->mesh.addPath({{0, 0, 0}, {100, 0, 0}, {100, 100, 0}, {0, 100, 0}}, true);
+    Instance instance;
+    instance.definition = document.change().definitions.add(inner);
+    instance.at = Transform::translation({50, 50, 0}) * Transform::rotation({}, Z_AXIS, 0.5) * Transform::scaling({}, {2, 2, 2});
+    const Id i = document.active().instances.add(instance);
+    document.commit();
+    const Vec3 middle = instance.at.point({50, 50, 0});
+    hand.use(ToolKind::Select);
+    hand.click(middle);
+    EXPECT_EQ(document.selection(), (Selection{{Entity::Kind::Instance, i}}));
+    hand.doubleClick(middle);
+    ASSERT_EQ(document.path().size(), 1U);
+    hand.use(ToolKind::PushPull);
+    hand.click(middle);
+    hand.move(middle + Vec3{0, 0, 30});
+    EXPECT_TRUE(hand.type("60"));
+    EXPECT_NEAR(hand.mesh().volume(), 100 * 100 * 30, 1e-3) << "60 mm in the model are 30 in a group twice its size";
+    // Drawing outside sticks to nothing of the group.
+    hand.use(ToolKind::Select);
+    hand.click({-300, 0, 0});
+    EXPECT_TRUE(document.path().empty());
+    hand.use(ToolKind::Line);
+    hand.click(instance.at.point({0, 0, 30}));
+    hand.click(instance.at.point({100, 0, 30}));
+    EXPECT_EQ(document.model().root().mesh.edges.size(), 1U);
+    EXPECT_EQ(document.model().definition(instance.definition).mesh.faces.size(), 6U);
+}
+
+TEST(Tools, Walking)
+{
+    Hand hand;
+    hand.use(ToolKind::PositionCamera);
+    hand.click({50, 50, 0});
+    EXPECT_NEAR(hand.editor.camera().eye.z, 1680, 1);
+    EXPECT_EQ(hand.editor.toolKind(), ToolKind::LookAround);
+    EXPECT_NEAR(hand.editor.camera().forward().z, 0, 1e-9);
+}

@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include "tools/Editor.hpp"
+
+namespace sketch
+{
+    /// What Move, Rotate and Scale have in common: they take the selection, or what is clicked, show the result while the
+    /// mouse moves, and can do the last thing again with typed values.
+    class TransformTool : public PointTool
+    {
+    public:
+        using PointTool::PointTool;
+        void cancel() override;
+        [[nodiscard]] bool isBusy() const override { return isRunning_; }
+
+    protected:
+        /// Begins with the selection; if there is none, with what is under the mouse. False, with a word to the user, if
+        /// there is nothing to take.
+        bool take(const std::string& name);
+        /// Whether something would be taken, for showing it before the click.
+        [[nodiscard]] bool hasSomething();
+        void beforeSnap() override;
+        /// The transformation in the coordinates of the model; @p times for a row of copies.
+        [[nodiscard]] virtual Transform transformation(double times) const = 0;
+        /// Shows the state of things.
+        void apply();
+        void finish();
+        /// Takes the last operation back and begins it anew, for typed values. False if something else has happened.
+        bool again();
+        /// "3x", "*3", "x3" for a row of copies, "3/" or "/3" for copies between; for the last operation.
+        bool enterRow(const std::string& text);
+        void toggleCopy();
+
+        std::string name_;
+        bool isRunning_ = false, copies_ = false, mayCopy_ = true;
+        Selection taken_;
+        bool wasSelected_ = false;
+        int row_ = 1;         ///< copies
+        bool between_ = false; ///< the last copy is at the place, the others are before it
+
+    private:
+        std::uint64_t made_ = 0;
+        Selection result_;
+    };
+
+    class MoveTool final : public TransformTool
+    {
+    public:
+        using TransformTool::TransformTool;
+        bool key(Key key, bool pressed, Modifiers modifiers) override;
+        bool enter(const std::string& text) override;
+        [[nodiscard]] std::string status() const override;
+        [[nodiscard]] std::string measureLabel() const override { return "Length"; }
+        [[nodiscard]] std::string measure() const override;
+        [[nodiscard]] Cursor cursor() const override { return Cursor::Move; }
+
+    protected:
+        void clicked() override;
+        void moved() override;
+        [[nodiscard]] std::optional<Vec3> basePoint() const override { return isRunning_ ? std::optional(from_) : std::nullopt; }
+        [[nodiscard]] Transform transformation(double times) const override { return Transform::translation(by_ * times); }
+
+    private:
+        Vec3 from_, by_;
+    };
+
+    /// A protractor: a centre, a direction to begin with, and an angle. It turns things or makes a guide line.
+    class RotateTool final : public TransformTool
+    {
+    public:
+        RotateTool(Editor& editor, bool guides) : TransformTool(editor), guides_(guides) {}
+        bool key(Key key, bool pressed, Modifiers modifiers) override;
+        bool enter(const std::string& text) override;
+        void cancel() override;
+        [[nodiscard]] bool isBusy() const override { return center_.has_value(); }
+        [[nodiscard]] std::string status() const override;
+        [[nodiscard]] std::string measureLabel() const override { return "Angle"; }
+        [[nodiscard]] std::string measure() const override;
+        [[nodiscard]] Cursor cursor() const override { return guides_ ? Cursor::Protractor : Cursor::Rotate; }
+        void draw(Overlay& overlay) const override;
+
+    protected:
+        void clicked() override;
+        void moved() override;
+        void prepare(Inference::Request& request) const override;
+        [[nodiscard]] std::optional<Vec3> basePoint() const override { return center_; }
+        [[nodiscard]] Transform transformation(double times) const override { return Transform::rotation(center_.value_or(Vec3{}), normal_, angle_ * times); }
+
+    private:
+        void makeGuide();
+        std::optional<Vec3> center_, arm_; ///< the arm is a direction
+        Vec3 normal_ = Z_AXIS;
+        std::optional<Vec3> lockedNormal_;
+        int lockedBy_ = -1;
+        double angle_ = 0;
+        bool guides_;
+        std::uint64_t guideMade_ = 0;
+        std::optional<Vec3> lastCenter_, lastArm_;
+        Vec3 lastNormal_ = Z_AXIS;
+        double lastAngle_ = 0;
+    };
+
+    class ScaleTool final : public TransformTool
+    {
+    public:
+        explicit ScaleTool(Editor& editor) : TransformTool(editor)
+        {
+            mayCopy_ = false;
+            measureBox(); // the grips are there before the mouse moves
+        }
+        void move(Vec2 pixel, Modifiers modifiers) override;
+        void refresh() override;
+        bool key(Key key, bool pressed, Modifiers modifiers) override;
+        bool enter(const std::string& text) override;
+        void cancel() override;
+        [[nodiscard]] std::string status() const override;
+        [[nodiscard]] std::string measureLabel() const override { return "Scale"; }
+        [[nodiscard]] std::string measure() const override;
+        [[nodiscard]] Cursor cursor() const override { return Cursor::Scale; }
+        void draw(Overlay& overlay) const override;
+
+    protected:
+        void clicked() override;
+        void moved() override;
+        void prepare(Inference::Request& request) const override;
+        [[nodiscard]] Transform transformation(double times) const override;
+
+    private:
+        /// A handle of the box: -1, 0 or 1 along each of its axes.
+        struct Grip
+        {
+            int x = 0, y = 0, z = 0;
+            friend bool operator==(const Grip&, const Grip&) = default;
+        };
+        void measureBox();
+        [[nodiscard]] std::vector<Grip> grips() const;
+        [[nodiscard]] Vec3 placeOf(Grip grip) const;
+        [[nodiscard]] Vec3 anchor() const;
+        /// Whether all axes of the grip get the same factor.
+        [[nodiscard]] bool isUniform() const;
+        [[nodiscard]] Vec3 filled(const std::vector<double>& factors) const;
+        [[nodiscard]] static int axesOf(Grip grip) { return (grip.x != 0 ? 1 : 0) + (grip.y != 0 ? 1 : 0) + (grip.z != 0 ? 1 : 0); }
+        Box box_;       ///< in the coordinates of frame_
+        Transform frame_; ///< of the box in the model, without scale
+        std::optional<Grip> hovered_, held_;
+        Vec3 factors_{1, 1, 1};
+        std::uint64_t boxOf_ = 0, boxSelection_ = 0;
+    };
+}

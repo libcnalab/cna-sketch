@@ -1,0 +1,471 @@
+// SPDX-License-Identifier: MIT
+#include "tools/View.hpp"
+
+#include <algorithm>
+#include <unordered_set>
+
+namespace sketch
+{
+    // ---- shapes ------------------------------------------------------------------------------------
+
+    const Shape& Shapes::of(const Definition& definition)
+    {
+        auto& kept = shapes_[definition.stamp];
+        if (kept)
+            return *kept;
+        kept = std::make_unique<Shape>();
+        const Mesh& mesh = definition.mesh;
+        for (const Id f : mesh.faces.ids())
+        {
+            auto& face = kept->faces.emplace_back(Shape::FaceShape{f, mesh.faces[f].plane, mesh.faceBounds(f), mesh.triangles(f)});
+            kept->box.add(face.box);
+        }
+        for (const Id e : mesh.edges.ids())
+        {
+            const auto [a, b] = mesh.ends(e);
+            kept->edges.push_back({e, a, b});
+            kept->box.add(a);
+            kept->box.add(b);
+        }
+        for (const Id c : mesh.curves.ids())
+            if (mesh.curves[c].kind != Curve::Kind::Freehand)
+            {
+                kept->centers.push_back(mesh.curves[c].center);
+                kept->box.add(mesh.curves[c].center);
+            }
+        return *kept;
+    }
+
+    void Shapes::sweep(const Model& model)
+    {
+        std::unordered_set<std::uint64_t> used;
+        for (const Id d : model.definitions.ids())
+            used.insert(model.definition(d).stamp);
+        std::erase_if(shapes_, [&](const auto& item) { return !used.contains(item.first); });
+    }
+
+    // ---- going through the model -------------------------------------------------------------------
+
+    bool isShown(const Model& model, const Edge& edge) { return (!edge.hidden || model.style.showHidden) && model.isLayerVisible(edge.layer); }
+    bool isShown(const Model& model, const Face& face) { return (!face.look.hidden || model.style.showHidden) && model.isLayerVisible(face.look.layer); }
+
+    Transform placeOf(const Instance& instance, const Definition& definition, const Transform& parent, const Camera& camera)
+    {
+        const Transform world = parent * instance.at;
+        if (!definition.facesCamera)
+            return world;
+        // The front of a component is what is seen from the front: its -y direction.
+        const Vec3 to = camera.perspective ? camera.eye - world.t : -camera.forward();
+        const Vec3 flat = normalized({to.x, to.y, 0});
+        if (flat == Vec3{})
+            return world;
+        const Vec3 y = -flat, x = cross(y, Z_AXIS);
+        return {x * length(world.x), y * length(world.y), Z_AXIS * length(world.z), world.t};
+    }
+
+    namespace
+    {
+        struct Walker
+        {
+            const Document& document;
+            const Camera& camera;
+            Surroundings surroundings;
+            const std::function<void(const Place&)>& visit;
+            Id activeDefinition;
+
+            /// @param depth how many steps of the open path lead here; npos when the path does not
+            void go(Place place, std::size_t depth)
+            {
+                const Model& model = document.model();
+                const Definition& d = model.definition(place.definition);
+                const auto& path = document.path();
+                const bool onPath = depth != std::string::npos;
+                if (onPath && depth == path.size())
+                    place.where = Place::Where::Active;
+                else if (place.where != Place::Where::Inside)
+                    place.where = Place::Where::Outside;
+                if (model.style.sectionCuts)
+                    for (const Id s : d.sections.ids())
+                        if (d.sections[s].active)
+                            place.cuts.push_back(place.world.plane(d.sections[s].plane));
+                const bool similar = place.definition == activeDefinition && place.where != Place::Where::Active;
+                if (path.empty() || place.where != Place::Where::Outside || !(similar ? surroundings.hideSimilar : surroundings.hideRest))
+                    visit(place);
+                for (const Id i : d.instances.ids())
+                {
+                    const Instance& instance = d.instances[i];
+                    const bool next = onPath && depth < path.size() && path[depth] == i;
+                    if (!next && ((instance.hidden && !model.style.showHidden) || !model.isLayerVisible(instance.layer)))
+                        continue;
+                    Place inner;
+                    inner.definition = instance.definition;
+                    // The open group stands still while it is worked in.
+                    inner.world = next ? place.world * instance.at : placeOf(instance, model.definition(instance.definition), place.world, camera);
+                    inner.where = place.where;
+                    inner.instance = place.instance;
+                    if (place.where == Place::Where::Active)
+                    {
+                        inner.where = Place::Where::Inside;
+                        inner.instance = i;
+                    }
+                    inner.material = instance.material != NONE ? instance.material : place.material;
+                    inner.cuts = place.cuts;
+                    inner.hiddenShown = place.hiddenShown || instance.hidden;
+                    go(std::move(inner), next ? depth + 1 : std::string::npos);
+                }
+            }
+        };
+    }
+
+    void walk(const Document& document, const Camera& camera, Surroundings surroundings, const std::function<void(const Place&)>& visit)
+    {
+        Walker{document, camera, surroundings, visit, document.activeDefinition()}.go({}, 0);
+    }
+
+    // ---- looking -----------------------------------------------------------------------------------
+
+    View::View(const Document& document, const Projection& projection, Shapes& shapes, Surroundings surroundings) : document_(document), projection_(projection), shapes_(shapes)
+    {
+        walk(document, projection.camera(), surroundings, [&](const Place& place) { places_.push_back(place); });
+    }
+
+    namespace
+    {
+        bool isCut(const Place& place, Vec3 p)
+        {
+            return std::ranges::any_of(place.cuts, [&](const Plane& cut) { return cut.distance(p) > TOLERANCE; });
+        }
+
+        /// Where a ray meets a triangle, from either side; also exactly on its border.
+        std::optional<double> hitTriangle(const Ray& ray, Vec3 a, Vec3 b, Vec3 c)
+        {
+            const Vec3 u = b - a, v = c - a, p = cross(ray.direction, v);
+            const double det = dot(u, p);
+            if (std::abs(det) < 1e-14 * length(u) * length(v))
+                return std::nullopt;
+            const Vec3 s = ray.origin - a;
+            constexpr double slack = 1e-9;
+            const double x = dot(s, p) / det;
+            if (x < -slack || x > 1 + slack)
+                return std::nullopt;
+            const Vec3 q = cross(s, u);
+            const double y = dot(ray.direction, q) / det;
+            if (y < -slack || x + y > 1 + slack)
+                return std::nullopt;
+            return dot(v, q) / det;
+        }
+    }
+
+    std::optional<FaceHit> View::hit(const Ray& ray, bool activeOnly) const
+    {
+        const Model& model = document_.model();
+        std::optional<FaceHit> best;
+        // A parallel projection also sees what is behind the point of its eye.
+        const double nearest = projection_.camera().perspective ? 1e-6 : -std::numeric_limits<double>::infinity();
+        for (const Place& place : places_)
+        {
+            if (activeOnly && place.where != Place::Where::Active)
+                continue;
+            const Shape& shape = this->shape(place);
+            if (shape.faces.empty())
+                continue;
+            const Transform back = place.world.inverse();
+            // Not normalised: the distance along it is then the one in the model.
+            const Ray local{back.point(ray.origin), back.vector(ray.direction)};
+            if (!shape.box.isHit(local, TOLERANCE))
+                continue;
+            const Mesh& mesh = model.definition(place.definition).mesh;
+            for (const auto& face : shape.faces)
+            {
+                const auto t = face.plane.hit(local);
+                if (!t || *t < nearest || (best && *t >= best->distance) || !face.box.isHit(local, TOLERANCE) || !isShown(model, mesh.faces[face.id]))
+                    continue;
+                if (!place.cuts.empty() && isCut(place, ray.at(*t)))
+                    continue;
+                for (std::size_t i = 0; i < face.corners.size(); i += 3)
+                    if (hitTriangle(local, face.corners[i], face.corners[i + 1], face.corners[i + 2]))
+                    {
+                        best = FaceHit{place, face.id, ray.at(*t), *t, place.world.plane(face.plane)};
+                        break;
+                    }
+            }
+        }
+        return best;
+    }
+
+    std::optional<FaceHit> View::faceAlong(const Ray& ray) const { return hit(ray, false); }
+    std::optional<FaceHit> View::activeFaceAt(Vec2 pixel) const { return hit(projection_.ray(pixel), true); }
+
+    std::vector<EdgeHit> View::edgesNear(Vec2 pixel, double radius) const
+    {
+        const Model& model = document_.model();
+        const Ray ray = projection_.ray(pixel);
+        std::vector<EdgeHit> hits;
+        for (const Place& place : places_)
+        {
+            const Shape& shape = this->shape(place);
+            if (shape.edges.empty())
+                continue;
+            const Mesh& mesh = model.definition(place.definition).mesh;
+            for (const auto& edge : shape.edges)
+            {
+                Vec3 a = place.world.point(edge.a), b = place.world.point(edge.b);
+                Vec3 from = a, to = b;
+                if (!projection_.clip(from, to))
+                    continue;
+                const auto pa = projection_.toPixel(from), pb = projection_.toPixel(to);
+                if (!pa || !pb)
+                    continue;
+                const double s = nearestOnSegment(*pa, *pb, pixel);
+                if (length(*pa + (*pb - *pa) * s - pixel) > radius)
+                    continue;
+                const Edge& one = mesh.edges[edge.id];
+                if (!isShown(model, one) || (one.soft && !model.style.showHidden))
+                    continue;
+                // The place on the edge itself, which perspective puts elsewhere than on its picture.
+                Vec3 point = s <= 0 ? from : to;
+                if (s > 0 && s < 1)
+                {
+                    const auto near = nearestOfLines(ray.origin, ray.direction, from, to - from);
+                    point = near ? lerp(from, to, std::clamp(near->second, 0.0, 1.0)) : lerp(from, to, s);
+                }
+                if (isCut(place, point))
+                    continue;
+                const auto at = projection_.toPixel(point);
+                hits.push_back({place, edge.id, a, b, point, at ? length(*at - pixel) : radius});
+            }
+        }
+        std::ranges::stable_sort(hits, {}, &EdgeHit::pixels);
+        return hits;
+    }
+
+    bool View::isVisible(Vec3 p) const
+    {
+        const Vec3 forward = projection_.camera().forward();
+        const Ray ray = projection_.camera().perspective ? Ray{projection_.camera().eye, normalized(p - projection_.camera().eye)} : Ray{p - forward * projection_.depth(p), forward};
+        const auto face = faceAlong(ray);
+        return !face || face->distance >= dot(p - ray.origin, ray.direction) - std::max(3 * TOLERANCE, 0.5 * projection_.pixelSize(p));
+    }
+
+    // ---- choosing ----------------------------------------------------------------------------------
+
+    Vec2 labelSize(const std::string& text)
+    {
+        double lines = 1, widest = 0, line = 0;
+        for (const char c : text)
+        {
+            if (c == '\n')
+            {
+                ++lines;
+                line = 0;
+            }
+            else if ((static_cast<unsigned char>(c) & 0xc0U) != 0x80U)
+                widest = std::max(widest, ++line);
+        }
+        return {widest * 7.5 + 6, lines * 17 + 2};
+    }
+
+    std::optional<LabelBox> labelOf(const Note& note, const Transform& world, const Projection& projection)
+    {
+        const Vec2 size = labelSize(note.text);
+        if (note.onScreen)
+            return LabelBox{{note.place.x * projection.width(), note.place.y * projection.height()}, size};
+        const auto at = projection.toPixel(world.point(note.anchor + note.offset));
+        return at ? std::optional(LabelBox{{at->x, at->y - size.y / 2}, size}) : std::nullopt;
+    }
+
+    std::string textOf(const Dimension& dimension, const Transform& world, const Units& units)
+    {
+        return dimension.text.empty() ? formatLength(distance(world.point(dimension.a), world.point(dimension.b)), units) : dimension.text;
+    }
+
+    std::optional<LabelBox> labelOf(const Dimension& dimension, const Transform& world, const Projection& projection, const Units& units)
+    {
+        const Vec2 size = labelSize(textOf(dimension, world, units));
+        const auto at = projection.toPixel(world.point(lerp(dimension.a, dimension.b, 0.5) + dimension.offset));
+        return at ? std::optional(LabelBox{{at->x - size.x / 2, at->y - size.y / 2}, size}) : std::nullopt;
+    }
+
+    std::array<Vec3, 4> cornersOf(const Section& section)
+    {
+        const PlaneFrame frame(section.plane);
+        const Vec3 u = frame.u * (section.size / 2), v = frame.v * (section.size / 2), c = section.center;
+        return {c - u - v, c + u - v, c + u + v, c - u + v};
+    }
+
+    std::optional<Entity> View::pick(Vec2 pixel) const
+    {
+        const Model& model = document_.model();
+        const Definition& active = document_.activeContent();
+        const Transform world = document_.activeTransform();
+        for (const Id n : active.notes.ids())
+            if (const auto box = labelOf(active.notes[n], world, projection_); box && box->contains(pixel) && model.isLayerVisible(active.notes[n].layer))
+                return Entity{Entity::Kind::Note, n};
+        for (const Id n : active.dimensions.ids())
+            if (const auto box = labelOf(active.dimensions[n], world, projection_, model.units); box && box->contains(pixel) && model.isLayerVisible(active.dimensions[n].layer))
+                return Entity{Entity::Kind::Dimension, n};
+
+        constexpr double radius = 6;
+        for (const EdgeHit& edge : edgesNear(pixel, radius))
+        {
+            if (edge.place.where == Place::Where::Outside || !isVisible(edge.point))
+                continue;
+            return edge.isActive() ? Entity{Entity::Kind::Edge, edge.edge} : Entity{Entity::Kind::Instance, edge.place.instance};
+        }
+        const auto nearLine = [&](Vec3 a, Vec3 b) {
+            if (!projection_.clip(a, b))
+                return false;
+            const auto pa = projection_.toPixel(a), pb = projection_.toPixel(b);
+            return pa && pb && length(*pa + (*pb - *pa) * nearestOnSegment(*pa, *pb, pixel) - pixel) <= radius;
+        };
+        if (model.style.showGuides)
+            for (const Id g : active.guides.ids())
+            {
+                const Guide& guide = active.guides[g];
+                const Vec3 p = world.point(guide.point);
+                const Vec3 reach = guide.isLine() ? normalized(world.vector(guide.direction)) * 1e6 : Vec3{};
+                // A guide in front of or behind a face is seen; one inside a body is not.
+                if (nearLine(p - reach, p + reach))
+                {
+                    const Ray ray = projection_.ray(pixel);
+                    const auto near = guide.isLine() ? nearestOfLines(ray.origin, ray.direction, p, reach) : std::nullopt;
+                    if (isVisible(near ? p + reach * near->second : p))
+                        return Entity{Entity::Kind::Guide, g};
+                }
+            }
+        if (model.style.showSections)
+            for (const Id s : active.sections.ids())
+            {
+                const auto corners = cornersOf(active.sections[s]);
+                for (std::size_t i = 0; i < 4; ++i)
+                    if (nearLine(world.point(corners[i]), world.point(corners[(i + 1) % 4])))
+                        return Entity{Entity::Kind::Section, s};
+            }
+        if (const auto face = faceAt(pixel); face && face->place.where != Place::Where::Outside)
+            return face->isActive() ? Entity{Entity::Kind::Face, face->face} : Entity{Entity::Kind::Instance, face->place.instance};
+        return std::nullopt;
+    }
+
+    Selection View::pickRectangle(Vec2 a, Vec2 b, bool touching) const
+    {
+        const Vec2 low{std::min(a.x, b.x), std::min(a.y, b.y)}, high{std::max(a.x, b.x), std::max(a.y, b.y)};
+        const auto inside = [&](Vec2 p) { return p.x >= low.x && p.y >= low.y && p.x <= high.x && p.y <= high.y; };
+        // How much of a line in the model is in the rectangle: nothing, a part, or all of it.
+        enum class Part { None, Some, All };
+        const auto partOf = [&](Vec3 p, Vec3 q) {
+            const auto before = std::pair{p, q};
+            if (!projection_.clip(p, q))
+                return Part::None;
+            const auto from = projection_.toPixel(p), to = projection_.toPixel(q);
+            if (!from || !to)
+                return Part::None;
+            if (inside(*from) && inside(*to))
+                return before == std::pair{p, q} ? Part::All : Part::Some;
+            // Cut the segment at the four sides.
+            double start = 0, end = 1;
+            const Vec2 d = *to - *from;
+            const auto cut = [&](double slope, double room) {
+                if (slope == 0)
+                    return room >= 0;
+                const double t = room / slope;
+                if (slope < 0)
+                    start = std::max(start, t);
+                else
+                    end = std::min(end, t);
+                return start <= end;
+            };
+            return cut(-d.x, from->x - low.x) && cut(d.x, high.x - from->x) && cut(-d.y, from->y - low.y) && cut(d.y, high.y - from->y) ? Part::Some : Part::None;
+        };
+
+        const Model& model = document_.model();
+        const Definition& active = document_.activeContent();
+        const Transform world = document_.activeTransform();
+        Selection chosen;
+        std::map<Id, std::pair<bool, bool>> instances; // whether something is inside, whether something is outside
+        for (const Place& place : places_)
+        {
+            if (place.where == Place::Where::Outside)
+                continue;
+            const Mesh& mesh = model.definition(place.definition).mesh;
+            const Shape& shape = this->shape(place);
+            std::map<Id, Part> parts;
+            for (const auto& edge : shape.edges)
+            {
+                if (!isShown(model, mesh.edges[edge.id]))
+                    continue;
+                const Part part = partOf(place.world.point(edge.a), place.world.point(edge.b));
+                parts[edge.id] = part;
+                if (place.where == Place::Where::Inside)
+                {
+                    auto& [in, out] = instances[place.instance];
+                    in = in || part != Part::None;
+                    out = out || part != Part::All;
+                }
+                else if (part == Part::All || (touching && part == Part::Some))
+                {
+                    if (!mesh.edges[edge.id].soft || model.style.showHidden)
+                        chosen.insert({Entity::Kind::Edge, edge.id});
+                }
+            }
+            if (place.where != Place::Where::Active)
+                continue;
+            for (const auto& face : shape.faces)
+            {
+                if (!isShown(model, mesh.faces[face.id]))
+                    continue;
+                bool all = true, some = false;
+                for (const Id e : mesh.faceEdges(face.id))
+                {
+                    const auto [p, q] = mesh.ends(e);
+                    const auto known = parts.find(e);
+                    const Part part = known != parts.end() ? known->second : partOf(world.point(p), world.point(q));
+                    all = all && part == Part::All;
+                    some = some || part != Part::None;
+                }
+                if (touching && !some)
+                {
+                    // The rectangle may be wholly inside the face.
+                    const Ray ray = projection_.ray((low + high) * 0.5);
+                    const auto t = face.plane.hit({world.inverse().point(ray.origin), world.inverse().vector(ray.direction)});
+                    some = t && mesh.faceContains(face.id, world.inverse().point(ray.at(*t)));
+                }
+                if (all || (touching && some))
+                    chosen.insert({Entity::Kind::Face, face.id});
+            }
+        }
+        for (const auto& [i, seen] : instances)
+            if (seen.first && (touching || !seen.second))
+                chosen.insert({Entity::Kind::Instance, i});
+        const auto take = [&](Entity::Kind kind, Id id, Part part) {
+            if (part == Part::All || (touching && part == Part::Some))
+                chosen.insert({kind, id});
+        };
+        for (const Id g : active.guides.ids())
+        {
+            const Guide& guide = active.guides[g];
+            const Vec3 p = world.point(guide.point), reach = world.vector(guide.direction) * 1e6;
+            if (model.style.showGuides)
+                take(Entity::Kind::Guide, g, partOf(p - reach, p + reach));
+        }
+        for (const Id n : active.notes.ids())
+            if (const auto box = labelOf(active.notes[n], world, projection_); box && inside(box->at) && inside(box->at + box->size))
+                chosen.insert({Entity::Kind::Note, n});
+        for (const Id n : active.dimensions.ids())
+            take(Entity::Kind::Dimension, n, partOf(world.point(active.dimensions[n].a + active.dimensions[n].offset), world.point(active.dimensions[n].b + active.dimensions[n].offset)));
+        if (model.style.showSections)
+            for (const Id s : active.sections.ids())
+            {
+                const auto corners = cornersOf(active.sections[s]);
+                bool all = true, some = false;
+                for (std::size_t i = 0; i < 4; ++i)
+                {
+                    const Part part = partOf(world.point(corners[i]), world.point(corners[(i + 1) % 4]));
+                    all = all && part == Part::All;
+                    some = some || part != Part::None;
+                }
+                if (all || (touching && some))
+                    chosen.insert({Entity::Kind::Section, s});
+            }
+        return chosen;
+    }
+}

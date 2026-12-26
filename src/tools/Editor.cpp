@@ -1,0 +1,696 @@
+// SPDX-License-Identifier: MIT
+#include "tools/Editor.hpp"
+
+#include <algorithm>
+#include <utility>
+
+#include "tools/MarkTools.hpp"
+#include "tools/TextureTool.hpp"
+
+namespace sketch
+{
+    Editor::Editor() { use(ToolKind::Select); }
+    Editor::~Editor() = default;
+
+    void Editor::changed()
+    {
+        if (onViewChange)
+            onViewChange();
+    }
+
+    void Editor::tell(const std::string& message)
+    {
+        if (onMessage)
+            onMessage(message);
+    }
+
+    Transform Editor::axes() const
+    {
+        const Transform t = document.activeTransform();
+        const Vec3 x = normalized(t.x), y = normalized(t.y - x * dot(x, t.y));
+        return {x, y, cross(x, y) * (t.isMirrored() ? -1.0 : 1.0), t.t};
+    }
+
+    Mesh::Drawing Editor::drawing() const
+    {
+        Mesh::Drawing drawing;
+        const Transform back = document.activeTransform().inverse();
+        drawing.viewDirection = normalized(back.vector(camera_.forward()));
+        drawing.layer = document.model().activeLayer;
+        return drawing;
+    }
+
+    // ---- the view ----------------------------------------------------------------------------------
+
+    void Editor::setCamera(const Camera& camera, bool remember)
+    {
+        if (remember)
+            rememberView();
+        flight_.reset();
+        camera_ = camera;
+        tool_->refresh();
+        changed();
+    }
+
+    void Editor::flyTo(const Camera& camera, double seconds)
+    {
+        flight_.reset();
+        if (!onMotion || seconds <= 0)
+        {
+            setCamera(camera);
+            return;
+        }
+        flight_ = Flight{camera_, camera, seconds, 0};
+        onMotion();
+    }
+
+    bool Editor::advance(double seconds)
+    {
+        if (flight_)
+        {
+            flight_->passed += seconds;
+            const double part = std::clamp(flight_->passed / flight_->seconds, 0.0, 1.0);
+            const Camera next = between(flight_->from, flight_->to, part * part * (3 - 2 * part));
+            if (part >= 1)
+                flight_.reset();
+            const auto flight = std::exchange(flight_, std::nullopt); // setCamera() ends a flight
+            setCamera(next);
+            flight_ = flight;
+        }
+        const bool moves = tool_->advance(seconds);
+        return moves || flight_.has_value();
+    }
+
+    void Editor::resize(double width, double height)
+    {
+        size_ = {std::max(1.0, width), std::max(1.0, height)};
+        changed();
+    }
+
+    void Editor::rememberView()
+    {
+        if (!viewsBefore_.empty() && viewsBefore_.back() == camera_)
+            return;
+        viewsBefore_.push_back(flight_ ? flight_->to : camera_);
+        viewsAfter_.clear();
+        if (viewsBefore_.size() > 50)
+            viewsBefore_.erase(viewsBefore_.begin());
+    }
+
+    void Editor::previousView()
+    {
+        if (viewsBefore_.empty())
+            return;
+        viewsAfter_.push_back(camera_);
+        const Camera camera = viewsBefore_.back();
+        viewsBefore_.pop_back();
+        flyTo(camera);
+    }
+
+    void Editor::nextView()
+    {
+        if (viewsAfter_.empty())
+            return;
+        viewsBefore_.push_back(camera_);
+        const Camera camera = viewsAfter_.back();
+        viewsAfter_.pop_back();
+        flyTo(camera);
+    }
+
+    Vec3 Editor::pointAt(Vec2 pixel)
+    {
+        const Projection seen = projection();
+        if (const auto face = view().faceAt(pixel))
+            return face->point;
+        const Ray ray = seen.ray(pixel);
+        const Box box = document.model().bounds();
+        // Beside the model: as far away as its middle, or on the ground when there is nothing.
+        if (!box.isEmpty())
+        {
+            const double depth = seen.depth(box.center());
+            if (depth > 0 || !camera_.perspective)
+                return ray.at(depth / std::max(1e-6, dot(ray.direction, camera_.forward())));
+        }
+        if (const auto t = Plane{}.hit(ray); t && *t > 0 && *t < 1e6)
+            return ray.at(*t);
+        return ray.at(distance(camera_.eye, camera_.target));
+    }
+
+    Vec3 Editor::pivotAt(Vec2 pixel)
+    {
+        if (const auto face = view().faceAt(pixel))
+            return face->point;
+        const Box box = document.model().bounds();
+        if (!box.isEmpty())
+        {
+            const auto at = projection().toPixel(box.center());
+            if (at && at->x > 0 && at->y > 0 && at->x < size_.x && at->y < size_.y)
+                return box.center();
+        }
+        return pointAt({size_.x / 2, size_.y / 2});
+    }
+
+    void Editor::orbit(Vec2 from, Vec2 to, bool roll)
+    {
+        Camera next = camera_;
+        const Vec2 d = to - from;
+        const double turn = -d.x / size_.x * 2 * std::numbers::pi, tilt = -d.y / size_.y * std::numbers::pi;
+        if (roll)
+        {
+            next.up = Transform::rotation({}, camera_.forward(), d.x / size_.x * std::numbers::pi).vector(camera_.upward());
+            setCamera(next);
+            return;
+        }
+        const Vec3 right = camera_.right(), forward = camera_.forward(), upward = camera_.upward();
+        // Over the pole the view would turn upside down.
+        const double height = std::asin(std::clamp(forward.z, -1.0, 1.0));
+        const double limit = std::numbers::pi / 2 - 0.0002;
+        const double bounded = std::clamp(height + tilt, -limit, limit) - height;
+        const Transform rotation = Transform::rotation(pivot_, Z_AXIS, turn) * Transform::rotation(pivot_, right, bounded);
+        next.eye = rotation.point(camera_.eye);
+        next.target = rotation.point(camera_.target);
+        next.up = Z_AXIS;
+        if (parallel(next.target - next.eye, Z_AXIS, 1e-5))
+            next.up = rotation.vector(upward);
+        setCamera(next);
+    }
+
+    void Editor::pan(Vec2 from, Vec2 to, Vec3 grabbed)
+    {
+        const double scale = projection().pixelSize(grabbed);
+        const Vec2 d = to - from;
+        const Vec3 by = camera_.right() * (-d.x * scale) + camera_.upward() * (d.y * scale);
+        Camera next = camera_;
+        next.eye += by;
+        next.target += by;
+        setCamera(next);
+    }
+
+    void Editor::zoom(double factor, Vec2 pixel)
+    {
+        Camera next = camera_;
+        if (camera_.perspective)
+        {
+            const Vec3 at = pointAt(pixel);
+            Vec3 by = (at - camera_.eye) * (1 - factor);
+            // Close to a face each step would be nothing; go on through it.
+            const double least = 5 * (1 - factor);
+            if (factor < 1 && length(by) < least)
+                by = normalized(at - camera_.eye) * least;
+            next.eye += by;
+            const double ahead = std::max(1.0, distance(camera_.eye, camera_.target) * factor);
+            next.target = next.eye + camera_.forward() * ahead;
+        }
+        else
+        {
+            const Ray before = projection().ray(pixel);
+            next.height = std::clamp(camera_.height * factor, 1e-3, 1e10);
+            const Ray after = Projection(next, size_.x, size_.y).ray(pixel);
+            next.eye += before.origin - after.origin;
+            next.target += before.origin - after.origin;
+        }
+        setCamera(next);
+    }
+
+    void Editor::zoomTo(const Box& box)
+    {
+        if (box.isEmpty())
+            return;
+        rememberView();
+        const Vec3 forward = camera_.forward(), right = camera_.right(), up = camera_.upward();
+        Camera next = camera_;
+        const auto corners = box.corners();
+        const double room = 1.08; // a little air around
+        if (!camera_.perspective)
+        {
+            double x = 0, y = 0;
+            for (const Vec3 c : corners)
+            {
+                x = std::max(x, std::abs(dot(c - box.center(), right)));
+                y = std::max(y, std::abs(dot(c - box.center(), up)));
+            }
+            next.height = std::max(1.0, 2 * room * std::max(y, x * size_.y / size_.x));
+            next.eye = box.center() - forward * std::max(1000.0, box.diagonal());
+        }
+        else
+        {
+            // The planes at the four sides of the view touch the box: where these meet is the eye.
+            const double ty = std::tan(camera_.fieldOfView * std::numbers::pi / 360) / room, tx = ty * size_.x / size_.y;
+            const auto fit = [&](Vec3 side, double t) {
+                double low = std::numeric_limits<double>::infinity(), high = -low; // of side - and + depth · t
+                for (const Vec3 c : corners)
+                {
+                    const Vec3 d = c - box.center();
+                    high = std::max(high, dot(d, side) - dot(d, forward) * t);
+                    low = std::min(low, dot(d, side) + dot(d, forward) * t);
+                }
+                return std::pair{(high + low) / 2, (high - low) / 2 / t}; // where to stand, and how far back
+            };
+            const auto [x, dx] = fit(right, tx);
+            const auto [y, dy] = fit(up, ty);
+            next.eye = box.center() + right * x + up * y - forward * std::max({dx, dy, 1.0});
+        }
+        next.target = next.eye + forward * std::max(1.0, dot(box.center() - next.eye, forward));
+        flyTo(next);
+    }
+
+    void Editor::zoomExtents()
+    {
+        const Box box = document.model().bounds(Model::ROOT, true);
+        zoomTo(box.isEmpty() ? Box{{-1000, -1000, 0}, {1000, 1000, 1000}} : box);
+    }
+
+    void Editor::zoomWindow(Vec2 a, Vec2 b)
+    {
+        const double w = std::abs(a.x - b.x), h = std::abs(a.y - b.y);
+        if (w < 4 || h < 4)
+            return;
+        rememberView();
+        const Vec2 middle = (a + b) * 0.5;
+        const double factor = std::max(w / size_.x, h / size_.y);
+        Camera next = camera_;
+        if (camera_.perspective)
+        {
+            const Vec3 at = pointAt(middle);
+            const double depth = projection().depth(at);
+            const Vec3 forward = camera_.forward();
+            next.eye = at - forward * (depth * factor);
+            next.target = at;
+        }
+        else
+        {
+            const Vec3 by = projection().ray(middle).origin - camera_.eye;
+            next.eye += by;
+            next.target += by;
+            next.height *= factor;
+        }
+        setCamera(next);
+    }
+
+    void Editor::setFieldOfView(double degrees)
+    {
+        Camera next = camera_;
+        next.fieldOfView = std::clamp(degrees, 1.0, 120.0);
+        next.perspective = true;
+        setCamera(next, true);
+    }
+
+    void Editor::setPerspective(bool perspective)
+    {
+        if (camera_.perspective == perspective)
+            return;
+        Camera next = camera_;
+        const double half = std::tan(camera_.fieldOfView * std::numbers::pi / 360);
+        next.perspective = perspective;
+        // What is in the middle keeps its size.
+        if (!perspective)
+            next.height = std::max(1.0, 2 * half * std::max(1.0, projection().depth(pointAt({size_.x / 2, size_.y / 2}))));
+        else
+            next.eye = next.target - camera_.forward() * std::max(1.0, camera_.height / 2 / half);
+        setCamera(next, true);
+    }
+
+    void Editor::look(StandardView view)
+    {
+        static constexpr std::array<Vec3, 7> from{{{0, 0, 1}, {0, 0, -1}, {0, -1, 0}, {0, 1, 0}, {-1, 0, 0}, {1, 0, 0}, {0, 0, 0}}};
+        Vec3 direction = -from.at(static_cast<std::size_t>(view));
+        if (view == StandardView::Iso)
+        {
+            // From the corner that is nearest to where the viewer is.
+            const Vec3 f = camera_.forward();
+            direction = normalized({f.x > 1e-9 ? 1.0 : f.x < -1e-9 ? -1.0 : 1.0, f.y > -1e-9 ? 1.0 : -1.0, -1});
+        }
+        const Vec3 up = view == StandardView::Top || view == StandardView::Bottom ? Y_AXIS : Z_AXIS;
+        rememberView();
+        const Camera start = camera_;
+        const Box box = document.model().bounds(Model::ROOT, true);
+        const double away = std::max(1000.0, distance(camera_.eye, camera_.target));
+        Camera next = camera_;
+        next.target = box.isEmpty() ? Vec3{} : box.center();
+        next.eye = next.target - direction * away;
+        next.up = up;
+        camera_ = next;
+        zoomExtents();
+        viewsBefore_.pop_back(); // the step between is nothing to return to
+        const Camera end = flight_ ? flight_->to : camera_;
+        camera_ = start;
+        flyTo(end);
+    }
+
+    // ---- the tool ----------------------------------------------------------------------------------
+
+    void Editor::use(ToolKind kind) { use(makeTool(kind, *this), kind); }
+
+    void Editor::use(std::unique_ptr<Tool> tool, ToolKind lookingLike)
+    {
+        if (hasBase_)
+        {
+            tool_ = std::move(base_);
+            hasBase_ = false;
+        }
+        if (tool_)
+            tool_->cancel();
+        inference_.forget();
+        pick_ = {};
+        retired_ = std::exchange(tool_, std::move(tool));
+        kind_ = lookingLike;
+        ctrlMayBeShortcut_ = false;
+        if (onToolChange)
+            onToolChange();
+        changed();
+    }
+
+    void Editor::useTemporarily(ToolKind kind)
+    {
+        if (!hasBase_)
+        {
+            base_ = std::move(tool_);
+            baseKind_ = kind_;
+            hasBase_ = true;
+        }
+        retired_ = std::exchange(tool_, makeTool(kind, *this));
+        kind_ = kind;
+        if (onToolChange)
+            onToolChange();
+        changed();
+    }
+
+    void Editor::finishTemporary()
+    {
+        if (!hasBase_)
+            return;
+        retired_ = std::exchange(tool_, std::move(base_));
+        kind_ = baseKind_;
+        hasBase_ = false;
+        tool_->refresh();
+        if (onToolChange)
+            onToolChange();
+        changed();
+    }
+
+    void Editor::mouseMove(Vec2 pixel, Modifiers modifiers)
+    {
+        mouse_ = pixel;
+        if (middle_)
+        {
+            if (middlePans_ || modifiers.shift)
+                pan(middleAt_, pixel, middlePoint_);
+            else
+                orbit(middleAt_, pixel, modifiers.ctrl);
+            middleAt_ = pixel;
+            return;
+        }
+        tool_->move(pixel, modifiers);
+        changed();
+    }
+
+    void Editor::mouseDown(Vec2 pixel, Modifiers modifiers)
+    {
+        ctrlMayBeShortcut_ = false;
+        mouse_ = pixel;
+        pivot_ = pivotAt(pixel);
+        flight_.reset();
+        if (const auto picked = std::exchange(pick_, {}))
+        {
+            tell({}); // what was asked for is done
+            swallowUp_ = true;
+            picked(pixel);
+            changed();
+            return;
+        }
+        tool_->down(pixel, modifiers);
+        if (onMotion)
+            onMotion(); // the first advance() finds out whether anything moves
+        changed();
+    }
+
+    void Editor::mouseUp(Vec2 pixel, Modifiers modifiers)
+    {
+        mouse_ = pixel;
+        if (!std::exchange(swallowUp_, false))
+            tool_->up(pixel, modifiers);
+        changed();
+    }
+
+    void Editor::multiClick(Vec2 pixel, int clicks, Modifiers modifiers)
+    {
+        tool_->multiClick(pixel, clicks, modifiers);
+        changed();
+    }
+
+    void Editor::middleDown(Vec2 pixel, Modifiers modifiers)
+    {
+        rememberView();
+        middle_ = true;
+        middlePans_ = modifiers.shift;
+        middleAt_ = pixel;
+        middlePoint_ = pointAt(pixel);
+        pivot_ = pivotAt(pixel);
+    }
+
+    void Editor::middleUp(Vec2 pixel)
+    {
+        middle_ = false;
+        mouse_ = pixel;
+        changed();
+    }
+
+    void Editor::wheel(double notches, Vec2 pixel) { zoom(std::pow(0.85, std::clamp(notches, -10.0, 10.0)), pixel); }
+
+    bool Editor::key(Key key, bool pressed, Modifiers modifiers)
+    {
+        if (key == Key::Ctrl)
+            ctrlMayBeShortcut_ = pressed;
+        if (key == Key::Escape && pressed && isPicking())
+        {
+            stopPicking();
+            return true;
+        }
+        const bool used = tool_->key(key, pressed, modifiers);
+        changed();
+        return used;
+    }
+
+    void Editor::shortcut()
+    {
+        // To the tools Ctrl is a switch, so a second press takes the first one back.
+        if (std::exchange(ctrlMayBeShortcut_, false))
+            (void)key(Key::Ctrl, true, {.ctrl = true});
+        ctrlMayBeShortcut_ = false;
+    }
+
+    bool Editor::enter(const std::string& text)
+    {
+        const bool understood = tool_->enter(text);
+        changed();
+        return understood;
+    }
+
+    Overlay Editor::overlay() const
+    {
+        Overlay overlay;
+        if (hasBase_)
+            base_->draw(overlay);
+        overlay.tip.reset();
+        tool_->draw(overlay);
+        return overlay;
+    }
+
+    // ---- commands ----------------------------------------------------------------------------------
+
+    void Editor::undo()
+    {
+        // While something is being drawn, that is what the user wants to have back.
+        if (tool_->isBusy() || document.isRunning())
+            tool_->cancel();
+        else
+            document.undo();
+        shapes_.sweep(document.model());
+        changed();
+    }
+
+    void Editor::redo()
+    {
+        tool_->cancel();
+        document.redo();
+        shapes_.sweep(document.model());
+        changed();
+    }
+
+    void Editor::selectAll()
+    {
+        const Definition& d = document.activeContent();
+        const Model& model = document.model();
+        Selection all;
+        for (const Id e : d.mesh.edges.ids())
+            if (isShown(model, d.mesh.edges[e]))
+                all.insert({Entity::Kind::Edge, e});
+        for (const Id f : d.mesh.faces.ids())
+            if (isShown(model, d.mesh.faces[f]))
+                all.insert({Entity::Kind::Face, f});
+        for (const Id i : d.instances.ids())
+            if ((!d.instances[i].hidden || model.style.showHidden) && model.isLayerVisible(d.instances[i].layer))
+                all.insert({Entity::Kind::Instance, i});
+        for (const Id g : d.guides.ids())
+            if (model.style.showGuides)
+                all.insert({Entity::Kind::Guide, g});
+        for (const Id n : d.notes.ids())
+            all.insert({Entity::Kind::Note, n});
+        for (const Id n : d.dimensions.ids())
+            all.insert({Entity::Kind::Dimension, n});
+        for (const Id s : d.sections.ids())
+            all.insert({Entity::Kind::Section, s});
+        document.select(std::move(all));
+        changed();
+    }
+
+    void Editor::selectNone()
+    {
+        document.clearSelection();
+        changed();
+    }
+
+    void Editor::eraseEntities(const Selection& entities, const std::string& name)
+    {
+        std::vector<Id> edges, faces;
+        document.begin(name);
+        Definition& d = document.active();
+        for (const Entity& entity : entities)
+            switch (entity.kind)
+            {
+            case Entity::Kind::Edge: edges.push_back(entity.id); break;
+            case Entity::Kind::Face: faces.push_back(entity.id); break;
+            case Entity::Kind::Instance:
+                if (d.instances.has(entity.id) && !d.instances[entity.id].locked)
+                    d.instances.remove(entity.id);
+                break;
+            case Entity::Kind::Guide: d.guides.remove(entity.id); break;
+            case Entity::Kind::Note: d.notes.remove(entity.id); break;
+            case Entity::Kind::Dimension: d.dimensions.remove(entity.id); break;
+            case Entity::Kind::Section: d.sections.remove(entity.id); break;
+            }
+        d.mesh.erase(edges, faces);
+        document.commit();
+        changed();
+    }
+
+    void Editor::deleteSelection()
+    {
+        tool_->cancel();
+        if (!document.selection().empty())
+            eraseEntities(document.selection(), "Delete");
+    }
+
+    // ---- clipboard ---------------------------------------------------------------------------------
+
+    void Editor::copySelection()
+    {
+        if (!document.selection().empty())
+            clip_ = commands::copy(document);
+    }
+
+    void Editor::cutSelection()
+    {
+        if (document.selection().empty())
+            return;
+        copySelection();
+        tool_->cancel();
+        eraseEntities(document.selection(), "Cut");
+    }
+
+    void Editor::paste()
+    {
+        if (!clip_.empty())
+            place(clip_, "Paste");
+    }
+
+    void Editor::pasteInPlace()
+    {
+        if (clip_.empty())
+            return;
+        use(ToolKind::Select);
+        commands::pasteInPlace(document, clip_);
+        changed();
+    }
+
+    void Editor::choosePaint(Id material, const std::optional<std::array<double, 6>>& placement)
+    {
+        paint = material;
+        newPaint.reset();
+        paintPlacement = placement;
+        if (onToolChange)
+            onToolChange(); // the panel shows the material
+    }
+
+    void Editor::choosePaint(commands::NewMaterial material)
+    {
+        paint = NONE;
+        paintPlacement.reset();
+        newPaint = std::move(material);
+        if (onToolChange)
+            onToolChange();
+    }
+
+    void Editor::pick(const std::string& message, std::function<void(Vec2)> done)
+    {
+        pick_ = std::move(done);
+        tell(message);
+        changed();
+    }
+
+    void Editor::stopPicking()
+    {
+        pick_ = {};
+        tell({});
+        changed();
+    }
+
+    std::optional<commands::Side> Editor::sideAt(Vec2 pixel)
+    {
+        const auto hit = view().faceAt(pixel);
+        if (!hit || !hit->isActive())
+            return std::nullopt;
+        return commands::Side{hit->face, dot(hit->plane.normal, projection().ray(pixel).direction) > 0};
+    }
+
+    std::optional<Editor::Shown> Editor::materialAt(Vec2 pixel)
+    {
+        const View now = view();
+        if (const auto hit = now.faceAt(pixel))
+        {
+            const FaceLook& look = document.model().definition(hit->place.definition).mesh.faces[hit->face].look;
+            const bool back = dot(hit->plane.normal, projection().ray(pixel).direction) > 0;
+            const Id own = back ? look.back : look.front;
+            return Shown{own != NONE ? own : hit->place.material, own == NONE ? std::nullopt : back ? look.backPlacement : look.frontPlacement};
+        }
+        if (const auto entity = now.pick(pixel); entity && entity->kind == Entity::Kind::Edge)
+            return Shown{document.activeContent().mesh.edges[entity->id].material, std::nullopt};
+        return std::nullopt;
+    }
+
+    void Editor::positionTexture(commands::Side side)
+    {
+        if (commands::texturedMaterial(document, side) == NONE)
+            return;
+        document.select({}); // its dots would lie over the texture
+        use(std::make_unique<TextureTool>(*this, side), ToolKind::Select);
+    }
+
+    void Editor::place(Id definition)
+    {
+        if (!document.model().definitions.has(definition) || document.model().isWithin(document.activeDefinition(), definition))
+        {
+            tell("A component cannot be put into itself.");
+            return;
+        }
+        commands::Clip clip;
+        clip.model = document.model();
+        Instance instance;
+        instance.definition = definition;
+        clip.content.instances.add(instance);
+        clip.box = document.model().bounds(definition);
+        place(std::move(clip), "Place Component");
+    }
+
+    void Editor::place(commands::Clip clip, const std::string& name) { use(std::make_unique<PlaceTool>(*this, std::move(clip), name), ToolKind::Move); }
+}

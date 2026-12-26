@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include "core/Commands.hpp"
+#include "tools/Editor.hpp"
+
+namespace sketch
+{
+    /// Gives faces, groups and components the material that is chosen in the editor.
+    class PaintTool final : public Tool
+    {
+    public:
+        using Tool::Tool;
+        void move(Vec2 pixel, Modifiers modifiers) override;
+        void down(Vec2 pixel, Modifiers modifiers) override;
+        [[nodiscard]] std::string status() const override;
+        [[nodiscard]] Cursor cursor() const override { return Cursor::Paint; }
+
+    private:
+        struct Aim
+        {
+            Entity entity;
+            Id material = NONE;
+            bool back = false;
+            bool hasOwn = false; ///< a face in a group with a material of its own, which the group's does not change
+        };
+        [[nodiscard]] std::optional<Aim> aim(Vec2 pixel);
+    };
+
+    /// A length written beside what it measures.
+    class DimensionTool final : public PointTool
+    {
+    public:
+        using PointTool::PointTool;
+        void cancel() override;
+        [[nodiscard]] bool isBusy() const override { return a_.has_value(); }
+        [[nodiscard]] std::string status() const override;
+        [[nodiscard]] Cursor cursor() const override { return Cursor::Text; }
+        void draw(Overlay& overlay) const override;
+
+    protected:
+        void clicked() override;
+        void prepare(Inference::Request& request) const override;
+        [[nodiscard]] std::optional<Vec3> basePoint() const override { return b_ ? std::nullopt : a_; }
+
+    private:
+        [[nodiscard]] Plane planeOf() const;
+        [[nodiscard]] Vec3 offset() const;
+        std::optional<Vec3> a_, b_; ///< in the model
+    };
+
+    /// A note with a line to what it is about, or one that stands still on the screen.
+    class TextTool final : public PointTool
+    {
+    public:
+        using PointTool::PointTool;
+        void cancel() override
+        {
+            PointTool::cancel();
+            anchor_.reset();
+        }
+        [[nodiscard]] bool isBusy() const override { return anchor_.has_value(); }
+        [[nodiscard]] std::string status() const override { return anchor_ ? "Click where the text goes." : "Click what the text is about, or an empty place for a text on the screen."; }
+        [[nodiscard]] Cursor cursor() const override { return Cursor::Text; }
+        void draw(Overlay& overlay) const override;
+
+    protected:
+        void clicked() override;
+        void prepare(Inference::Request& request) const override;
+
+    private:
+        [[nodiscard]] std::string about() const;
+        void make(Note note);
+        std::optional<Vec3> anchor_;
+        std::string text_;
+    };
+
+    /// A plane that cuts the model open.
+    class SectionTool final : public PointTool
+    {
+    public:
+        using PointTool::PointTool;
+        bool key(Key key, bool pressed, Modifiers modifiers) override;
+        [[nodiscard]] std::string status() const override { return "Click where to cut the model. Arrow keys or Shift = keep the direction. The Move tool moves the plane afterwards."; }
+        [[nodiscard]] Cursor cursor() const override { return Cursor::Section; }
+        void draw(Overlay& overlay) const override;
+
+    protected:
+        void clicked() override;
+        void moved() override;
+
+    private:
+        [[nodiscard]] Section section() const;
+        Vec3 normal_ = Z_AXIS;
+        std::optional<Vec3> locked_;
+        int lockedBy_ = -1;
+    };
+
+    /// Holds something that is not in the model yet until the user clicks where it goes.
+    class PlaceTool final : public PointTool
+    {
+    public:
+        PlaceTool(Editor& editor, commands::Clip clip, std::string name);
+        void cancel() override;
+        bool key(Key key, bool pressed, Modifiers modifiers) override;
+        [[nodiscard]] std::string status() const override { return "Click where it goes. Esc = put it away."; }
+        [[nodiscard]] Cursor cursor() const override { return Cursor::Move; }
+
+    protected:
+        void clicked() override;
+        void moved() override;
+        void beforeSnap() override;
+
+    private:
+        commands::Clip clip_;
+        std::string name_;
+        Vec3 grip_;          ///< the point of the content that is at the mouse
+        bool isRunning_ = false, isDone_ = false;
+        Selection put_;
+    };
+}

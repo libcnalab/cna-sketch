@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include <memory>
+#include <string>
+
+#include "core/Image.hpp"
+#include "tools/Tool.hpp"
+#include "tools/View.hpp"
+
+namespace Microsoft::Xna::Framework::Graphics
+{
+    class GraphicsDevice;
+}
+
+namespace sketch
+{
+    /// What is to be seen, and from where.
+    struct Picture
+    {
+        const Document& document;
+        Shapes& shapes;
+        Camera camera;
+        Surroundings surroundings;
+        const Overlay* overlay = nullptr;
+        double scale = 1;       ///< pixels of the target for one of the user interface
+        bool selection = true;  ///< whether to show what is selected
+    };
+
+    /// Draws the model with CNA into whatever target is bound. It keeps buffers for the definitions it has seen.
+    class SceneRenderer
+    {
+    public:
+        SceneRenderer();
+        ~SceneRenderer();
+        SceneRenderer(const SceneRenderer&) = delete;
+        SceneRenderer& operator=(const SceneRenderer&) = delete;
+
+        /// Throws std::runtime_error when the device cannot draw this at all.
+        void draw(Microsoft::Xna::Framework::Graphics::GraphicsDevice& device, int width, int height, const Picture& picture);
+        /// A picture of the model by itself, for thumbnails and exports.
+        [[nodiscard]] Image snapshot(Microsoft::Xna::Framework::Graphics::GraphicsDevice& device, int width, int height, const Picture& picture);
+        /// Frees everything that belongs to the device, before it goes.
+        void release();
+
+    private:
+        struct Device;
+        std::unique_ptr<Device> device_;
+    };
+}

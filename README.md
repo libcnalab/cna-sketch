@@ -1,0 +1,50 @@
+# CNA Sketch
+
+A program for drawing in three dimensions, in the manner of SketchUp 8: draw lines and rectangles, pull faces into bodies, type exact
+dimensions. Written in C++23 on [CNA](https://github.com/libcna/cna) (the 3D view) and CNAUI (windows, menus, panels). MIT license.
+
+It is an independent work: no code, icons, textures, components or texts come from SketchUp, and its files (`.skp`) are not read. SketchUp is
+a trademark of its owner, who has nothing to do with this program.
+
+## What it does
+
+- **Drawing**: line, arc, freehand, rectangle, circle, polygon. Lines snap to ends, midpoints, edges, faces, intersections and the directions
+  of the axes; arrow keys and Shift hold a direction. Closed flat loops become faces, lines across faces divide them.
+- **Changing**: push/pull, follow me, offset, move, rotate, scale, eraser, copies in rows (`5x`, `/5`), 100 steps of undo.
+- **Exact dimensions**: type a number at any time; it stands in the box at the lower right and Enter takes it. Units per number (`2.5m`,
+  `6'4 1/2"`), absolute (`[1,2,3]`) and relative (`<1,2,3>`) points.
+- **Organising**: groups, components, layers, outliner, hidden and locked parts, entity info.
+- **Materials**: more than 500 colors and textures in 19 collections and one's own collections, a color wheel and HLS, HSB, RGB, textures in other colors,
+  opacity, taking colors from the model or the view; textures are moved, turned, stretched and fitted on a face.
+- **Components**: doors, windows, furniture, plants and more to place, one's own collections, statistics, replacing one by another.
+- **Styles**: 40 and more to choose from, all their parts to edit, watermarks, mixing one style out of several.
+- **Looking**: shadows of the sun at any place and time, fog,
+  section planes, scenes with animated transitions, walking and looking around.
+- **Measuring**: tape measure, protractor, guides, dimensions, texts.
+
+What is missing compared with SketchUp 8 is listed in [docs/STATUS.md](docs/STATUS.md).
+
+## Building
+
+Linux, a C++23 compiler, CMake 3.25, Ninja, zlib, nlohmann_json 3.11, FreeType, HarfBuzz, and the checkouts of CNA and its siblings beside
+this one. The 3D view needs `CnaView`, which is on the branch `cna-view` of CNAUI:
+
+    ../cna  ../sharp-runtime  ../easy-gl  ../meta-gl
+    ../cna-ui-cna-view        (branch cna-view of cna-ui; or set SKETCH_CNAUI_ROOT)
+
+    cmake --preset default
+    cmake --build --preset default --target cna-sketch
+    build/cna-sketch examples/house.csk
+
+The libraries without the window, with sanitizers, and their tests:
+
+    cmake --preset asan
+    cmake --build --preset asan
+    ctest --preset asan
+
+## More
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the parts of the program and why they are as they are
+- [docs/FORMAT.md](docs/FORMAT.md): the file formats `.csk`, `.cskm`, `.csks`
+- [docs/STATUS.md](docs/STATUS.md): what is done, how it was tested, what is missing
+- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)

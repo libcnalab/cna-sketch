@@ -1,0 +1,176 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include <optional>
+
+#include "core/Document.hpp"
+
+/// What the menus do to the selection or to the model. Every function is one operation that can be undone, and does
+/// nothing at all where there is nothing to do.
+namespace sketch::commands
+{
+    /// What was copied: entities with everything they refer to, so that they can be put into another model, too.
+    struct Clip
+    {
+        Model model;        ///< where the definitions, materials and layers are looked up
+        Definition content; ///< in the coordinates of the group it was copied from
+        Transform place;    ///< of that group
+        Box box;            ///< of the content
+        std::optional<Vec3> grip = {}; ///< the point that is at the mouse when it is put down, if it is known
+        [[nodiscard]] bool empty() const { return content.empty(); }
+    };
+
+    /// @name Groups and components
+    /// @{
+    /// Puts the selection into a group or component of its own; returns the instance, which is then selected.
+    Id makeInstance(Document& document, Definition::Kind kind, const std::string& name = {}, const std::string& description = {}, bool facesCamera = false);
+    /// Whether something selected can be exploded.
+    [[nodiscard]] bool canExplode(const Document& document);
+    void explode(Document& document);
+    /// Gives the selected components a definition of their own.
+    void makeUnique(Document& document);
+    void setLocked(Document& document, bool locked);
+    void rename(Document& document, Id definition, const std::string& name, const std::string& description);
+    /// @}
+
+    /// @name Clipboard
+    /// @{
+    [[nodiscard]] Clip copy(const Document& document);
+    /// A whole model as a component, for putting it into another one.
+    [[nodiscard]] Clip clipOf(const Model& model, const std::string& name);
+    /// Puts a clip into the open group. Belongs into a running operation.
+    Selection insert(Document& document, const Clip& clip, const Transform& at);
+    void pasteInPlace(Document& document, const Clip& clip);
+    /// @}
+
+    /// @name The selection
+    /// @{
+    void setHidden(Document& document, bool hidden);
+    void showAll(Document& document);
+    /// One section plane of the open group cuts at a time, or none.
+    void activateSection(Document& document, Id section);
+    void reverseSections(Document& document);
+    void deleteGuides(Document& document);
+    void reverseFaces(Document& document);
+    /// Makes all fronts of a body look the same way as the front of the selected face.
+    void orientFaces(Document& document);
+    /// Mirrors about the middle, along red, green or blue (0 to 2) as @p axes says.
+    void flip(Document& document, int axis, const Transform& axes);
+    /// Edges between faces that meet at less than an angle become soft or smooth, the others hard.
+    void soften(Document& document, double radians, bool smooth, bool coplanar);
+    /// @}
+
+    /// @name Materials
+    /// @{
+    struct NewMaterial
+    {
+        Material material;
+        Bytes picture; ///< of its texture
+    };
+    Id addMaterial(Document& document, Material material, const Bytes& picture = {});
+    /// Changes one that is there; with a picture also its texture.
+    void changeMaterial(Document& document, Id material, const Material& to, const std::optional<Bytes>& picture = std::nullopt);
+    /// What had it gets the default one.
+    void removeMaterial(Document& document, Id material);
+    /// @param placement where the texture lies on faces; without one it begins at the origin
+    void paint(Document& document, const Selection& entities, Id material, bool back = false, const std::optional<std::array<double, 6>>& placement = std::nullopt);
+    /// Paints with a material that is not in the model yet. @return what it is there
+    Id paint(Document& document, const Selection& entities, const NewMaterial& material, bool back = false, const std::optional<std::array<double, 6>>& placement = std::nullopt);
+    /// A material in another colour: its texture is shown in it, too.
+    void recolor(Material& material, Color to);
+    /// The texture as it came.
+    void resetColor(Material& material);
+    /// Everything of the open group that has a material.
+    [[nodiscard]] Selection havingMaterial(const Document& document, Id material);
+    /// How large everything in the model is that shows a material, in square millimetres.
+    [[nodiscard]] double areaOf(const Model& model, Id material);
+    /// @}
+
+    /// @name Textures on faces
+    /// @{
+    /// One of the two sides of a face.
+    struct Side
+    {
+        Id face = NONE;
+        bool back = false;
+        friend bool operator==(const Side&, const Side&) = default;
+    };
+    /// The material of a side if it has a texture, else nothing.
+    [[nodiscard]] Id texturedMaterial(const Document& document, Side side);
+    [[nodiscard]] TexturePins pinsOf(const Document& document, Side side);
+    /// Belongs into a running operation. @return whether the texture can lie like this
+    bool setPins(Document& document, Side side, const TexturePins& pins);
+    void resetTexture(Document& document, Side side);
+    /// Turns it about the middle of the face, counter-clockwise as it is seen.
+    void turnTexture(Document& document, Side side, double degrees);
+    void flipTexture(Document& document, Side side, bool upsideDown);
+    /// Makes one tile as large as the face.
+    void fitTexture(Document& document, Side side);
+    /// Cuts what the face shows out of the texture and gives it to the face as a material of its own. @return the material
+    Id makeUniqueTexture(Document& document, Side side);
+    /// @}
+
+    /// @name Components
+    /// @{
+    /// What a definition is made of.
+    struct Statistics
+    {
+        int edges = 0, faces = 0, instances = 0, groups = 0, guides = 0, guidePoints = 0, texts = 0, dimensions = 0, sections = 0, curves = 0;
+    };
+    /// @param nested whether what is in groups and components inside counts, as often as it is there
+    [[nodiscard]] Statistics statisticsOf(const Model& model, Id definition, bool nested);
+    [[nodiscard]] Selection instancesOf(const Document& document, Id definition);
+    /// Puts a component in the place of every selected group and component.
+    void replaceSelected(Document& document, const Clip& clip);
+    /// Gives a component the content of the one in the clip; its name and its instances stay.
+    void replaceContent(Document& document, Id definition, const Clip& clip);
+    /// Removes a component with all its instances.
+    void removeComponent(Document& document, Id definition);
+    /// A definition as a model of its own, as it is kept in a file.
+    [[nodiscard]] Model modelOf(const Model& model, Id definition);
+    /// @}
+
+    /// @name Styles
+    /// @{
+    using Pictures = std::map<std::string, std::shared_ptr<const Bytes>>;
+    /// Whether the model looks different from the style it is said to have.
+    [[nodiscard]] bool isStyleChanged(const Model& model);
+    /// Takes a style into the model, unless it is there, and shows it.
+    void addStyle(Document& document, NamedStyle style, const Pictures& pictures = {});
+    void useStyle(Document& document, std::size_t style);
+    /// Keeps what is shown now: in the active style, or in a new one.
+    void updateStyle(Document& document);
+    void createStyle(Document& document);
+    void renameStyle(Document& document, std::size_t style, const std::string& name, const std::string& description);
+    /// The last one stays.
+    void removeStyle(Document& document, std::size_t style);
+    /// Removes all styles but the one that is shown.
+    void purgeStyles(Document& document);
+    void mixStyle(Document& document, const Style& from, const Pictures& pictures, const std::vector<StylePart>& parts);
+    void addWatermark(Document& document, const std::string& name, const Bytes& picture, bool inFront);
+    /// The pictures that a style needs.
+    [[nodiscard]] Pictures picturesOf(const Model& model, const Style& style);
+    /// @}
+
+    /// @name Layers
+    /// @{
+    Id addLayer(Document& document);
+    void changeLayer(Document& document, Id layer, const Layer& to);
+    void activateLayer(Document& document, Id layer);
+    /// @param withContent whether what is on it goes, too, or moves to the first layer
+    void removeLayer(Document& document, Id layer, bool withContent);
+    void moveToLayer(Document& document, Id layer);
+    /// @}
+
+    /// Applies @p change to everything about how the model is shown, as one operation.
+    void change(Document& document, const std::string& name, const std::function<void(Model&)>& change);
+    void purge(Document& document);
+
+    /// @name Scenes
+    /// @{
+    /// Everything about the present view, under a name.
+    [[nodiscard]] Scene sceneOf(const Document& document, const Camera& camera, const std::string& name);
+    /// Shows the model as a scene keeps it, except for the camera. This is looking, not changing: there is nothing to undo.
+    void show(Document& document, const Scene& scene);
+    /// @}
+}

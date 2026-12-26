@@ -1,0 +1,230 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "core/Camera.hpp"
+#include "core/Mesh.hpp"
+#include "core/Units.hpp"
+
+namespace sketch
+{
+    struct Color
+    {
+        std::uint8_t r = 255, g = 255, b = 255, a = 255;
+        friend constexpr bool operator==(Color, Color) = default;
+    };
+
+    struct Material
+    {
+        std::string name;
+        Color color; ///< with a texture: its mean colour, for where the texture is not shown
+        std::string texture; ///< a name in Model::textures, or empty
+        double width = 1000, height = 1000; ///< of one tile of the texture, in millimetres
+        std::optional<Color> base = {};     ///< the mean colour of the texture, where color says that it is to look different
+        bool colorize = false;              ///< the texture gets the one hue of the colour instead of being turned towards it
+        [[nodiscard]] bool isTinted() const { return !texture.empty() && base && (colorize || base->r != color.r || base->g != color.g || base->b != color.b); }
+        friend bool operator==(const Material&, const Material&) = default;
+    };
+
+    struct Layer
+    {
+        std::string name;
+        bool visible = true;
+        Color color{128, 128, 128, 255};
+        friend bool operator==(const Layer&, const Layer&) = default;
+    };
+
+    /// A group or a component in its place.
+    struct Instance
+    {
+        Id definition = NONE;
+        Transform at;
+        std::string name;
+        Id material = NONE; ///< for faces inside without one of their own
+        Id layer = 0;
+        bool hidden = false, locked = false;
+    };
+
+    /// A line without ends, or a point, to measure and to snap to.
+    struct Guide
+    {
+        Vec3 point, direction; ///< no direction: a point
+        [[nodiscard]] bool isLine() const { return direction != Vec3{}; }
+    };
+
+    /// A note that points at a place, or one that stands still on the screen.
+    struct Note
+    {
+        std::string text;
+        Vec3 anchor, offset; ///< the text is at anchor + offset
+        bool onScreen = false;
+        Vec2 place; ///< on the screen, from 0 to 1
+        Id layer = 0;
+    };
+
+    struct Dimension
+    {
+        Vec3 a, b, offset; ///< the line is beside the measured points by the offset
+        std::string text;  ///< instead of the length, if not empty
+        Id layer = 0;
+    };
+
+    struct Section
+    {
+        std::string name;
+        Plane plane; ///< what is in front of it is cut away
+        Vec3 center;
+        double size = 1000;
+        bool active = false;
+        Id layer = 0;
+    };
+
+    /// The content of the model itself, of a group or of a component.
+    struct Definition
+    {
+        enum class Kind : std::uint8_t { Model, Group, Component };
+        Kind kind = Kind::Model;
+        std::string name, description;
+        Mesh mesh;
+        Slots<Instance> instances;
+        Slots<Guide> guides;
+        Slots<Note> notes;
+        Slots<Dimension> dimensions;
+        Slots<Section> sections;
+        bool facesCamera = false; ///< always turned to the viewer, about the vertical axis
+        /// Two definitions with one stamp have the same content, so that what was computed from it can be kept.
+        /// Whoever changes a copy calls touch(); Document::edit does.
+        std::uint64_t stamp = freshStamp();
+        void touch() { stamp = freshStamp(); }
+        [[nodiscard]] static std::uint64_t freshStamp();
+        [[nodiscard]] bool empty() const { return mesh.empty() && instances.empty() && guides.empty() && notes.empty() && dimensions.empty() && sections.empty(); }
+    };
+
+    /// A picture behind the model or over it, as paper or a logo.
+    struct Watermark
+    {
+        std::string name, texture; ///< a name in Model::textures
+        bool inFront = false;
+        int opacity = 60; ///< 0 to 100
+        enum class Fit : std::uint8_t { Stretch, Whole, Tile, Place };
+        Fit fit = Fit::Whole;  ///< over all, as large as fits, side by side, or at a place
+        double scale = 0.3;    ///< of the height of the view, for Tile and Place
+        double x = 1, y = 1;   ///< for Place: 0 is left and top, 1 right and bottom
+        friend bool operator==(const Watermark&, const Watermark&) = default;
+    };
+
+    struct Style
+    {
+        enum class Faces : std::uint8_t { Wireframe, HiddenLine, Shaded, Textured, Monochrome };
+        Faces faces = Faces::Textured;
+        bool xray = false, edges = true, backEdges = false, profiles = true, depthCue = false, extension = false, endpoints = false, jitter = false;
+        int profileWidth = 2, extensionLength = 6, depthCueWidth = 4;
+        enum class EdgeColors : std::uint8_t { Same, ByMaterial, ByAxis };
+        EdgeColors edgeColors = EdgeColors::Same;
+        Color edge{0, 0, 0, 255}, front{255, 255, 255, 255}, back{164, 178, 187, 255}, background{255, 255, 255, 255}, sky{172, 200, 222, 255}, ground{150, 160, 140, 255};
+        bool showSky = true, showGround = false;
+        bool showAxes = true, showGuides = true, showHidden = false, showSections = true, sectionCuts = true, colorByLayer = false;
+        bool transparency = true; ///< otherwise glass is shown as if one could not see through it
+        int endpointLength = 9, sectionCutWidth = 3;
+        Color selected{30, 90, 240, 255}, locked{210, 40, 40, 255}, guides{60, 60, 60, 255}, inactiveSection{130, 130, 130, 255}, activeSection{225, 125, 20, 255}, sectionCut{0, 0, 0, 255};
+        bool showWatermarks = true;
+        std::vector<Watermark> watermarks; ///< the first is the farthest
+        friend bool operator==(const Style&, const Style&) = default;
+    };
+    /// A style that is kept in the model or comes from a collection.
+    struct NamedStyle
+    {
+        std::string name, description;
+        Style style;
+        friend bool operator==(const NamedStyle&, const NamedStyle&) = default;
+    };
+    /// The parts that a style is mixed of.
+    enum class StylePart : std::uint8_t { Edges, Faces, Background, Watermarks, Modeling };
+    /// Takes one part of a style from another.
+    void mix(Style& into, const Style& from, StylePart part);
+
+    /// What can be read on a background: black, or nearly white.
+    [[nodiscard]] constexpr Color inkOn(Color background)
+    {
+        return background.r * 0.3 + background.g * 0.59 + background.b * 0.11 > 110 ? Color{0, 0, 0, 255} : Color{240, 244, 250, 255};
+    }
+
+    struct Shadows
+    {
+        bool shown = false, onFaces = true, onGround = true, useSunForShading = false;
+        int month = 11, day = 8, minute = 13 * 60 + 30; ///< minutes after midnight, local time
+        double latitude = 50.08, longitude = 14.43, zone = 1; ///< degrees; hours to the east of UTC
+        double north = 0;                                     ///< degrees from the green axis, clockwise
+        int light = 80, dark = 45;                            ///< 0 to 100
+        friend bool operator==(const Shadows&, const Shadows&) = default;
+    };
+
+    struct Fog
+    {
+        bool shown = false, useBackground = true;
+        double from = 0, to = 1; ///< of the distance to the farthest part of the model
+        Color color{255, 255, 255, 255};
+        friend bool operator==(const Fog&, const Fog&) = default;
+    };
+
+    /// A view that is kept under a name.
+    struct Scene
+    {
+        std::string name, description;
+        Camera camera;
+        Style style;
+        Shadows shadows;
+        Fog fog;
+        std::vector<Id> hiddenLayers;
+        Id activeSection = NONE; ///< of the model itself
+        bool keepsCamera = true, keepsStyle = true, keepsShadows = true, keepsLayers = true, keepsSections = true;
+        bool inAnimation = true;
+    };
+
+    using Bytes = std::vector<std::uint8_t>;
+
+    /// Everything that is saved and that the history takes back. Copying one is cheap: what is large is shared.
+    struct Model
+    {
+        Model();
+        static constexpr Id ROOT = 0;
+
+        Slots<std::shared_ptr<const Definition>> definitions; ///< the first is the model itself
+        Slots<Material> materials;
+        std::map<std::string, std::shared_ptr<const Bytes>> textures; ///< picture files as they were
+        Slots<Layer> layers; ///< the first is always there
+        Id activeLayer = 0;
+        std::vector<Scene> scenes;
+        Style style;                            ///< how it is shown now
+        std::vector<NamedStyle> styles{{"Default", "White faces, light gray backs and a sky", {}}}; ///< never empty
+        std::size_t activeStyle = 0;            ///< the one that style began as
+        Shadows shadows;
+        Fog fog;
+        Units units;
+        std::string title, description;
+        double sceneSeconds = 2, sceneDelay = 1; ///< of the animation
+
+        [[nodiscard]] const Definition& definition(Id id) const { return *definitions[id]; }
+        [[nodiscard]] const Definition& root() const { return *definitions[ROOT]; }
+        /// Of everything inside, in the coordinates of the definition.
+        [[nodiscard]] Box bounds(Id definition = ROOT, bool visibleOnly = false) const;
+        [[nodiscard]] bool isLayerVisible(Id layer) const { return !layers.has(layer) || layers[layer].visible; }
+        /// How many instances of a definition there are, everywhere.
+        [[nodiscard]] int uses(Id definition) const;
+        /// Whether @p inner is in @p outer, at any depth, or the same.
+        [[nodiscard]] bool isWithin(Id inner, Id outer) const;
+        [[nodiscard]] std::string freeDefinitionName(const std::string& wanted) const;
+        [[nodiscard]] std::string freeMaterialName(const std::string& wanted) const;
+        [[nodiscard]] Id findMaterial(const std::string& name) const;
+        /// Removes the contents of groups that are not there any more.
+        void dropUnusedGroups();
+        /// Removes definitions, materials and textures that nothing uses. @return how many
+        int purge(bool components, bool someMaterials, bool someLayers);
+    };
+}

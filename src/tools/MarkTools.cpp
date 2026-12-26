@@ -1,0 +1,457 @@
+// SPDX-License-Identifier: MIT
+#include "tools/MarkTools.hpp"
+
+#include <algorithm>
+#include <utility>
+
+namespace sketch
+{
+    // ---- Paint Bucket ------------------------------------------------------------------------------
+
+    std::string PaintTool::status() const
+    {
+        if (!editor_.hasPaint())
+            return "Choose a material in the window Materials, then click what to paint. Alt = take a material from the model.";
+        return "Click what to paint. Ctrl = everything connected with the same material, Shift = everything with it, Alt = take a material from the model.";
+    }
+
+    std::optional<PaintTool::Aim> PaintTool::aim(Vec2 pixel)
+    {
+        const View view = editor_.view();
+        const auto hit = view.faceAt(pixel);
+        const Definition& d = editor_.document.activeContent();
+        if (hit && hit->isActive())
+        {
+            const FaceLook& look = d.mesh.faces[hit->face].look;
+            const bool back = dot(hit->plane.normal, editor_.projection().ray(pixel).direction) > 0;
+            return Aim{{Entity::Kind::Face, hit->face}, back ? look.back : look.front, back};
+        }
+        if (hit && hit->place.where == Place::Where::Inside)
+        {
+            // For taking a material, the one that is seen; for painting, the whole group.
+            const FaceLook& look = editor_.document.model().definition(hit->place.definition).mesh.faces[hit->face].look;
+            const Id own = dot(hit->plane.normal, editor_.projection().ray(pixel).direction) > 0 ? look.back : look.front;
+            return Aim{{Entity::Kind::Instance, hit->place.instance}, own != NONE ? own : hit->place.material, false, own != NONE};
+        }
+        if (const auto entity = view.pick(pixel); entity && entity->kind == Entity::Kind::Edge)
+            return Aim{*entity, d.mesh.edges[entity->id].material, false};
+        return std::nullopt;
+    }
+
+    void PaintTool::move(Vec2, Modifiers) {}
+
+    void PaintTool::down(Vec2 pixel, Modifiers modifiers)
+    {
+        const auto target = aim(pixel);
+        if (!target)
+            return;
+        if (modifiers.alt)
+        {
+            const auto shown = editor_.materialAt(pixel);
+            editor_.choosePaint(target->material, shown ? shown->placement : std::nullopt);
+            return;
+        }
+        const Mesh& mesh = editor_.document.activeContent().mesh;
+        const auto materialOf = [&](Id f) { return target->back ? mesh.faces[f].look.back : mesh.faces[f].look.front; };
+        Selection some{target->entity};
+        if (editor_.document.isSelected(target->entity))
+            some = editor_.document.selection();
+        if (target->entity.kind == Entity::Kind::Face)
+        {
+            if (modifiers.shift)
+            {
+                for (const Id f : mesh.faces.ids())
+                    if (materialOf(f) == target->material)
+                        some.insert({Entity::Kind::Face, f});
+            }
+            else if (modifiers.ctrl)
+            {
+                std::vector<Id> open{target->entity.id};
+                while (!open.empty())
+                {
+                    const Id f = open.back();
+                    open.pop_back();
+                    for (const Id e : mesh.faceEdges(f))
+                        for (const Id other : mesh.edges[e].faces)
+                            if (materialOf(other) == target->material && some.insert({Entity::Kind::Face, other}).second)
+                                open.push_back(other);
+                }
+            }
+            else if (some.size() == 1)
+            {
+                // A curved surface is one thing.
+                std::vector<Id> open{target->entity.id};
+                while (!open.empty())
+                {
+                    const Id f = open.back();
+                    open.pop_back();
+                    for (const Id e : mesh.faceEdges(f))
+                        if (mesh.edges[e].soft)
+                            for (const Id other : mesh.edges[e].faces)
+                                if (some.insert({Entity::Kind::Face, other}).second)
+                                    open.push_back(other);
+                }
+            }
+        }
+        Id material = editor_.document.model().materials.has(editor_.paint) ? editor_.paint : NONE;
+        if (editor_.newPaint)
+        {
+            material = commands::paint(editor_.document, some, *editor_.newPaint, target->back);
+            editor_.choosePaint(material);
+        }
+        else
+            commands::paint(editor_.document, some, material, target->back, material == NONE ? std::nullopt : editor_.paintPlacement);
+
+        // Where nothing is to be seen of it, the user has to know why.
+        const Model& model = editor_.document.model();
+        const Style::Faces faces = model.style.faces;
+        if (material == NONE && (target->material == NONE || target->hasOwn))
+            editor_.tell("No material is chosen: choose one in the window Materials first.");
+        else if (material != NONE && faces != Style::Faces::Shaded && faces != Style::Faces::Textured && !model.style.colorByLayer)
+            editor_.tell("Painted, but this face style shows no materials: choose View > Face Style > Shaded With Textures.");
+        else if (target->entity.kind == Entity::Kind::Instance && editor_.document.activeContent().instances[target->entity.id].locked)
+            editor_.tell("This is locked: Edit > Unlock.");
+        else if (target->hasOwn)
+            editor_.tell("This face in the group has a material of its own: double-click the group with Select, then paint the face.");
+    }
+
+    // ---- Dimensions --------------------------------------------------------------------------------
+
+    Plane DimensionTool::planeOf() const
+    {
+        // Of the planes through the measured line that hold a direction of the axes, the one seen best.
+        const Vec3 along = normalized(*b_ - *a_);
+        const Vec3 look = editor_.projection().ray(pixel_).direction;
+        const Transform axes = editor_.axes();
+        Vec3 best;
+        double score = -1;
+        for (const Vec3 axis : {axes.x, axes.y, axes.z})
+        {
+            const Vec3 normal = normalized(cross(along, axis));
+            if (normal == Vec3{} || length(cross(along, axis)) < 1e-3)
+                continue;
+            if (const double s = std::abs(dot(normal, look)); s > score + 1e-9)
+            {
+                score = s;
+                best = normal;
+            }
+        }
+        return Plane::through(*a_, best);
+    }
+
+    Vec3 DimensionTool::offset() const
+    {
+        const Vec3 along = normalized(*b_ - *a_), to = planeOf().project(snap_.point) - *a_;
+        return to - along * dot(to, along);
+    }
+
+    void DimensionTool::prepare(Inference::Request& request) const
+    {
+        if (!b_)
+            return;
+        request.plane = planeOf();
+        request.planeOnly = true;
+    }
+
+    void DimensionTool::clicked()
+    {
+        if (!a_)
+        {
+            const Mesh& mesh = editor_.document.activeContent().mesh;
+            if (snap_.kind == Snap::Kind::Edge || snap_.kind == Snap::Kind::Midpoint)
+                for (const EdgeHit& hit : editor_.view().edgesNear(pixel_, 10))
+                    if (hit.isActive() && mesh.edges.has(hit.edge))
+                    {
+                        // A whole edge at once.
+                        a_ = hit.a;
+                        b_ = hit.b;
+                        return;
+                    }
+            a_ = snap_.point;
+            return;
+        }
+        if (!b_)
+        {
+            if (!same(snap_.point, *a_))
+                b_ = snap_.point;
+            return;
+        }
+        const Transform back = editor_.document.activeTransform().inverse();
+        editor_.document.begin("Dimension");
+        editor_.document.active().dimensions.add({back.point(*a_), back.point(*b_), back.vector(offset()), "", editor_.document.model().activeLayer});
+        editor_.document.commit();
+        cancel();
+    }
+
+    void DimensionTool::cancel()
+    {
+        PointTool::cancel();
+        a_.reset();
+        b_.reset();
+    }
+
+    std::string DimensionTool::status() const
+    {
+        return !a_ ? "Click an edge to measure, or its first point." : !b_ ? "Click the second point." : "Click where the dimension goes.";
+    }
+
+    void DimensionTool::draw(Overlay& overlay) const
+    {
+        if (!b_)
+        {
+            PointTool::draw(overlay);
+            if (a_)
+                overlay.lines.push_back({*a_, snap_.point, colors::BLACK, 1, false});
+            return;
+        }
+        const Vec3 by = offset(), end = by * 1.06;
+        overlay.lines.push_back({*a_, *a_ + end, colors::BLACK, 1, false});
+        overlay.lines.push_back({*b_, *b_ + end, colors::BLACK, 1, false});
+        overlay.lines.push_back({*a_ + by, *b_ + by, colors::BLACK, 1, false});
+        if (const auto at = editor_.projection().toPixel(lerp(*a_, *b_, 0.5) + by))
+        {
+            const std::string text = formatLength(distance(*a_, *b_), editor_.units());
+            const Vec2 size = labelSize(text);
+            overlay.tip = Overlay::Label{{at->x - size.x / 2 - 4, at->y - size.y / 2 - 2}, text};
+        }
+    }
+
+    // ---- Text --------------------------------------------------------------------------------------
+
+    void TextTool::prepare(Inference::Request& request) const
+    {
+        if (!anchor_)
+            return;
+        // Beside the place, as far from the viewer.
+        request.plane = Plane::through(*anchor_, editor_.camera().forward());
+        request.planeOnly = true;
+        request.edges = false;
+    }
+
+    std::string TextTool::about() const
+    {
+        const Definition& d = editor_.document.activeContent();
+        const Units& units = editor_.units();
+        if (snap_.isPoint())
+            return "(" + formatLength(snap_.point.x, units) + ", " + formatLength(snap_.point.y, units) + ", " + formatLength(snap_.point.z, units) + ")";
+        if (const auto entity = editor_.view().pick(pixel_))
+        {
+            if (entity->kind == Entity::Kind::Edge)
+                return formatLength(d.mesh.edgeLength(entity->id), units);
+            if (entity->kind == Entity::Kind::Face)
+                return formatArea(d.mesh.area(entity->id), units);
+            if (entity->kind == Entity::Kind::Instance)
+            {
+                const Instance& instance = d.instances[entity->id];
+                return instance.name.empty() ? editor_.document.model().definition(instance.definition).name : instance.name;
+            }
+        }
+        return "Text";
+    }
+
+    void TextTool::make(Note note)
+    {
+        // The editor, not the tool: until the answer comes there may be another one.
+        const auto add = [&editor = editor_, note](const std::string& text) {
+            if (text.empty())
+                return;
+            Note made = note;
+            made.text = text;
+            made.layer = editor.document.model().activeLayer;
+            editor.tool().cancel();
+            editor.document.begin("Text");
+            editor.document.active().notes.add(std::move(made));
+            editor.document.commit();
+            editor.changed();
+        };
+        if (editor_.askText)
+            editor_.askText("Text", text_, add);
+        else
+            add(text_);
+    }
+
+    void TextTool::clicked()
+    {
+        if (anchor_)
+        {
+            const Transform back = editor_.document.activeTransform().inverse();
+            Note note;
+            note.anchor = back.point(*anchor_);
+            note.offset = back.vector(snap_.point - *anchor_);
+            anchor_.reset();
+            make(std::move(note));
+            return;
+        }
+        if (snap_.kind == Snap::Kind::Free || snap_.kind == Snap::Kind::Plane)
+        {
+            Note note;
+            note.onScreen = true;
+            note.place = {pixel_.x / editor_.size().x, pixel_.y / editor_.size().y};
+            text_ = "Text";
+            make(std::move(note));
+            return;
+        }
+        text_ = about();
+        anchor_ = snap_.point;
+    }
+
+    void TextTool::draw(Overlay& overlay) const
+    {
+        if (!anchor_)
+        {
+            PointTool::draw(overlay);
+            return;
+        }
+        overlay.lines.push_back({*anchor_, snap_.point, colors::BLACK, 1, false});
+        overlay.tip = Overlay::Label{pixel_, text_};
+    }
+
+    // ---- Section Plane -----------------------------------------------------------------------------
+
+    void SectionTool::moved()
+    {
+        if (locked_)
+            normal_ = *locked_;
+        else if (snap_.kind == Snap::Kind::Face && snap_.plane)
+        {
+            normal_ = snap_.plane->normal;
+            if (dot(normal_, editor_.projection().ray(pixel_).direction) > 0)
+                normal_ = -normal_;
+        }
+        else
+            normal_ = editor_.axes().z;
+    }
+
+    Section SectionTool::section() const
+    {
+        Section made;
+        made.plane = Plane::through(snap_.point, normal_);
+        const Box box = editor_.document.model().bounds(editor_.document.activeDefinition());
+        const Transform world = editor_.document.activeTransform();
+        made.center = made.plane.project(box.isEmpty() ? snap_.point : world.point(box.center()));
+        // Large enough to stick out all around.
+        double reach = 500;
+        if (!box.isEmpty())
+            for (const Vec3 corner : box.corners())
+                reach = std::max(reach, distance(made.plane.project(world.point(corner)), made.center));
+        made.size = 2 * reach * 1.1 / std::sqrt(2.0) * 1.2;
+        return made;
+    }
+
+    void SectionTool::clicked()
+    {
+        const Transform back = editor_.document.activeTransform().inverse();
+        Section made = section();
+        made.plane = back.plane(made.plane);
+        made.center = back.point(made.center);
+        made.size *= std::cbrt(std::abs(back.determinant()));
+        made.active = true;
+        made.layer = editor_.document.model().activeLayer;
+        editor_.document.begin("Section Plane");
+        Definition& d = editor_.document.active();
+        for (const Id s : d.sections.ids())
+            d.sections[s].active = false;
+        d.sections.add(made);
+        Style& style = editor_.document.change().style;
+        style.showSections = style.sectionCuts = true;
+        editor_.document.commit();
+        locked_.reset();
+        lockedBy_ = -1;
+        editor_.use(ToolKind::Select);
+    }
+
+    bool SectionTool::key(Key key, bool pressed, Modifiers modifiers)
+    {
+        const int axis = key == Key::Right ? 0 : key == Key::Left ? 1 : key == Key::Up ? 2 : -1;
+        if (pressed && (axis >= 0 || key == Key::Down || key == Key::Shift))
+        {
+            const Transform axes = editor_.axes();
+            if (key == Key::Shift && !locked_)
+                locked_ = normal_;
+            else if (axis < 0 || axis == lockedBy_)
+            {
+                locked_.reset();
+                lockedBy_ = -1;
+            }
+            else
+            {
+                locked_ = axis == 0 ? axes.x : axis == 1 ? axes.y : axes.z;
+                lockedBy_ = axis;
+            }
+            if (hasSnap_)
+                find();
+            return true;
+        }
+        return PointTool::key(key, pressed, modifiers);
+    }
+
+    void SectionTool::draw(Overlay& overlay) const
+    {
+        PointTool::draw(overlay);
+        if (!hasSnap_)
+            return;
+        const auto corners = cornersOf(section());
+        overlay.add({corners.begin(), corners.end()}, true, colors::ORANGE, 2);
+        overlay.fills.emplace_back(std::vector<Vec3>{corners[0], corners[1], corners[2], corners[0], corners[2], corners[3]}, Color{240, 140, 20, 40});
+        // Arrows to where one looks: against the normal, as what is before the plane goes.
+        const double size = 40 * editor_.projection().pixelSize(corners[0]);
+        for (const Vec3 c : corners)
+            overlay.lines.push_back({c, c - normal_ * size, colors::ORANGE, 2, false});
+    }
+
+    // ---- putting something down --------------------------------------------------------------------
+
+    PlaceTool::PlaceTool(Editor& editor, commands::Clip clip, std::string name)
+        : PointTool(editor), clip_(std::move(clip)), name_(std::move(name)), grip_(clip_.grip.value_or(clip_.box.isEmpty() ? Vec3{} : clip_.box.low))
+    {
+    }
+
+    void PlaceTool::beforeSnap()
+    {
+        if (isRunning_)
+            editor_.document.restart();
+    }
+
+    void PlaceTool::moved()
+    {
+        if (isDone_)
+            return;
+        if (!isRunning_)
+        {
+            editor_.document.begin(name_);
+            isRunning_ = true;
+        }
+        // The content keeps the size and direction it had in the model, wherever it is put down.
+        const Transform place = clip_.place, to = Transform::translation(snap_.point - place.point(grip_)) * place;
+        put_ = commands::insert(editor_.document, clip_, editor_.document.activeTransform().inverse() * to);
+        editor_.document.select(put_);
+    }
+
+    void PlaceTool::clicked()
+    {
+        if (!isRunning_)
+            return;
+        isRunning_ = false;
+        isDone_ = true;
+        editor_.document.commit();
+        editor_.use(ToolKind::Select);
+    }
+
+    bool PlaceTool::key(Key key, bool pressed, Modifiers modifiers)
+    {
+        if (key == Key::Escape && pressed)
+        {
+            editor_.use(ToolKind::Select);
+            return true;
+        }
+        return PointTool::key(key, pressed, modifiers);
+    }
+
+    void PlaceTool::cancel()
+    {
+        PointTool::cancel();
+        if (std::exchange(isRunning_, false))
+            editor_.document.abort();
+        hasSnap_ = false;
+    }
+}

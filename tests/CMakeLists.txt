@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: MIT
+if(NOT TARGET GTest::gtest_main)
+    find_package(GTest QUIET)
+    if(NOT GTest_FOUND)
+        set(INSTALL_GTEST OFF CACHE BOOL "Install googletest")
+        add_subdirectory("${SKETCH_GOOGLETEST_ROOT}" googletest EXCLUDE_FROM_ALL)
+    endif()
+endif()
+include(GoogleTest)
+
+file(GLOB test_sources CONFIGURE_DEPENDS *Tests.cpp)
+add_executable(sketch_tests ${test_sources})
+target_link_libraries(sketch_tests PRIVATE sketch_core $<TARGET_NAME_IF_EXISTS:sketch_tools> nlohmann_json::nlohmann_json GTest::gtest_main sketch_flags)
+target_compile_definitions(sketch_tests PRIVATE SKETCH_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")
+gtest_discover_tests(sketch_tests)

@@ -1,0 +1,1212 @@
+// SPDX-License-Identifier: MIT
+#include "render/SceneRenderer.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <functional>
+#include <map>
+#include <stdexcept>
+#include <tuple>
+#include <unordered_map>
+#include <unordered_set>
+
+#include "CNA/ShaderDialectEXT.hpp"
+#include "Microsoft/Xna/Framework/Color.hpp"
+#include "Microsoft/Xna/Framework/Graphics/BlendState.hpp"
+#include "Microsoft/Xna/Framework/Graphics/DepthStencilState.hpp"
+#include "Microsoft/Xna/Framework/Graphics/EffectPass.hpp"
+#include "Microsoft/Xna/Framework/Graphics/EffectTechnique.hpp"
+#include "Microsoft/Xna/Framework/Graphics/GraphicsDevice.hpp"
+#include "Microsoft/Xna/Framework/Graphics/IndexBuffer.hpp"
+#include "Microsoft/Xna/Framework/Graphics/RasterizerState.hpp"
+#include "Microsoft/Xna/Framework/Graphics/RenderTarget2D.hpp"
+#include "Microsoft/Xna/Framework/Graphics/SamplerState.hpp"
+#include "Microsoft/Xna/Framework/Graphics/ShaderEffect.hpp"
+#include "Microsoft/Xna/Framework/Graphics/VertexBuffer.hpp"
+#include "core/Colors.hpp"
+#include "core/Sun.hpp"
+#include "render/Shaders.hpp"
+
+namespace sketch
+{
+    namespace xna = Microsoft::Xna::Framework;
+    namespace gfx = Microsoft::Xna::Framework::Graphics;
+
+    namespace
+    {
+        struct FaceVertex
+        {
+            float position[3], normal[3], flat[3], place[4];
+        };
+        struct EdgeVertex
+        {
+            float from[3], to[3], first[3], second[3], info[4], color[4];
+        };
+        struct FlatVertex
+        {
+            float position[3], color[4];
+        };
+        struct SkyVertex
+        {
+            float position[2], ray[3];
+        };
+
+        gfx::VertexElement element(std::size_t offset, gfx::VertexElementFormat format, gfx::VertexElementUsage usage, int index)
+        {
+            return {static_cast<int>(offset), format, usage, index};
+        }
+        using Format = gfx::VertexElementFormat;
+        using Usage = gfx::VertexElementUsage;
+        gfx::VertexDeclaration faceLayout()
+        {
+            return {static_cast<int>(sizeof(FaceVertex)),
+                    {element(offsetof(FaceVertex, position), Format::Vector3, Usage::Position, 0), element(offsetof(FaceVertex, normal), Format::Vector3, Usage::Normal, 0),
+                     element(offsetof(FaceVertex, flat), Format::Vector3, Usage::Normal, 1), element(offsetof(FaceVertex, place), Format::Vector4, Usage::TextureCoordinate, 0)}};
+        }
+        gfx::VertexDeclaration edgeLayout()
+        {
+            return {static_cast<int>(sizeof(EdgeVertex)),
+                    {element(offsetof(EdgeVertex, from), Format::Vector3, Usage::Position, 0), element(offsetof(EdgeVertex, to), Format::Vector3, Usage::Position, 1),
+                     element(offsetof(EdgeVertex, first), Format::Vector3, Usage::Normal, 0), element(offsetof(EdgeVertex, second), Format::Vector3, Usage::Normal, 1),
+                     element(offsetof(EdgeVertex, info), Format::Vector4, Usage::TextureCoordinate, 0), element(offsetof(EdgeVertex, color), Format::Vector4, Usage::Color, 0)}};
+        }
+        gfx::VertexDeclaration flatLayout()
+        {
+            return {static_cast<int>(sizeof(FlatVertex)),
+                    {element(offsetof(FlatVertex, position), Format::Vector3, Usage::Position, 0), element(offsetof(FlatVertex, color), Format::Vector4, Usage::Color, 0)}};
+        }
+        gfx::VertexDeclaration skyLayout()
+        {
+            return {static_cast<int>(sizeof(SkyVertex)),
+                    {element(offsetof(SkyVertex, position), Format::Vector2, Usage::Position, 0), element(offsetof(SkyVertex, ray), Format::Vector3, Usage::Normal, 0)}};
+        }
+
+        /// Whether a face goes round its border along an edge from its first end to its second.
+        bool goesAlong(const Mesh& mesh, Id face, const Edge& edge)
+        {
+            const auto along = [&](const Loop& loop) {
+                for (std::size_t i = 0; i < loop.size(); ++i)
+                    if (loop[i] == edge.a && loop[(i + 1) % loop.size()] == edge.b)
+                        return true;
+                return false;
+            };
+            return along(mesh.faces[face].outer) || std::ranges::any_of(mesh.faces[face].holes, along);
+        }
+
+        void put(float (&to)[3], Vec3 v)
+        {
+            to[0] = static_cast<float>(v.x);
+            to[1] = static_cast<float>(v.y);
+            to[2] = static_cast<float>(v.z);
+        }
+        void put(float (&to)[4], Color c)
+        {
+            to[0] = static_cast<float>(c.r) / 255.0F;
+            to[1] = static_cast<float>(c.g) / 255.0F;
+            to[2] = static_cast<float>(c.b) / 255.0F;
+            to[3] = static_cast<float>(c.a) / 255.0F;
+        }
+        using Matrix = std::array<double, 16>; ///< rows for row vectors, as XNA has them
+        Matrix matrixOf(const Transform& t) { return {t.x.x, t.x.y, t.x.z, 0, t.y.x, t.y.y, t.y.z, 0, t.z.x, t.z.y, t.z.z, 0, t.t.x, t.t.y, t.t.z, 1}; }
+        Matrix operator*(const Matrix& a, const Matrix& b)
+        {
+            Matrix c{};
+            for (std::size_t i = 0; i < 4; ++i)
+                for (std::size_t k = 0; k < 4; ++k)
+                    for (std::size_t j = 0; j < 4; ++j)
+                        c[i * 4 + j] += a[i * 4 + k] * b[k * 4 + j];
+            return c;
+        }
+
+        /// A layer has its number in the picture's colours only if the style says so.
+        std::uint64_t visibilityOf(const Model& model)
+        {
+            std::uint64_t hash = model.style.showHidden ? 3 : 1;
+            for (const Id l : model.layers.ids())
+                hash = hash * 1099511628211ULL + (model.layers[l].visible ? 2 * l + 1 : 0);
+            return hash;
+        }
+    }
+
+    // ---- what belongs to a device ------------------------------------------------------------------
+
+    struct SceneRenderer::Device
+    {
+        /// The buffers of one definition.
+        struct Solid
+        {
+            struct Batch
+            {
+                Id front, back, layer;
+                int first, triangles;
+            };
+            std::vector<Batch> batches;
+            std::unique_ptr<gfx::VertexBuffer> faces, edges;
+            int edgeCount = 0;
+            std::uint64_t visibility = 0;
+        };
+        struct Texture
+        {
+            std::unique_ptr<gfx::Texture2D> texture;
+            std::weak_ptr<const Bytes> source;
+            /// A picture with holes is as solid as any other beside them; through a pale one everything is seen.
+            enum class Kind { Solid, Holes, Pale };
+            Kind kind = Kind::Solid;
+            int width = 1, height = 1;
+            Material shown; ///< the colour it was made with
+            bool used = false;
+        };
+
+        explicit Device(gfx::GraphicsDevice& graphics) : device(graphics), isEs(graphics.GetShaderDialectEXT() == CNA::ShaderDialectEXT::GlslEs)
+        {
+            if (!graphics.ExecutesShaderEffectSourceEXT() || (!isEs && graphics.GetShaderDialectEXT() != CNA::ShaderDialectEXT::GlslDesktop))
+                throw std::runtime_error("The 3D view needs OpenGL or OpenGL ES.");
+            faces = compile(shaders::faces(isEs));
+            edges = compile(shaders::edges(isEs));
+            depth = compile(shaders::depth(isEs));
+            flat = compile(shaders::flat(isEs));
+            sky = compile(shaders::sky(isEs));
+            sheet = compile(shaders::sheet(isEs));
+            white = std::make_unique<gfx::Texture2D>(device, 1, 1);
+            const std::uint32_t pixel = 0xffffffffU;
+            white->SetData(reinterpret_cast<const std::uint8_t*>(&pixel), 4);
+
+            // What is drawn over covers by its alpha, but the picture itself stays opaque.
+            over.setColorSourceBlendProperty(gfx::Blend::SourceAlpha);
+            over.setColorDestinationBlendProperty(gfx::Blend::InverseSourceAlpha);
+            over.setAlphaSourceBlendProperty(gfx::Blend::One);
+            over.setAlphaDestinationBlendProperty(gfx::Blend::InverseSourceAlpha);
+            behind.setCullModeProperty(gfx::CullMode::None);
+            behind.setSlopeScaleDepthBiasProperty(1.5F);
+            behind.setDepthBiasProperty(0.000002F);
+            repeat.setAddressUProperty(gfx::TextureAddressMode::Wrap);
+            repeat.setAddressVProperty(gfx::TextureAddressMode::Wrap);
+            repeat.setFilterProperty(gfx::TextureFilter::Anisotropic);
+            repeat.setMaxAnisotropyProperty(8);
+        }
+
+        std::unique_ptr<gfx::ShaderEffect> compile(const shaders::Program& program)
+        {
+            auto effect = std::make_unique<gfx::ShaderEffect>(device, program.vertex, program.fragment);
+            if (!effect->IsEffectValid())
+                throw std::runtime_error("The 3D view cannot be drawn on this device: " + effect->GetCompileErrorEXT());
+            return effect;
+        }
+        static void apply(gfx::ShaderEffect& effect) { effect.getCurrentTechniqueProperty()->getPassesProperty()[0]->Apply(); }
+        static void set(gfx::ShaderEffect& effect, const char* name, const Matrix& m)
+        {
+            float values[16];
+            for (std::size_t i = 0; i < 16; ++i)
+                values[i] = static_cast<float>(m[i]);
+            effect.SetUniformMat4(name, values);
+        }
+        static void set(gfx::ShaderEffect& effect, const char* name, Color c)
+        {
+            float v[4];
+            put(v, c);
+            effect.SetUniformVec4(name, v[0], v[1], v[2], v[3]);
+        }
+        static void set(gfx::ShaderEffect& effect, const char* name, double value) { effect.SetUniformFloat(name, static_cast<float>(value)); }
+        static void set(gfx::ShaderEffect& effect, const char* name, int value) { effect.SetUniformInt(name, value); }
+        static void set(gfx::ShaderEffect& effect, const char* name, Vec3 v)
+        {
+            effect.SetUniformVec3(name, static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z));
+        }
+
+        const Solid& solid(const Model& model, const Definition& definition, std::uint64_t visibility);
+        /// The picture of a material in its colour, or nothing.
+        const Texture* texture(const Model& model, Id material);
+        const Texture* texture(const Model& model, const std::string& name) { return texture(model, name, name, {}); }
+        const Texture* texture(const Model& model, const std::string& key, const std::string& name, const Material& shown);
+        void needQuads(int count);
+        void drawEdges(int count, const gfx::VertexBuffer& buffer)
+        {
+            // Pieces small enough for the largest buffer of indices.
+            for (int first = 0; first < count; first += QUADS)
+            {
+                const int some = std::min(QUADS, count - first);
+                needQuads(some);
+                device.SetVertexBuffer(&buffer);
+                device.setIndicesProperty(quads.get());
+                device.DrawIndexedPrimitives(gfx::PrimitiveType::TriangleList, first * 4, 0, some * 4, 0, some * 2);
+            }
+        }
+
+        static constexpr int QUADS = 100000, SHADOW_SIZE = 4096;
+        gfx::GraphicsDevice& device;
+        bool isEs;
+        std::unique_ptr<gfx::ShaderEffect> faces, edges, depth, flat, sky, sheet;
+        std::unique_ptr<gfx::Texture2D> white;
+        std::unique_ptr<gfx::RenderTarget2D> shadow;
+        std::unique_ptr<gfx::IndexBuffer> quads;
+        int quadCount = 0;
+        std::unordered_map<std::uint64_t, Solid> solids;
+        std::map<std::string, Texture> textures;
+        gfx::BlendState over;
+        gfx::RasterizerState behind;
+        gfx::SamplerState repeat;
+    };
+
+    void SceneRenderer::Device::needQuads(int count)
+    {
+        if (count <= quadCount)
+            return;
+        quadCount = std::min(QUADS, std::max(count, quadCount * 2));
+        std::vector<std::uint32_t> indices;
+        indices.reserve(static_cast<std::size_t>(quadCount) * 6);
+        for (std::uint32_t i = 0; i < static_cast<std::uint32_t>(quadCount); ++i)
+            for (const std::uint32_t k : {0U, 1U, 2U, 1U, 3U, 2U})
+                indices.push_back(i * 4 + k);
+        quads = std::make_unique<gfx::IndexBuffer>(device, gfx::IndexElementSize::ThirtyTwoBits, static_cast<int>(indices.size()), gfx::BufferUsage::WriteOnly);
+        quads->SetData(indices.data(), static_cast<int>(indices.size()));
+    }
+
+    const SceneRenderer::Device::Texture* SceneRenderer::Device::texture(const Model& model, Id material)
+    {
+        if (!model.materials.has(material) || model.materials[material].texture.empty())
+            return nullptr;
+        const Material& one = model.materials[material];
+        // Materials with the colours of the picture itself have one in common.
+        return one.isTinted() ? texture(model, one.texture + "/" + std::to_string(material), one.texture, one) : texture(model, one.texture);
+    }
+
+    const SceneRenderer::Device::Texture* SceneRenderer::Device::texture(const Model& model, const std::string& key, const std::string& name, const Material& shown)
+    {
+        const auto source = model.textures.find(name);
+        if (source == model.textures.end())
+            return nullptr;
+        Texture& entry = textures[key];
+        entry.used = true;
+        const auto rgb = [](const Material& m) { return std::tuple{m.color.r, m.color.g, m.color.b, m.colorize, m.base.value_or(Color{}).r, m.base.value_or(Color{}).g, m.base.value_or(Color{}).b}; };
+        if (entry.source.lock() == source->second && rgb(entry.shown) == rgb(shown))
+            return entry.texture ? &entry : nullptr;
+        entry.source = source->second;
+        entry.shown = shown;
+        entry.texture.reset();
+        auto image = decodeImage(*source->second);
+        if (!image)
+            return nullptr;
+        tint(*image, shown);
+        std::size_t clear = 0, half = 0;
+        for (std::size_t i = 3; i < image->rgba.size(); i += 4)
+        {
+            clear += image->rgba[i] < 26 ? 1 : 0;
+            half += image->rgba[i] >= 26 && image->rgba[i] < 230 ? 1 : 0;
+        }
+        const std::size_t all = image->rgba.size() / 4;
+        entry.kind = half * 5 > all ? Texture::Kind::Pale : clear + half > all / 1000 ? Texture::Kind::Holes : Texture::Kind::Solid;
+        entry.width = image->width;
+        entry.height = image->height;
+        auto& [width, height, rgba] = *image;
+        int levels = 1;
+        for (int size = std::max(width, height); size > 1; size /= 2)
+            ++levels;
+        entry.texture = std::make_unique<gfx::Texture2D>(device, width, height, true, gfx::SurfaceFormat::Color);
+        // Smaller and smaller pictures for what is far away.
+        for (int level = 0; level < std::min(levels, entry.texture->getLevelCountProperty()); ++level)
+        {
+            entry.texture->SetData(level, nullptr, rgba.data(), 0, static_cast<int>(rgba.size()));
+            const int w = std::max(1, width / 2), h = std::max(1, height / 2);
+            std::vector<std::uint8_t> smaller(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4);
+            const auto at = [&](int x, int y, int c) { return static_cast<int>(rgba[(static_cast<std::size_t>(std::min(y, height - 1)) * static_cast<std::size_t>(width) + static_cast<std::size_t>(std::min(x, width - 1))) * 4 + static_cast<std::size_t>(c)]); };
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x)
+                    for (int c = 0; c < 4; ++c)
+                        smaller[(static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)) * 4 + static_cast<std::size_t>(c)] =
+                            static_cast<std::uint8_t>((at(2 * x, 2 * y, c) + at(2 * x + 1, 2 * y, c) + at(2 * x, 2 * y + 1, c) + at(2 * x + 1, 2 * y + 1, c) + 2) / 4);
+            rgba = std::move(smaller);
+            width = w;
+            height = h;
+        }
+        return &entry;
+    }
+
+    const SceneRenderer::Device::Solid& SceneRenderer::Device::solid(const Model& model, const Definition& definition, std::uint64_t visibility)
+    {
+        Solid& solid = solids[definition.stamp];
+        if (solid.visibility == visibility)
+            return solid;
+        solid = {};
+        solid.visibility = visibility;
+        const Mesh& mesh = definition.mesh;
+
+        // Faces with one look together.
+        std::map<std::tuple<Id, Id, Id>, std::vector<Id>> groups;
+        for (const Id f : mesh.faces.ids())
+            if (isShown(model, mesh.faces[f]))
+                groups[{mesh.faces[f].look.front, mesh.faces[f].look.back, mesh.faces[f].look.layer}].push_back(f);
+        // Where faces go over smoothly into each other, corners have the mean of their directions.
+        std::map<std::pair<Id, Id>, Vec3> smooth; // of a face at a vertex
+        const auto smoothNormal = [&](Id face, Id vertex) {
+            const auto known = smooth.find({face, vertex});
+            if (known != smooth.end())
+                return known->second;
+            // Fronts may look to different sides; which ones do shows how two faces pass the edge between them.
+            std::vector<std::pair<Id, bool>> around{{face, false}};
+            Vec3 sum;
+            for (std::size_t i = 0; i < around.size(); ++i)
+            {
+                const auto [one, turned] = around[i];
+                sum += turned ? -mesh.faces[one].plane.normal : mesh.faces[one].plane.normal;
+                for (const Id e : mesh.vertices[vertex].edges)
+                {
+                    const Edge& edge = mesh.edges[e];
+                    if (edge.smooth && std::ranges::find(edge.faces, one) != edge.faces.end())
+                        for (const Id other : edge.faces)
+                            if (std::ranges::find(around, other, &std::pair<Id, bool>::first) == around.end())
+                                around.emplace_back(other, turned != (goesAlong(mesh, one, edge) == goesAlong(mesh, other, edge)));
+                }
+            }
+            const Vec3 n = length(sum) > 1e-6 ? normalized(sum) : mesh.faces[face].plane.normal;
+            for (const auto& [one, turned] : around)
+                smooth[{one, vertex}] = turned ? -n : n;
+            return smooth[{face, vertex}];
+        };
+        std::vector<FaceVertex> corners;
+        for (const auto& [look, some] : groups)
+        {
+            Solid::Batch batch{std::get<0>(look), std::get<1>(look), std::get<2>(look), static_cast<int>(corners.size()), 0};
+            for (const Id f : some)
+            {
+                const Face& face = mesh.faces[f];
+                const PlaneFrame frame(face.plane);
+                const auto place = [&](const std::optional<std::array<double, 6>>& by, Vec2 p) {
+                    return by ? Vec2{(*by)[0] * p.x + (*by)[1] * p.y + (*by)[2], (*by)[3] * p.x + (*by)[4] * p.y + (*by)[5]} : p;
+                };
+                for (const Id v : mesh.triangleVertices(f))
+                {
+                    FaceVertex& corner = corners.emplace_back();
+                    const Vec3 p = mesh.position(v);
+                    const Vec2 at{dot(p, frame.u), dot(p, frame.v)}; // from the origin, so that neighbours fit together
+                    const Vec2 front = place(face.look.frontPlacement, at), back = place(face.look.backPlacement, at);
+                    put(corner.position, p);
+                    put(corner.normal, smoothNormal(f, v));
+                    put(corner.flat, face.plane.normal);
+                    corner.place[0] = static_cast<float>(front.x);
+                    corner.place[1] = static_cast<float>(-front.y); // rows of a picture go down
+                    corner.place[2] = static_cast<float>(-back.x);
+                    corner.place[3] = static_cast<float>(-back.y);
+                }
+            }
+            batch.triangles = (static_cast<int>(corners.size()) - batch.first) / 3;
+            if (batch.triangles > 0)
+                solid.batches.push_back(batch);
+        }
+        if (!corners.empty())
+        {
+            solid.faces = std::make_unique<gfx::VertexBuffer>(device, faceLayout(), static_cast<int>(corners.size()), gfx::BufferUsage::WriteOnly);
+            solid.faces->SetData(corners.data(), static_cast<int>(corners.size()));
+        }
+
+        std::vector<EdgeVertex> lines;
+        for (const Id e : mesh.edges.ids())
+        {
+            const Edge& edge = mesh.edges[e];
+            if (!isShown(model, edge))
+                continue;
+            const auto [a, b] = mesh.ends(e);
+            Vec3 into[2];
+            for (std::size_t i = 0; i < std::min<std::size_t>(2, edge.faces.size()); ++i)
+            {
+                // From the edge into the face: to the left of the way the face goes along it.
+                const Face& face = mesh.faces[edge.faces[i]];
+                bool forward = false;
+                const auto along = [&](const Loop& loop) {
+                    for (std::size_t k = 0; k < loop.size(); ++k)
+                        forward = forward || (loop[k] == edge.a && loop[(k + 1) % loop.size()] == edge.b);
+                };
+                along(face.outer);
+                for (const auto& hole : face.holes)
+                    along(hole);
+                into[i] = normalized(cross(face.plane.normal, b - a)) * (forward ? 1.0 : -1.0);
+            }
+            const bool ghost = edge.hidden || (edge.soft && model.style.showHidden);
+            const float kind = ghost ? 0.0F : edge.soft ? 2.0F : edge.faces.size() == 2 ? 0.0F : 1.0F;
+            Color color{0, 0, 0, 0};
+            if (model.style.edgeColors == Style::EdgeColors::ByMaterial && model.materials.has(edge.material))
+                color = model.materials[edge.material].color;
+            for (int k = 0; k < 4; ++k)
+            {
+                EdgeVertex& v = lines.emplace_back();
+                put(v.from, a);
+                put(v.to, b);
+                put(v.first, into[0]);
+                put(v.second, into[1]);
+                v.info[0] = static_cast<float>(k / 2);
+                v.info[1] = k % 2 == 0 ? -1.0F : 1.0F;
+                v.info[2] = kind;
+                v.info[3] = ghost ? -1.0F : 0.0F;
+                put(v.color, color);
+            }
+        }
+        solid.edgeCount = static_cast<int>(lines.size()) / 4;
+        if (!lines.empty())
+        {
+            solid.edges = std::make_unique<gfx::VertexBuffer>(device, edgeLayout(), static_cast<int>(lines.size()), gfx::BufferUsage::WriteOnly);
+            solid.edges->SetData(lines.data(), static_cast<int>(lines.size()));
+        }
+        return solid;
+    }
+
+    // ---- one picture -------------------------------------------------------------------------------
+
+    namespace
+    {
+        constexpr Color GROUP_BOX{120, 120, 120, 255};
+
+        /// Lines and triangles that are made anew for every picture, relative to the eye.
+        struct Loose
+        {
+            Vec3 eye;
+            std::vector<EdgeVertex> lines;
+            std::vector<FlatVertex> triangles;
+
+            void line(Vec3 a, Vec3 b, Color color, double width, bool dashed = false)
+            {
+                a -= eye;
+                b -= eye;
+                for (int k = 0; k < 4; ++k)
+                {
+                    EdgeVertex& v = lines.emplace_back();
+                    put(v.from, a);
+                    put(v.to, b);
+                    put(v.first, {});
+                    put(v.second, {});
+                    v.info[0] = static_cast<float>(k / 2);
+                    v.info[1] = k % 2 == 0 ? -1.0F : 1.0F;
+                    v.info[2] = 1.0F;
+                    v.info[3] = static_cast<float>(dashed ? -width : width);
+                    put(v.color, color);
+                }
+            }
+            void triangle(Vec3 a, Vec3 b, Vec3 c, Color color)
+            {
+                for (const Vec3 p : {a, b, c})
+                {
+                    FlatVertex& v = triangles.emplace_back();
+                    put(v.position, p - eye);
+                    put(v.color, color);
+                }
+            }
+            void box(const Box& box, const Transform& at, Color color, double width, bool dashed = false)
+            {
+                const auto c = box.corners();
+                for (std::size_t i = 0; i < 8; ++i)
+                    for (const std::size_t bit : {1U, 2U, 4U})
+                        if ((i & bit) == 0)
+                            line(at.point(c[i]), at.point(c[i | bit]), color, width, dashed);
+            }
+        };
+
+        /// Where a section cuts a definition, in its own coordinates.
+        void cutLines(const Shape& shape, const Plane& cut, const std::function<void(Vec3, Vec3)>& tell)
+        {
+            for (const auto& face : shape.faces)
+                for (std::size_t i = 0; i < face.corners.size(); i += 3)
+                {
+                    const Vec3 p[3] = {face.corners[i], face.corners[i + 1], face.corners[i + 2]};
+                    double d[3];
+                    for (int k = 0; k < 3; ++k)
+                        d[k] = cut.distance(p[k]);
+                    std::vector<Vec3> ends;
+                    for (int k = 0; k < 3; ++k)
+                    {
+                        const int next = (k + 1) % 3;
+                        if ((d[k] < 0) != (d[next] < 0))
+                            ends.push_back(lerp(p[k], p[next], d[k] / (d[k] - d[next])));
+                    }
+                    if (ends.size() == 2 && !same(ends[0], ends[1]))
+                        tell(ends[0], ends[1]);
+                }
+        }
+    }
+
+    SceneRenderer::SceneRenderer() = default;
+    SceneRenderer::~SceneRenderer() = default;
+    void SceneRenderer::release() { device_.reset(); }
+
+    void SceneRenderer::draw(gfx::GraphicsDevice& graphics, int width, int height, const Picture& picture)
+    {
+        if (!device_ || &device_->device != &graphics)
+            device_ = std::make_unique<Device>(graphics);
+        Device& d = *device_;
+        const Document& document = picture.document;
+        const Model& model = document.model();
+        const Style& style = model.style;
+        const Projection projection(picture.camera, width, height);
+        const Camera& camera = projection.camera();
+        const Color selected = style.selected, selectedDots{selected.r, selected.g, selected.b, 200};
+        for (auto& [key, texture] : d.textures)
+            texture.used = false;
+        const Vec3 eye = camera.eye, forward = camera.forward();
+        const double scale = picture.scale;
+        const auto fromEye = [&](Transform t) {
+            t.t -= eye;
+            return t;
+        };
+
+        std::vector<Place> places;
+        walk(document, camera, picture.surroundings, [&](const Place& place) { places.push_back(place); });
+        const std::uint64_t visibility = visibilityOf(model) * 7 + static_cast<std::uint64_t>(style.edgeColors);
+        std::unordered_set<std::uint64_t> used;
+
+        // How far away the nearest and the farthest of it are, and where all of it is.
+        double nearest = std::numeric_limits<double>::infinity(), farthest = 0;
+        Box extent;
+        const auto reach = [&](Vec3 p) {
+            const double away = projection.depth(p);
+            nearest = std::min(nearest, away);
+            farthest = std::max(farthest, away);
+        };
+        for (const Place& place : places)
+        {
+            const Shape& shape = picture.shapes.of(model.definition(place.definition));
+            if (!shape.box.isEmpty())
+                for (const Vec3 corner : shape.box.corners())
+                {
+                    const Vec3 p = place.world.point(corner);
+                    reach(p);
+                    extent.add(p);
+                }
+        }
+        if (picture.overlay != nullptr)
+        {
+            for (const auto& line : picture.overlay->lines)
+            {
+                reach(line.a);
+                reach(line.b);
+            }
+            for (const auto& fill : picture.overlay->fills)
+                for (const Vec3 p : fill.first)
+                    reach(p);
+        }
+        reach({});
+        farthest = std::max(farthest * 1.02, 1.0) + 10;
+        if (camera.perspective)
+            nearest = std::max(nearest * 0.98 - 10, std::max(1.0, farthest * 2e-5));
+        else
+            nearest = std::min(nearest * 1.02, 0.0) - 1000;
+        Matrix toClip = projection.viewMatrix();
+        toClip[12] = toClip[13] = toClip[14] = 0; // positions are relative to the eye already
+        const Matrix turn = toClip;
+        toClip = toClip * projection.projectionMatrix(nearest, farthest);
+
+        const auto common = [&](gfx::ShaderEffect& effect) {
+            Device::set(effect, "ToClip", toClip);
+            effect.SetUniformVec4("Forward", static_cast<float>(forward.x), static_cast<float>(forward.y), static_cast<float>(forward.z), camera.perspective ? 0.0F : 1.0F);
+            const double size = extent.isEmpty() ? 1000 : extent.diagonal();
+            const double begin = extent.isEmpty() ? 0 : std::max(0.0, projection.depth(extent.center()) - size / 2);
+            Device::set(effect, "FogOn", model.fog.shown ? 1 : 0);
+            effect.SetUniformVec2("FogRange", static_cast<float>(begin + size * model.fog.from), static_cast<float>(begin + size * model.fog.to));
+            Device::set(effect, "FogColor", model.fog.useBackground ? (style.showSky ? Color{235, 241, 246, 255} : style.background) : model.fog.color);
+        };
+        const auto cutBy = [&](gfx::ShaderEffect& effect, const std::vector<Plane>& cuts) {
+            static constexpr const char* names[] = {"Cut0", "Cut1", "Cut2", "Cut3"};
+            const auto count = std::min<std::size_t>(4, cuts.size());
+            Device::set(effect, "CutCount", static_cast<int>(count));
+            for (std::size_t i = 0; i < count; ++i)
+                effect.SetUniformVec4(names[i], static_cast<float>(cuts[i].normal.x), static_cast<float>(cuts[i].normal.y), static_cast<float>(cuts[i].normal.z),
+                                      static_cast<float>(cuts[i].distance(eye)));
+        };
+
+        // ---- the shadows first: they are drawn into a target of their own ----
+        const Vec3 sun = sunDirection(model.shadows);
+        const bool shadows = model.shadows.shown && sun.z > 0.02 && !extent.isEmpty() && style.faces != Style::Faces::Wireframe;
+        Matrix toShadow{};
+        if (shadows)
+        {
+            const Vec3 back = -sun, right = normalized(cross(back, std::abs(back.z) > 0.99 ? Y_AXIS : Z_AXIS)), up = cross(right, back);
+            Vec3 low{1e300, 1e300, 1e300}, high{-1e300, -1e300, -1e300};
+            for (const Place& place : places)
+                if (const Shape& shape = picture.shapes.of(model.definition(place.definition)); !shape.box.isEmpty())
+                    for (const Vec3 corner : shape.box.corners())
+                    {
+                        const Vec3 p = place.world.point(corner) - eye, s{dot(p, right), dot(p, up), dot(p, back)};
+                        low = {std::min(low.x, s.x), std::min(low.y, s.y), std::min(low.z, s.z)};
+                        high = {std::max(high.x, s.x), std::max(high.y, s.y), std::max(high.z, s.z)};
+                    }
+            const Vec3 room = (high - low) * 0.01 + Vec3{1, 1, 1};
+            low -= room;
+            high += room;
+            const Vec3 size = high - low;
+            toShadow = {2 * right.x / size.x, 2 * up.x / size.y, back.x / size.z, 0, 2 * right.y / size.x, 2 * up.y / size.y, back.y / size.z, 0,
+                        2 * right.z / size.x, 2 * up.z / size.y, back.z / size.z, 0, -(high.x + low.x) / size.x, -(high.y + low.y) / size.y, -low.z / size.z, 1};
+            const auto bound = graphics.GetRenderTargets();
+            const auto viewport = graphics.getViewportProperty();
+            if (!d.shadow)
+                d.shadow = std::make_unique<gfx::RenderTarget2D>(graphics, Device::SHADOW_SIZE, Device::SHADOW_SIZE, false, gfx::SurfaceFormat::Color, gfx::DepthFormat::Depth24);
+            graphics.SetRenderTarget(d.shadow.get());
+            graphics.Clear(gfx::ClearOptions::Target | gfx::ClearOptions::DepthBuffer, xna::Color::White, 1.0F, 0);
+            graphics.setBlendStateProperty(gfx::BlendState::Opaque);
+            graphics.setDepthStencilStateProperty(gfx::DepthStencilState::Default);
+            graphics.setRasterizerStateProperty(gfx::RasterizerState::CullNone);
+            Device::apply(*d.depth);
+            Device::set(*d.depth, "ToShadow", toShadow);
+            for (const Place& place : places)
+            {
+                const auto& solid = d.solid(model, model.definition(place.definition), visibility);
+                if (!solid.faces)
+                    continue;
+                Device::set(*d.depth, "ToEye", matrixOf(fromEye(place.world)));
+                cutBy(*d.depth, place.cuts);
+                graphics.SetVertexBuffer(solid.faces.get());
+                for (const auto& batch : solid.batches)
+                {
+                    const Id m = batch.front != NONE ? batch.front : place.material;
+                    if (model.materials.has(m) && model.materials[m].color.a < 128)
+                        continue; // glass
+                    graphics.DrawPrimitives(gfx::PrimitiveType::TriangleList, batch.first, batch.triangles);
+                }
+            }
+            if (bound.empty())
+                graphics.SetRenderTarget(nullptr);
+            else
+                graphics.SetRenderTargets(bound);
+            graphics.setViewportProperty(viewport);
+        }
+
+        // ---- behind everything ----
+        const auto clear = style.background;
+        graphics.Clear(gfx::ClearOptions::Target | gfx::ClearOptions::DepthBuffer, xna::Color(clear.r, clear.g, clear.b), 1.0F, 0);
+        graphics.setBlendStateProperty(gfx::BlendState::Opaque);
+        graphics.setDepthStencilStateProperty(gfx::DepthStencilState::None);
+        graphics.setRasterizerStateProperty(gfx::RasterizerState::CullNone);
+        if (camera.perspective && (style.showSky || style.showGround))
+        {
+            SkyVertex corners[4];
+            for (int i = 0; i < 4; ++i)
+            {
+                const double x = i % 2, y = i / 2;
+                corners[i].position[0] = static_cast<float>(x * 2 - 1);
+                corners[i].position[1] = static_cast<float>(1 - y * 2);
+                // Not of length one: these change evenly over the picture.
+                const Ray ray = projection.ray({x * width, y * height});
+                put(corners[i].ray, ray.direction / dot(ray.direction, forward));
+            }
+            const SkyVertex strip[] = {corners[0], corners[1], corners[2], corners[1], corners[3], corners[2]};
+            gfx::VertexBuffer buffer(graphics, skyLayout(), 6, gfx::BufferUsage::WriteOnly);
+            buffer.SetData(strip, 6);
+            Device::apply(*d.sky);
+            Device::set(*d.sky, "Background", style.background);
+            Device::set(*d.sky, "Sky", style.sky);
+            Device::set(*d.sky, "Ground", style.ground);
+            Device::set(*d.sky, "ShowSky", style.showSky ? 1 : 0);
+            Device::set(*d.sky, "ShowGround", style.showGround ? 1 : 0);
+            graphics.SetVertexBuffer(&buffer);
+            graphics.DrawPrimitives(gfx::PrimitiveType::TriangleList, 0, 2);
+            graphics.SetVertexBuffer(nullptr);
+        }
+
+        const auto drawWatermarks = [&](bool inFront) {
+            if (!style.showWatermarks)
+                return;
+            for (const Watermark& mark : style.watermarks)
+            {
+                const auto* sheet = mark.inFront == inFront ? d.texture(model, mark.texture) : nullptr;
+                if (sheet == nullptr)
+                    continue;
+                const double aspect = static_cast<double>(sheet->width) / sheet->height;
+                double w = width, h = height, left = 0, top = 0, across = 1, down = 1;
+                if (mark.fit == Watermark::Fit::Whole)
+                {
+                    h = std::min<double>(height, width / aspect);
+                    w = h * aspect;
+                    left = (width - w) / 2;
+                    top = (height - h) / 2;
+                }
+                else if (mark.fit == Watermark::Fit::Tile)
+                {
+                    down = 1 / mark.scale;
+                    across = width / (height * mark.scale * aspect);
+                }
+                else if (mark.fit == Watermark::Fit::Place)
+                {
+                    h = height * mark.scale;
+                    w = h * aspect;
+                    left = (width - w) * mark.x;
+                    top = (height - h) * mark.y;
+                }
+                SkyVertex corners[6]{};
+                for (int i = 0; i < 6; ++i)
+                {
+                    const double x = i == 1 || i == 3 || i == 4 ? 1 : 0, y = i == 2 || i >= 4 ? 1 : 0;
+                    corners[i].position[0] = static_cast<float>((left + x * w) / width * 2 - 1);
+                    corners[i].position[1] = static_cast<float>(1 - (top + y * h) / height * 2);
+                    put(corners[i].ray, {x * across, y * down, 0});
+                }
+                gfx::VertexBuffer buffer(graphics, skyLayout(), 6, gfx::BufferUsage::WriteOnly);
+                buffer.SetData(corners, 6);
+                graphics.setBlendStateProperty(d.over);
+                graphics.setDepthStencilStateProperty(gfx::DepthStencilState::None);
+                graphics.setRasterizerStateProperty(gfx::RasterizerState::CullNone);
+                Device::apply(*d.sheet);
+                Device::set(*d.sheet, "Map", 0);
+                Device::set(*d.sheet, "Opacity", mark.opacity / 100.0);
+                d.sheet->SetTexture(0, *sheet->texture);
+                graphics.getSamplerStatesProperty()[0] = mark.fit == Watermark::Fit::Tile ? d.repeat : gfx::SamplerState::LinearClamp;
+                graphics.SetVertexBuffer(&buffer);
+                graphics.DrawPrimitives(gfx::PrimitiveType::TriangleList, 0, 2);
+                graphics.SetVertexBuffer(nullptr);
+            }
+        };
+        drawWatermarks(false);
+
+        const auto drawLoose = [&](const Loose& loose, const Matrix& clip, double pull, bool dotted = false) {
+            const Matrix still = matrixOf({});
+            graphics.setBlendStateProperty(d.over);
+            graphics.setRasterizerStateProperty(gfx::RasterizerState::CullNone);
+            if (!loose.triangles.empty())
+            {
+                gfx::VertexBuffer buffer(graphics, flatLayout(), static_cast<int>(loose.triangles.size()), gfx::BufferUsage::WriteOnly);
+                buffer.SetData(loose.triangles.data(), static_cast<int>(loose.triangles.size()));
+                Device::apply(*d.flat);
+                common(*d.flat);
+                Device::set(*d.flat, "ToClip", clip);
+                Device::set(*d.flat, "ToEye", still);
+                Device::set(*d.flat, "Pull", pull);
+                Device::set(*d.flat, "Dotted", dotted ? 1 : 0);
+                Device::set(*d.flat, "DotSize", std::max(1.0, std::round(scale)));
+                cutBy(*d.flat, {});
+                graphics.SetVertexBuffer(&buffer);
+                graphics.DrawPrimitives(gfx::PrimitiveType::TriangleList, 0, static_cast<int>(loose.triangles.size() / 3));
+                graphics.SetVertexBuffer(nullptr);
+            }
+            if (!loose.lines.empty())
+            {
+                gfx::VertexBuffer buffer(graphics, edgeLayout(), static_cast<int>(loose.lines.size()), gfx::BufferUsage::WriteOnly);
+                buffer.SetData(loose.lines.data(), static_cast<int>(loose.lines.size()));
+                Device::apply(*d.edges);
+                common(*d.edges);
+                Device::set(*d.edges, "ToClip", clip);
+                Device::set(*d.edges, "ToEye", still);
+                d.edges->SetUniformVec2("Viewport", static_cast<float>(width), static_cast<float>(height));
+                Device::set(*d.edges, "EdgeColors", 0);
+                Device::set(*d.edges, "ProfileWidth", 0.0);
+                Device::set(*d.edges, "Extension", 0.0);
+                Device::set(*d.edges, "DepthCue", Vec3{});
+                Device::set(*d.edges, "FogOn", 0);
+                Device::set(*d.edges, "Fade", 0.0);
+                Device::set(*d.edges, "DashLength", 7 * scale);
+                Device::set(*d.edges, "Stub", 0.0);
+                Device::set(*d.edges, "Shake", 0.0);
+                Device::set(*d.edges, "Pull", pull);
+                cutBy(*d.edges, {});
+                d.drawEdges(static_cast<int>(loose.lines.size() / 4), buffer);
+                graphics.SetVertexBuffer(nullptr);
+            }
+        };
+
+        const Transform world = document.activeTransform();
+        const auto length3 = [](Vec3 v) { return normalized(v); };
+        const auto drawAxes = [&](const Matrix& clip, double far, double pull) {
+            Loose axes{eye, {}, {}};
+            const Vec3 o = world.t;
+            const double l = far * 0.4 + distance(o, eye);
+            const Vec3 directions[] = {length3(world.x), length3(world.y), length3(world.z)};
+            static constexpr Color shades[] = {{214, 40, 40, 255}, {30, 150, 50, 255}, {40, 80, 220, 255}};
+            for (int i = 0; i < 3; ++i)
+            {
+                axes.line(o, o + directions[i] * l, shades[i], scale);
+                axes.line(o, o - directions[i] * l, shades[i], scale, true);
+            }
+            drawLoose(axes, clip, pull);
+        };
+        // The axes go on beyond everything. What of them is behind the model it covers afterwards.
+        if (style.showAxes)
+        {
+            const double far = std::max(1e7, farthest * 50);
+            drawAxes(turn * projection.projectionMatrix(camera.perspective ? 1.0 : -far, far), far, 0);
+        }
+
+        // ---- faces ----
+        struct Draw
+        {
+            const Place* place;
+            const Device::Solid* solid;
+            const Device::Solid::Batch* batch;
+            double depth;
+        };
+        std::vector<Draw> opaque, transparent;
+        const bool materials = style.faces == Style::Faces::Shaded || style.faces == Style::Faces::Textured;
+        const auto isClear = [&](Id material) {
+            if (!model.materials.has(material))
+                return false;
+            if (model.materials[material].color.a < 255)
+                return true;
+            const auto* map = style.faces == Style::Faces::Textured ? d.texture(model, material) : nullptr;
+            return map != nullptr && map->kind == Device::Texture::Kind::Pale;
+        };
+        for (const Place& place : places)
+        {
+            const Definition& definition = model.definition(place.definition);
+            used.insert(definition.stamp);
+            const auto& solid = d.solid(model, definition, visibility);
+            const Shape& shape = picture.shapes.of(definition);
+            const double depth = shape.box.isEmpty() ? 0 : projection.depth(place.world.point(shape.box.center()));
+            for (const auto& batch : solid.batches)
+            {
+                const bool clearly = style.xray || (materials && !style.colorByLayer && style.transparency &&
+                                                    (isClear(batch.front != NONE ? batch.front : place.material) || isClear(batch.back != NONE ? batch.back : place.material)));
+                (clearly ? transparent : opaque).push_back({&place, &solid, &batch, depth});
+            }
+        }
+        std::ranges::stable_sort(transparent, std::greater{}, &Draw::depth);
+
+        const bool ownSun = shadows || model.shadows.useSunForShading;
+        // Without the sun the light comes over the left shoulder of the viewer.
+        const Vec3 light = ownSun ? (sun.z > 0 ? sun : Vec3{0, 0, 1}) : normalized(-forward + camera.upward() * 0.45 - camera.right() * 0.35);
+        const double ambient = ownSun ? 0.25 + model.shadows.dark / 100.0 * 0.6 : 0.62, diffuse = ownSun ? (model.shadows.light / 100.0) * 0.65 : 0.4;
+        const auto drawFaces = [&](const std::vector<Draw>& draws) {
+            if (draws.empty() || style.faces == Style::Faces::Wireframe)
+                return;
+            gfx::ShaderEffect& effect = *d.faces;
+            Device::apply(effect);
+            common(effect);
+            Device::set(effect, "Light", light);
+            Device::set(effect, "Ambient", style.faces == Style::Faces::HiddenLine ? 1.0 : ambient);
+            Device::set(effect, "Diffuse", style.faces == Style::Faces::HiddenLine ? 0.0 : diffuse);
+            Device::set(effect, "GroundShadow", 0);
+            Device::set(effect, "ShadowOn", shadows && model.shadows.onFaces ? 1 : 0);
+            Device::set(effect, "ShadowTexel", 1.0 / Device::SHADOW_SIZE);
+            Device::set(effect, "ToShadow", toShadow);
+            Device::set(effect, "FrontMap", 0);
+            Device::set(effect, "BackMap", 1);
+            Device::set(effect, "ShadowMap", 2);
+            const Place* last = nullptr;
+            for (const Draw& one : draws)
+            {
+                const Place& place = *one.place;
+                if (&place != last)
+                {
+                    last = &place;
+                    const Transform t = fromEye(place.world), back = place.world.inverse();
+                    Device::set(effect, "ToEye", matrixOf(t));
+                    // Normals go by the transposed inverse.
+                    Device::set(effect, "ToNormal", matrixOf({{back.x.x, back.y.x, back.z.x}, {back.x.y, back.y.y, back.z.y}, {back.x.z, back.y.z, back.z.z}, {}}));
+                    cutBy(effect, place.cuts);
+                    Device::set(effect, "Fade", place.where == Place::Where::Outside && !document.path().empty() ? 0.55 : place.hiddenShown ? 0.4 : 0.0);
+                    graphics.SetVertexBuffer(one.solid->faces.get());
+                }
+                const auto side = [&](Id own, Color usual, const char* color, const char* textured, const char* holes, const char* tile, int unit) {
+                    const Id m = own != NONE ? own : place.material;
+                    Color shade = usual;
+                    const Device::Texture* map = nullptr;
+                    if (style.colorByLayer && materials)
+                        shade = model.layers.has(one.batch->layer) ? model.layers[one.batch->layer].color : usual;
+                    else if (materials && model.materials.has(m))
+                    {
+                        const Material& material = model.materials[m];
+                        shade = material.color;
+                        if (style.faces == Style::Faces::Textured && !material.texture.empty())
+                            map = d.texture(model, m);
+                        effect.SetUniformVec2(tile, static_cast<float>(material.width), static_cast<float>(material.height));
+                    }
+                    else if (style.faces == Style::Faces::HiddenLine)
+                        shade = style.background;
+                    if (!style.transparency)
+                        shade.a = 255;
+                    if (style.xray)
+                        shade.a = static_cast<std::uint8_t>(shade.a / 2);
+                    Device::set(effect, color, shade);
+                    Device::set(effect, textured, map != nullptr ? 1 : 0);
+                    Device::set(effect, holes, map != nullptr && style.transparency && map->kind == Device::Texture::Kind::Holes ? 1 : 0);
+                    effect.SetTexture(unit, map != nullptr ? *map->texture : *d.white);
+                };
+                side(one.batch->front, style.front, "FrontColor", "FrontTextured", "FrontHoles", "FrontTile", 0);
+                side(one.batch->back, style.back, "BackColor", "BackTextured", "BackHoles", "BackTile", 1);
+                effect.SetTexture(2, shadows ? static_cast<gfx::Texture2D&>(*d.shadow) : *d.white);
+                graphics.getSamplerStatesProperty()[0] = d.repeat;
+                graphics.getSamplerStatesProperty()[1] = d.repeat;
+                graphics.getSamplerStatesProperty()[2] = gfx::SamplerState::PointClamp;
+                graphics.DrawPrimitives(gfx::PrimitiveType::TriangleList, one.batch->first, one.batch->triangles);
+            }
+            graphics.SetVertexBuffer(nullptr);
+        };
+        gfx::DepthStencilState reading;
+        reading.setDepthBufferWriteEnableProperty(false);
+
+        if (shadows && model.shadows.onGround && eye.z > 0)
+        {
+            // Under the model, as far as the shadows go.
+            graphics.setBlendStateProperty(d.over);
+            graphics.setDepthStencilStateProperty(gfx::DepthStencilState::None);
+            graphics.setRasterizerStateProperty(gfx::RasterizerState::CullNone);
+            const Vec3 fall = sun * (-std::max(0.0, extent.high.z) / sun.z);
+            Box ground;
+            for (const Vec3 c : extent.corners())
+            {
+                ground.add(Vec3{c.x, c.y, 0});
+                ground.add(Vec3{c.x + fall.x, c.y + fall.y, 0});
+            }
+            const Vec3 a = ground.low, c = ground.high;
+            const Vec3 corners[] = {{a.x, a.y, 0}, {c.x, a.y, 0}, {c.x, c.y, 0}, {a.x, a.y, 0}, {c.x, c.y, 0}, {a.x, c.y, 0}};
+            FaceVertex vertices[6]{};
+            for (int i = 0; i < 6; ++i)
+                put(vertices[i].position, corners[i] - eye);
+            gfx::VertexBuffer buffer(graphics, faceLayout(), 6, gfx::BufferUsage::WriteOnly);
+            buffer.SetData(vertices, 6);
+            gfx::ShaderEffect& effect = *d.faces;
+            Device::apply(effect);
+            common(effect);
+            Device::set(effect, "ToEye", matrixOf({}));
+            Device::set(effect, "ToNormal", matrixOf({}));
+            Device::set(effect, "GroundShadow", 1);
+            Device::set(effect, "Ambient", ambient);
+            Device::set(effect, "ShadowTexel", 1.0 / Device::SHADOW_SIZE);
+            Device::set(effect, "ToShadow", toShadow);
+            Device::set(effect, "FrontMap", 0);
+            Device::set(effect, "BackMap", 1);
+            Device::set(effect, "ShadowMap", 2);
+            effect.SetTexture(0, *d.white);
+            effect.SetTexture(1, *d.white);
+            effect.SetTexture(2, *d.shadow);
+            graphics.getSamplerStatesProperty()[2] = gfx::SamplerState::PointClamp;
+            cutBy(effect, {});
+            graphics.SetVertexBuffer(&buffer);
+            graphics.DrawPrimitives(gfx::PrimitiveType::TriangleList, 0, 2);
+            graphics.SetVertexBuffer(nullptr);
+        }
+
+        graphics.setBlendStateProperty(gfx::BlendState::Opaque);
+        graphics.setDepthStencilStateProperty(gfx::DepthStencilState::Default);
+        graphics.setRasterizerStateProperty(d.behind);
+        drawFaces(opaque);
+
+        // ---- edges ----
+        const auto drawEdges = [&](bool behind, double stub = 0, double shake = 0) {
+            gfx::ShaderEffect& effect = *d.edges;
+            graphics.setBlendStateProperty(d.over);
+            graphics.setRasterizerStateProperty(gfx::RasterizerState::CullNone);
+            Device::apply(effect);
+            common(effect);
+            effect.SetUniformVec2("Viewport", static_cast<float>(width), static_cast<float>(height));
+            Device::set(effect, "EdgeColor", behind ? Color{style.edge.r, style.edge.g, style.edge.b, 90} : style.edge);
+            Device::set(effect, "EdgeColors", style.edgeColors == Style::EdgeColors::ByAxis ? 2 : 0);
+            Device::set(effect, "Width", scale);
+            Device::set(effect, "ProfileWidth", style.profiles && !behind ? style.profileWidth * scale : 0.0);
+            Device::set(effect, "Extension", style.extension && !behind ? style.extensionLength * scale : 0.0);
+            Device::set(effect, "DepthCue", style.depthCue && !behind ? Vec3{std::max(0.0, extent.isEmpty() ? 0 : nearest), farthest, style.depthCueWidth * scale} : Vec3{});
+            Device::set(effect, "DashLength", 7 * scale);
+            Device::set(effect, "Stub", stub * scale);
+            Device::set(effect, "Shake", shake);
+            Device::set(effect, "Pull", 0.000004);
+            for (const Place& place : places)
+            {
+                const auto& solid = d.solid(model, model.definition(place.definition), visibility);
+                if (!solid.edges)
+                    continue;
+                Device::set(effect, "ToEye", matrixOf(fromEye(place.world)));
+                Device::set(effect, "Fade", place.where == Place::Where::Outside && !document.path().empty() ? 0.6 : place.hiddenShown ? 0.4 : 0.0);
+                cutBy(effect, place.cuts);
+                d.drawEdges(solid.edgeCount, *solid.edges);
+            }
+            graphics.SetVertexBuffer(nullptr);
+        };
+        const bool edges = style.edges || style.faces == Style::Faces::Wireframe;
+        if (edges && style.backEdges && style.faces != Style::Faces::Wireframe)
+        {
+            graphics.setDepthStencilStateProperty(gfx::DepthStencilState::None);
+            drawEdges(true);
+        }
+        if (edges)
+        {
+            graphics.setDepthStencilStateProperty(gfx::DepthStencilState::Default);
+            drawEdges(false, 0, style.jitter ? 1 : 0);
+            if (style.jitter)
+                drawEdges(false, 0, 2);
+            if (style.endpoints)
+                drawEdges(false, style.endpointLength);
+        }
+        if (!transparent.empty())
+        {
+            graphics.setBlendStateProperty(d.over);
+            graphics.setDepthStencilStateProperty(reading);
+            graphics.setRasterizerStateProperty(d.behind);
+            drawFaces(transparent);
+        }
+
+        // ---- what is neither edge nor face ----
+        Loose loose{eye, {}, {}};
+        for (const Place& place : places)
+        {
+            const Definition& definition = model.definition(place.definition);
+            if (style.showGuides)
+                for (const Id g : definition.guides.ids())
+                {
+                    const Guide& guide = definition.guides[g];
+                    const Vec3 p = place.world.point(guide.point);
+                    const bool chosen = picture.selection && place.where == Place::Where::Active && document.isSelected({Entity::Kind::Guide, g});
+                    const Color color = chosen ? selected : style.guides;
+                    if (guide.isLine())
+                    {
+                        const Vec3 way = normalized(place.world.vector(guide.direction)) * (farthest + distance(p, eye));
+                        loose.line(p - way, p + way, color, scale, true);
+                    }
+                    else
+                    {
+                        const Vec3 u = camera.right() * (5 * projection.pixelSize(p) * scale), v = camera.upward() * (5 * projection.pixelSize(p) * scale);
+                        loose.line(p - u - v, p + u + v, color, scale);
+                        loose.line(p - u + v, p + u - v, color, scale);
+                    }
+                }
+            for (const Id n : definition.notes.ids())
+            {
+                const Note& note = definition.notes[n];
+                if (note.onScreen || length(note.offset) < TOLERANCE || !model.isLayerVisible(note.layer))
+                    continue;
+                const Vec3 a = place.world.point(note.anchor), b = place.world.point(note.anchor + note.offset);
+                const bool chosen = picture.selection && place.where == Place::Where::Active && document.isSelected({Entity::Kind::Note, n});
+                loose.line(a, b, chosen ? selected : inkOn(style.background), scale);
+            }
+            for (const Id n : definition.dimensions.ids())
+            {
+                const Dimension& one = definition.dimensions[n];
+                if (!model.isLayerVisible(one.layer))
+                    continue;
+                const bool chosen = picture.selection && place.where == Place::Where::Active && document.isSelected({Entity::Kind::Dimension, n});
+                const Color color = chosen ? selected : inkOn(style.background);
+                const Vec3 a = place.world.point(one.a), b = place.world.point(one.b), o = place.world.vector(one.offset), p = a + o, q = b + o;
+                const double pixel = projection.pixelSize(lerp(p, q, 0.5)) * scale;
+                const Vec3 out = normalized(o) * (6 * pixel);
+                loose.line(a, p + out, color, scale);
+                loose.line(b, q + out, color, scale);
+                // The number has a gap in the line for itself where there is room.
+                const auto label = labelOf(one, place.world, Projection(camera, width / scale, height / scale), model.units);
+                const auto pp = projection.toPixel(p), qq = projection.toPixel(q);
+                double gap = 0;
+                if (label && pp && qq)
+                {
+                    const Vec2 way = *qq - *pp;
+                    const double l = length(way);
+                    if (l > 1)
+                        gap = std::min(label->size.x * scale / 2 / std::max(1e-3, std::abs(way.x) / l), label->size.y * scale / 2 / std::max(1e-3, std::abs(way.y) / l)) / l;
+                }
+                if (gap < 0.45)
+                {
+                    loose.line(p, lerp(p, q, 0.5 - gap), color, scale);
+                    loose.line(lerp(p, q, 0.5 + gap), q, color, scale);
+                }
+                const Vec3 along = normalized(q - p), slash = (along + normalized(o)) * (5 * pixel);
+                loose.line(p - slash, p + slash, color, 2 * scale);
+                loose.line(q - slash, q + slash, color, 2 * scale);
+            }
+            if (style.showSections)
+                for (const Id s : definition.sections.ids())
+                {
+                    const Section& section = definition.sections[s];
+                    if (!model.isLayerVisible(section.layer))
+                        continue;
+                    const bool chosen = picture.selection && place.where == Place::Where::Active && document.isSelected({Entity::Kind::Section, s});
+                    const Color color = chosen ? selected : section.active ? style.activeSection : style.inactiveSection;
+                    auto corners = cornersOf(section);
+                    for (Vec3& c : corners)
+                        c = place.world.point(c);
+                    const Vec3 way = normalized(place.world.vector(section.plane.normal)) * -0.12 * distance(corners[0], corners[1]); // where one looks
+                    for (std::size_t i = 0; i < 4; ++i)
+                    {
+                        const Vec3 a = corners[i], b = corners[(i + 1) % 4], inwards = normalized(corners[(i + 2) % 4] - a) * (length(way) * 0.35);
+                        loose.line(a, b, color, 2 * scale);
+                        loose.line(a, a + way, color, 2 * scale);
+                        loose.line(a + way, a + way * 0.65 + inwards, color, 2 * scale);
+                        loose.line(a + way, a + way * 0.65 - inwards, color, 2 * scale);
+                    }
+                    const Color film{color.r, color.g, color.b, 26};
+                    loose.triangle(corners[0], corners[1], corners[2], film);
+                    loose.triangle(corners[0], corners[2], corners[3], film);
+                }
+            // Where the model is cut, a thick line.
+            if (style.sectionCuts && style.faces != Style::Faces::Wireframe)
+                for (const Plane& cut : place.cuts)
+                    cutLines(picture.shapes.of(definition), place.world.inverse().plane(cut), [&](Vec3 a, Vec3 b) {
+                        a = place.world.point(a);
+                        b = place.world.point(b);
+                        for (const Plane& other : place.cuts)
+                            if (other.distance(lerp(a, b, 0.5)) > TOLERANCE)
+                                return;
+                        loose.line(a, b, style.sectionCut, style.sectionCutWidth * scale);
+                    });
+        }
+        // The group that is open.
+        if (!document.path().empty())
+            if (Box box = model.bounds(document.activeDefinition()); !box.isEmpty())
+            {
+                const Vec3 room = Vec3{1, 1, 1} * (box.diagonal() * 0.03);
+                box.low -= room;
+                box.high += room;
+                loose.box(box, world, GROUP_BOX, scale, true);
+            }
+        graphics.setDepthStencilStateProperty(gfx::DepthStencilState::Default);
+        if (style.showAxes)
+            drawAxes(toClip, farthest, 0);
+        graphics.setDepthStencilStateProperty(reading);
+        drawLoose(loose, toClip, 0.00001);
+
+        // ---- the selection ----
+        if (picture.selection && !document.selection().empty())
+        {
+            Loose chosen{eye, {}, {}}, dots{eye, {}, {}};
+            const Definition& active = document.activeContent();
+            for (const Entity& entity : document.selection())
+            {
+                if (!document.exists(entity))
+                    continue;
+                if (entity.kind == Entity::Kind::Edge)
+                {
+                    if (active.mesh.edges[entity.id].soft && !style.showHidden)
+                        continue;
+                    const auto [a, b] = active.mesh.ends(entity.id);
+                    chosen.line(world.point(a), world.point(b), selected, 3 * scale);
+                }
+                else if (entity.kind == Entity::Kind::Face)
+                {
+                    const auto corners = active.mesh.triangles(entity.id);
+                    for (std::size_t i = 0; i + 2 < corners.size(); i += 3)
+                        dots.triangle(world.point(corners[i]), world.point(corners[i + 1]), world.point(corners[i + 2]), selectedDots);
+                }
+                else if (entity.kind == Entity::Kind::Instance)
+                {
+                    const Instance& instance = active.instances[entity.id];
+                    const Box box = model.bounds(instance.definition);
+                    if (!box.isEmpty())
+                        chosen.box(box, placeOf(instance, model.definition(instance.definition), world, camera), instance.locked ? style.locked : selected, 1.6 * scale);
+                }
+            }
+            drawLoose(dots, toClip, 0.00002, true);
+            drawLoose(chosen, toClip, 0.00005);
+        }
+
+        // ---- over everything ----
+        drawWatermarks(true);
+        if (picture.overlay != nullptr)
+        {
+            Loose over{eye, {}, {}};
+            for (const auto& [triangles, color] : picture.overlay->fills)
+                for (std::size_t i = 0; i + 2 < triangles.size(); i += 3)
+                    over.triangle(triangles[i], triangles[i + 1], triangles[i + 2], color);
+            for (const auto& line : picture.overlay->lines)
+                over.line(line.a, line.b, line.color, line.width * scale, line.dashed);
+            graphics.setDepthStencilStateProperty(gfx::DepthStencilState::None);
+            drawLoose(over, toClip, 0);
+        }
+        std::erase_if(d.solids, [&](const auto& item) { return !used.contains(item.first); });
+        std::erase_if(d.textures, [](const auto& item) { return !item.second.used; });
+    }
+
+    Image SceneRenderer::snapshot(gfx::GraphicsDevice& graphics, int width, int height, const Picture& picture)
+    {
+        const auto bound = graphics.GetRenderTargets();
+        const auto viewport = graphics.getViewportProperty();
+        gfx::RenderTarget2D target(graphics, width, height, false, gfx::SurfaceFormat::Color, gfx::DepthFormat::Depth24Stencil8, 0, gfx::RenderTargetUsage::DiscardContents);
+        graphics.SetRenderTarget(&target);
+        graphics.setViewportProperty(gfx::Viewport(0, 0, width, height));
+        draw(graphics, width, height, picture);
+        if (bound.empty())
+            graphics.SetRenderTarget(nullptr);
+        else
+            graphics.SetRenderTargets(bound);
+        graphics.setViewportProperty(viewport);
+        Image image{width, height, std::vector<std::uint8_t>(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4)};
+        target.GetData(image.rgba.data(), static_cast<int>(image.rgba.size()));
+        return image;
+    }
+}
