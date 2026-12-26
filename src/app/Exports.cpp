@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "app/Exports.hpp"
 
-#include "CNAUI/scene/control/ComboBox.hpp"
-#include "CNAUI/scene/control/DialogPane.hpp"
 #include "app/Configuration.hpp"
+#include "app/Dialogs.hpp"
 #include "app/Files.hpp"
 #include "core/Commands.hpp"
 #include "core/Export.hpp"
@@ -11,54 +10,18 @@
 
 namespace sketch::app
 {
+    using dialogs::line;
+    using dialogs::option;
+
     namespace
     {
         constexpr int LARGEST = 8192;
 
-        std::shared_ptr<CheckBox> option(const std::string& text, bool value)
-        {
-            auto box = std::make_shared<CheckBox>(text);
-            box->setMinWidth(Region::USE_PREF_SIZE);
-            box->setSelected(value);
-            return box;
-        }
-        std::shared_ptr<HBox> line(const std::string& label, const std::shared_ptr<Node>& control, const std::string& after = {})
-        {
-            auto name = std::make_shared<Label>(label);
-            name->setMinWidth(70);
-            auto row = std::make_shared<HBox>(8);
-            row->setAlignment(Pos::CENTER_LEFT);
-            row->getChildren().addAll(name, control);
-            if (!after.empty())
-                row->getChildren().add(std::make_shared<Label>(after));
-            return row;
-        }
         std::filesystem::path named(const std::filesystem::path& model, const std::string& extension)
         {
             std::filesystem::path name = model.empty() ? std::filesystem::path("Untitled") : model.stem();
             return name += extension;
         }
-    }
-
-    bool Exports::ask(const std::string& title, const std::shared_ptr<Node>& content, std::shared_ptr<Node> focus)
-    {
-        Alert alert(Alert::AlertType::NONE, "", ButtonType::OK, ButtonType::CANCEL);
-        alert.initOwner(&stage_);
-        alert.setTitle(title);
-        alert.setHeaderText("");
-        auto name = std::make_shared<Label>(title);
-        name->setStyle("-fx-font-weight: bold; -fx-font-size: 1.15em;");
-        auto all = std::make_shared<VBox>(10);
-        all->getChildren().addAll(name, content);
-        alert.getDialogPane()->setContent(all);
-        // Return means OK, wherever the focus would have been.
-        if (!focus)
-            focus = alert.getDialogPane()->lookupButton(ButtonType::OK);
-        application::Platform::runLater([focus] {
-            if (focus)
-                focus->requestFocus();
-        });
-        return alert.showAndWait() == ButtonType::OK;
     }
 
     Model Exports::content(bool selectionOnly) const
@@ -140,7 +103,7 @@ namespace sketch::app
         height->textProperty().addListener([then = follow(height, width, 1 / shape)](const auto&, const std::string&, const std::string&) { then(); });
         auto box = std::make_shared<VBox>(8);
         box->getChildren().addAll(line("Width", width, "pixels"), line("Height", height, "pixels"), keep, smooth, transparent);
-        if (!ask("Export a Picture", box, width))
+        if (!dialogs::ask(stage_, "Export a Picture", box, width))
             return;
         const auto w = parseNumber(width->getText()), h = parseNumber(height->getText());
         if (!w || !h || *w < 1 || *h < 1 || *w > LARGEST || *h > LARGEST)
@@ -172,19 +135,19 @@ namespace sketch::app
 
     void Exports::obj(const std::filesystem::path& model)
     {
-        static const std::vector<std::pair<std::string, double>> units{{"Millimeters", 1}, {"Centimeters", 10}, {"Meters", 1000}, {"Inches", 25.4}, {"Feet", 304.8}};
-        auto unit = std::make_shared<ComboBox<std::string>>();
+        const auto& units = dialogs::units();
+        std::vector<std::string> names;
         for (const auto& one : units)
-            unit->getItems().add(one.first);
-        unit->getSelectionModel()->select(unit_);
+            names.push_back(one.first);
+        auto unit = dialogs::choice(names, unit_);
         const bool any = !editor_.document.selection().empty();
         auto only = option("Only what is selected", false), up = option("Y is up", yUp_), triangles = option("Divide all faces into triangles", triangles_), sides = option("Both sides of faces that have two materials", bothSides_), edges = option("Edges", objEdges_);
         only->setDisable(!any);
         auto box = std::make_shared<VBox>(8);
         box->getChildren().addAll(line("Units", unit), only, up, triangles, sides, edges);
-        if (!ask("Export Wavefront OBJ", box))
+        if (!dialogs::ask(stage_, "Export Wavefront OBJ", box))
             return;
-        unit_ = std::max(0, unit->getSelectionModel()->getSelectedIndex());
+        unit_ = dialogs::chosenIn(*unit);
         yUp_ = up->isSelected();
         triangles_ = triangles->isSelected();
         bothSides_ = sides->isSelected();
@@ -205,7 +168,7 @@ namespace sketch::app
         only->setDisable(!any);
         auto box = std::make_shared<VBox>(8);
         box->getChildren().addAll(std::make_shared<Label>("A file that ends with .glb holds everything; with .gltf\nthe geometry and the textures are in files beside it."), only, edges);
-        if (!ask("Export glTF", box))
+        if (!dialogs::ask(stage_, "Export glTF", box))
             return;
         gltfEdges_ = edges->isSelected();
         editor_.tool().cancel();

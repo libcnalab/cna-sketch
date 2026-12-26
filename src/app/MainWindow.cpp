@@ -14,7 +14,9 @@
 #include "core/Commands.hpp"
 #include "core/Edit.hpp"
 #include "core/File.hpp"
+#include "core/Library.hpp"
 #include "core/Units.hpp"
+#include "tools/SelectTools.hpp"
 #include "tools/SolidTools.hpp"
 #include "tools/TextureTool.hpp"
 
@@ -77,14 +79,14 @@ namespace sketch::app
         viewport_ = std::make_shared<Viewport>(editor_);
         viewport_->onFailure = [this](const std::string& text) { showError("The 3D view cannot be shown.", text); };
         viewport_->onContextMenu = [this](double x, double y) {
-            context_ = buildContextMenu();
+            context_ = buildContextMenu(true);
             if (!context_->getItems().isEmpty())
                 context_->show(*viewport_, x, y);
         };
-        auto top = std::make_shared<VBox>();
-        top->getChildren().addAll(buildMenu(), buildTopBar());
-        root_->setTop(top);
-        root_->setLeft(buildTools());
+        top_ = std::make_shared<VBox>();
+        buildBars();
+        top_->getChildren().add(0, buildMenu());
+        root_->setTop(top_);
         tabs_ = std::make_shared<ToolBar>();
         tabs_->setVisible(false);
         tabs_->setManaged(false);
@@ -127,6 +129,7 @@ namespace sketch::app
                 viewport_->requestFocus();
             });
         };
+        editor_.writeText = [this](Vec2 pixel, const std::string& present, std::function<void(std::string)> done) { viewport_->write(pixel, present, std::move(done)); };
         editor_.confirm = [this](const std::string& question, std::function<void()> yes) {
             application::Platform::runLater([this, question, yes = std::move(yes)] {
                 Alert alert(Alert::AlertType::CONFIRMATION, question, ButtonType::YES, ButtonType::NO);
@@ -146,6 +149,7 @@ namespace sketch::app
             return animate(seconds) || moving;
         });
         editor_.onMotion = [this] { clock_->begin(); };
+        begin();
         update();
     }
 
@@ -182,12 +186,32 @@ namespace sketch::app
         return check(nameOf(kind), keys, [this, kind] { editor_.use(kind); }, [this, kind] { return editor_.toolKind() == kind; });
     }
 
+    namespace
+    {
+        /// A button of a toolbar has a frame only under the mouse, or while its tool is in hand.
+        void flat(ButtonBase& button)
+        {
+            const auto dress = [&button] {
+                const auto* toggle = dynamic_cast<const ToggleButton*>(&button);
+                const bool on = toggle != nullptr && toggle->isSelected(), under = button.isHover() && !button.isDisabled();
+                button.setStyle(on ? "-fx-background-color: derive(-fx-accent, 75%); -fx-border-color: -fx-accent; -fx-border-width: 1; -fx-background-radius: 2; -fx-border-radius: 2;"
+                                : under ? "-fx-background-color: derive(-fx-accent, 85%); -fx-border-color: derive(-fx-accent, 40%); -fx-border-width: 1; -fx-background-radius: 2; -fx-border-radius: 2;"
+                                        : "-fx-background-color: transparent; -fx-border-color: transparent; -fx-border-width: 1;");
+            };
+            button.hoverProperty().addListener([dress](const auto&, const bool&, const bool&) { dress(); });
+            if (auto* toggle = dynamic_cast<ToggleButton*>(&button))
+                toggle->selectedProperty().addListener([dress](const auto&, const bool&, const bool&) { dress(); });
+            dress();
+        }
+    }
+
     std::shared_ptr<ToggleButton> MainWindow::toolButton(ToolKind kind, const char* keys)
     {
         auto result = std::make_shared<ToggleButton>();
         result->setGraphic(iconFor(kind));
         result->setFocusTraversable(false);
-        result->setPadding(Insets(3));
+        result->setPadding(Insets(4));
+        flat(*result);
         result->setTooltip(std::make_shared<Tooltip>(std::string(nameOf(kind)) + (*keys != 0 ? std::string(" (") + keys + ")" : "")));
         result->setOnAction([this, kind] {
             editor_.use(kind);
@@ -201,9 +225,10 @@ namespace sketch::app
     std::shared_ptr<Button> MainWindow::button(Icon icon, const std::string& tip, std::function<void()> action, std::function<bool()> enabled)
     {
         auto result = std::make_shared<Button>();
-        result->setGraphic(iconFor(icon, 20));
+        result->setGraphic(iconFor(icon));
         result->setFocusTraversable(false);
-        result->setPadding(Insets(3));
+        result->setPadding(Insets(4));
+        flat(*result);
         result->setTooltip(std::make_shared<Tooltip>(tip));
         result->setOnAction([this, action = std::move(action)] {
             action();
@@ -241,7 +266,8 @@ namespace sketch::app
         recent_ = std::make_shared<Menu>("Open Recent");
         fillRecent();
         auto file = menuOf("_File", {item("New", "Shortcut+N", later([this] { newModel(); })), item("Open...", "Shortcut+O", later([this] { openModel(); })), recent_, line(),
-                                     item("Save", "Shortcut+S", later([this] { (void)save(); })), item("Save As...", "Shortcut+Shift+S", later([this] { (void)saveAs(); })), line(),
+                                     item("Save", "Shortcut+S", later([this] { (void)save(); })), item("Save As...", "Shortcut+Shift+S", later([this] { (void)saveAs(); })), item("Save A Copy As...", "", later([this] { saveCopy(); })), item("Save As Template...", "", [this] { saveTemplate(); }),
+                                     item("Revert", "", later([this] { revert(); }), [this] { return !path_.empty() && editor_.document.isModified(); }), line(), item("Import...", "", later([this] { import(); })),
                                      menuOf("Export", {item("Picture (PNG)...", "", later([this] { exports_->picture(path_); })), line(), item("Wavefront OBJ...", "", later([this] { exports_->obj(path_); })), item("glTF...", "", later([this] { exports_->gltf(path_); }))}), line(),
                                      item("Exit", "Shortcut+Q", later([this] {
                                               if (mayClose())
@@ -250,25 +276,27 @@ namespace sketch::app
 
         undoItem_ = item("Undo", "Shortcut+Z", [this] { editor_.undo(); }, [this] { return editor_.document.canUndo() || editor_.tool().isBusy(); });
         redoItem_ = item("Redo", "Shortcut+Y", [this] { editor_.redo(); }, [this] { return editor_.document.canRedo(); });
+        selectionMenu_ = std::make_shared<Menu>("No Selection");
+        selectionMenu_->setDisable(true);
         auto edit = menuOf("_Edit", {undoItem_, redoItem_, line(), item("Cut", "Shortcut+X", [this] { editor_.cutSelection(); }, selected), item("Copy", "Shortcut+C", [this] { editor_.copySelection(); update(); }, selected),
                                      item("Paste", "Shortcut+V", [this] { editor_.paste(); }, [this] { return editor_.canPaste(); }), item("Paste In Place", "", [this] { editor_.pasteInPlace(); }, [this] { return editor_.canPaste(); }),
                                      item("Delete", "", [this] { editor_.deleteSelection(); }, selected), item("Delete Guides", "", command(commands::deleteGuides), [this] { return !editor_.document.activeContent().guides.empty(); }), line(),
                                      item("Select All", "Shortcut+A", [this] { editor_.selectAll(); }), item("Select None", "Shortcut+T", [this] { editor_.selectNone(); }, selected), line(),
-                                     item("Hide", "", command([](Document& d) { commands::setHidden(d, true); }), selected), item("Unhide Selected", "", command([](Document& d) { commands::setHidden(d, false); }), selected),
-                                     item("Unhide All", "", command(commands::showAll)), item("Lock", "", command([](Document& d) { commands::setLocked(d, true); }), instances),
-                                     item("Unlock", "", command([](Document& d) { commands::setLocked(d, false); }), instances), line(), item("Make Component...", "G", later([this] { makeComponent(); }), selected),
-                                     item("Make Group", "", command([](Document& d) { (void)commands::makeInstance(d, Definition::Kind::Group); }), selected), item("Explode", "", command(commands::explode), [this] { return commands::canExplode(editor_.document); }),
-                                     menuOf("Intersect Faces", {item("With Model", "", [this] { intersectFaces(commands::With::Model); }, touching), item("With Selection", "", [this] { intersectFaces(commands::With::Selection); }, touching),
-                                                                item("With Context", "", [this] { intersectFaces(commands::With::Context); }, touching)}),
-                                     item("Close Group/Component", "", command([](Document& d) { d.close(); }), [this] { return !editor_.document.path().empty(); })});
+                                     item("Hide", "", [this] { hide(); }, selected),
+                                     menuOf("Unhide", {item("Selected", "", command([](Document& d) { commands::setHidden(d, false); }), selected), item("Last", "", [this] { unhideLast(); }, [this] { return !hiddenLast_.second.empty(); }), item("All", "", command(commands::showAll))}),
+                                     item("Lock", "", command([](Document& d) { commands::setLocked(d, true); }), instances),
+                                     menuOf("Unlock", {item("Selected", "", command([](Document& d) { commands::setLocked(d, false); }), instances), item("All", "", [this] { unlockAll(); })}), line(), item("Make Component...", "G", later([this] { makeComponent(); }), selected),
+                                     item("Make Group", "", command([](Document& d) { (void)commands::makeInstance(d, Definition::Kind::Group); }), selected),
+                                     item("Close Group/Component", "", command([](Document& d) { d.close(); }), [this] { return !editor_.document.path().empty(); }), line(), menuOf("Intersect Faces", {item("With Model", "", [this] { intersectFaces(commands::With::Model); }, touching), item("With Selection", "", [this] { intersectFaces(commands::With::Selection); }, touching),
+                                                                item("With Context", "", [this] { intersectFaces(commands::With::Context); }, touching)}), line(), selectionMenu_});
 
-        auto view = menuOf("_View", {menuOf("Edge Style", {styleItem("Edges", "", &Style::edges), styleItem("Back Edges", "K", &Style::backEdges), styleItem("Profiles", "", &Style::profiles), styleItem("Depth Cue", "", &Style::depthCue), styleItem("Extension", "", &Style::extension)}),
-                                     menuOf("Face Style", {styleItem("X-ray", "", &Style::xray), line(), faces("Wireframe", Style::Faces::Wireframe), faces("Hidden Line", Style::Faces::HiddenLine), faces("Shaded", Style::Faces::Shaded),
-                                                           faces("Shaded With Textures", Style::Faces::Textured), faces("Monochrome", Style::Faces::Monochrome)}),
-                                     line(), styleItem("Axes", "", &Style::showAxes), styleItem("Guides", "", &Style::showGuides), styleItem("Hidden Geometry", "", &Style::showHidden), styleItem("Section Planes", "", &Style::showSections),
-                                     styleItem("Section Cuts", "", &Style::sectionCuts), line(),
+        auto view = menuOf("_View", {barsMenu(), check("Scene Tabs", "", [] { settings::set("scene tabs", settings::get("scene tabs") == "off" ? "" : "off"); }, [] { return settings::get("scene tabs") != "off"; }), line(),
+                                     styleItem("Hidden Geometry", "", &Style::showHidden), styleItem("Section Planes", "", &Style::showSections), styleItem("Section Cuts", "", &Style::sectionCuts), styleItem("Axes", "", &Style::showAxes), styleItem("Guides", "", &Style::showGuides), line(),
                                      check("Shadows", "", [this] { editor_.document.adjust([](Model& m) { m.shadows.shown = !m.shadows.shown; }, true); }, [this] { return editor_.document.model().shadows.shown; }),
                                      check("Fog", "", [this] { editor_.document.adjust([](Model& m) { m.fog.shown = !m.fog.shown; }, true); }, [this] { return editor_.document.model().fog.shown; }), line(),
+                                     menuOf("Edge Style", {styleItem("Edges", "", &Style::edges), styleItem("Back Edges", "K", &Style::backEdges), styleItem("Profiles", "", &Style::profiles), styleItem("Depth Cue", "", &Style::depthCue), styleItem("Extension", "", &Style::extension)}),
+                                     menuOf("Face Style", {styleItem("X-ray", "", &Style::xray), line(), faces("Wireframe", Style::Faces::Wireframe), faces("Hidden Line", Style::Faces::HiddenLine), faces("Shaded", Style::Faces::Shaded),
+                                                           faces("Shaded With Textures", Style::Faces::Textured), faces("Monochrome", Style::Faces::Monochrome)}),
                                      menuOf("Component Edit", {surroundings("Hide Rest Of Model", &Surroundings::hideRest), surroundings("Hide Similar Components", &Surroundings::hideSimilar)}),
                                      menuOf("Animation", {item("Add Scene", "", [this] { addScene(); }), item("Update Scene", "", [this] { updateScene(scene_); }, [this] { return scene_ < editor_.document.model().scenes.size(); }),
                                                           item("Previous Scene", "Page_Up", [this] { goToScene((scene_ == NO_SCENE || scene_ == 0 ? editor_.document.model().scenes.size() : scene_) - 1); }, [this] { return !editor_.document.model().scenes.empty(); }),
@@ -277,19 +305,22 @@ namespace sketch::app
 
         auto camera = menuOf("_Camera", {item("Previous", "", [this] { editor_.previousView(); }, [this] { return editor_.hasPreviousView(); }), item("Next", "", [this] { editor_.nextView(); }, [this] { return editor_.hasNextView(); }), line(),
                                          menuOf("Standard Views", {viewItem("Top", StandardView::Top, "F2"), viewItem("Bottom", StandardView::Bottom), viewItem("Front", StandardView::Front, "F3"), viewItem("Back", StandardView::Back), viewItem("Left", StandardView::Left),
-                                                                   viewItem("Right", StandardView::Right, "F4"), viewItem("Iso", StandardView::Iso, "F5")}),
-                                         check("Parallel Projection", "", [this] { editor_.setPerspective(false); }, [this] { return !editor_.camera().perspective; }), check("Perspective", "", [this] { editor_.setPerspective(true); }, [this] { return editor_.camera().perspective; }),
-                                         item("Field of View...", "", [this] { askFieldOfView(); }, [this] { return editor_.camera().perspective; }), line(),
-                                         toolItem(ToolKind::Orbit, "O"), toolItem(ToolKind::Pan, "H"), toolItem(ToolKind::Zoom, "Z"), toolItem(ToolKind::ZoomWindow, "Shortcut+Shift+W"), item("Zoom Extents", "Shift+Z", [this] { editor_.zoomExtents(); }), line(),
+                                                                   viewItem("Right", StandardView::Right, "F4"), viewItem("Iso", StandardView::Iso, "F5")}), line(),
+                                         check("Parallel Projection", "", [this] { editor_.setPerspective(false); }, [this] { return !editor_.camera().perspective; }), check("Perspective", "", [this] { editor_.setPerspective(true); }, [this] { return editor_.camera().perspective && !editor_.camera().twoPoint; }),
+                                         check("Two-Point Perspective", "", [this] { editor_.setTwoPoint(); }, [this] { return editor_.camera().perspective && editor_.camera().twoPoint; }), line(),
+                                         toolItem(ToolKind::Orbit, "O"), toolItem(ToolKind::Pan, "H"), toolItem(ToolKind::Zoom, "Z"),
+                                         item("Field of View...", "", [this] { askFieldOfView(); }, [this] { return editor_.camera().perspective; }), toolItem(ToolKind::ZoomWindow, "Shortcut+Shift+W"), item("Zoom Extents", "Shortcut+Shift+E", [this] { editor_.zoomExtents(); }), line(),
                                          toolItem(ToolKind::PositionCamera, ""), toolItem(ToolKind::Walk, ""), toolItem(ToolKind::LookAround, "")});
 
-        auto draw = menuOf("_Draw", {toolItem(ToolKind::Line, "L"), toolItem(ToolKind::Arc, "A"), toolItem(ToolKind::Freehand, ""), line(), toolItem(ToolKind::Rectangle, "R"), toolItem(ToolKind::Circle, "C"), toolItem(ToolKind::Polygon, "")});
-        auto tools = menuOf("_Tools", {toolItem(ToolKind::Select, "Space"), toolItem(ToolKind::Eraser, "E"), toolItem(ToolKind::PaintBucket, "B"), line(), toolItem(ToolKind::Move, "M"), toolItem(ToolKind::Rotate, "Q"), toolItem(ToolKind::Scale, "S"), line(), toolItem(ToolKind::PushPull, "P"), toolItem(ToolKind::FollowMe, ""), toolItem(ToolKind::Offset, "F"), line(),
-                                       toolItem(ToolKind::TapeMeasure, "T"), toolItem(ToolKind::Protractor, ""), toolItem(ToolKind::Axes, ""), line(), toolItem(ToolKind::Dimension, ""), toolItem(ToolKind::Text, ""), line(), toolItem(ToolKind::SectionPlane, ""), line(), toolItem(ToolKind::OuterShell, ""),
-                                       menuOf("Solid Tools", {toolItem(ToolKind::Intersect, ""), toolItem(ToolKind::Union, ""), toolItem(ToolKind::Subtract, ""), toolItem(ToolKind::Trim, ""), toolItem(ToolKind::Split, "")})});
+        auto draw = menuOf("_Draw", {toolItem(ToolKind::Line, "L"), toolItem(ToolKind::Arc, "A"), toolItem(ToolKind::Freehand, ""), line(), toolItem(ToolKind::Rectangle, "R"), toolItem(ToolKind::Circle, "C"), toolItem(ToolKind::Polygon, ""), line(),
+                                     menuOf("Sandbox", {item("From Contours", "", [this] { groundFromContours(); }, selected), toolItem(ToolKind::FromScratch, "")})});
+        auto tools = menuOf("_Tools", {toolItem(ToolKind::Select, "Space"), toolItem(ToolKind::Eraser, "E"), toolItem(ToolKind::PaintBucket, "B"), line(), toolItem(ToolKind::Move, "M"), toolItem(ToolKind::Rotate, "Q"), toolItem(ToolKind::Scale, "S"), line(), toolItem(ToolKind::PushPull, "P"), toolItem(ToolKind::FollowMe, ""), toolItem(ToolKind::Offset, "F"), line(), toolItem(ToolKind::OuterShell, ""),
+                                       menuOf("Solid Tools", {toolItem(ToolKind::Intersect, ""), toolItem(ToolKind::Union, ""), toolItem(ToolKind::Subtract, ""), toolItem(ToolKind::Trim, ""), toolItem(ToolKind::Split, "")}), line(),
+                                       toolItem(ToolKind::TapeMeasure, "T"), toolItem(ToolKind::Protractor, ""), toolItem(ToolKind::Axes, ""), line(), toolItem(ToolKind::Dimension, ""), toolItem(ToolKind::Text, ""), item("3D Text...", "", later([this] { placeText(); })), line(), toolItem(ToolKind::SectionPlane, ""), line(),
+                                       menuOf("Sandbox", {toolItem(ToolKind::Smoove, ""), toolItem(ToolKind::Stamp, ""), toolItem(ToolKind::Drape, ""), toolItem(ToolKind::AddDetail, ""), toolItem(ToolKind::FlipEdge, "")})});
         auto window = menuOf("_Window", {panelItem(PanelKind::ModelInfo, "Model Info"), panelItem(PanelKind::EntityInfo, "Entity Info", "Shortcut+I"), line(), panelItem(PanelKind::Materials, "Materials"), panelItem(PanelKind::Components, "Components"),
-                                         panelItem(PanelKind::Styles, "Styles"), panelItem(PanelKind::Layers, "Layers"), panelItem(PanelKind::Outliner, "Outliner"), panelItem(PanelKind::Scenes, "Scenes"), panelItem(PanelKind::Shadows, "Shadows"), panelItem(PanelKind::Fog, "Fog"),
-                                         panelItem(PanelKind::SoftenEdges, "Soften Edges"), line(), item("Hide Dialogs", "", [this] {
+                                         panelItem(PanelKind::Styles, "Styles"), line(), panelItem(PanelKind::Layers, "Layers"), panelItem(PanelKind::Outliner, "Outliner"), panelItem(PanelKind::Scenes, "Scenes"), line(), panelItem(PanelKind::Shadows, "Shadows"), panelItem(PanelKind::Fog, "Fog"),
+                                         panelItem(PanelKind::SoftenEdges, "Soften Edges"), line(), item("Preferences...", "", later([this] { askPreferences(); })), item("Hide Dialogs", "", [this] {
                                              for (const auto& [kind, one] : panels_)
                                                  one->hide();
                                              update();
@@ -297,57 +328,22 @@ namespace sketch::app
         auto help = menuOf("_Help", {item("About CNA Sketch", "", later([this] { showAbout(); }))});
         auto bar = std::make_shared<MenuBar>();
         bar->getMenus().addAll(std::vector<std::shared_ptr<Menu>>{file, edit, view, camera, draw, tools, window, help});
+        shortcuts_ = shortcuts::of(*bar, {recent_, selectionMenu_});
+        shortcuts::load(shortcuts_);
+        showShortcuts();
         return bar;
     }
 
-    std::shared_ptr<Node> MainWindow::buildTools()
+    void MainWindow::showShortcuts()
     {
-        auto bar = std::make_shared<VBox>(2);
-        bar->setPadding(Insets(4));
-        bar->setStyle("-fx-background-color: derive(-fx-base, 20%); -fx-border-color: transparent derive(-fx-base, -15%) transparent transparent;");
-        const std::vector<std::vector<std::pair<ToolKind, const char*>>> groups{
-            {{ToolKind::Select, "Space"}, {ToolKind::Eraser, "E"}, {ToolKind::PaintBucket, "B"}},
-            {{ToolKind::Line, "L"}, {ToolKind::Freehand, ""}, {ToolKind::Rectangle, "R"}, {ToolKind::Polygon, ""}, {ToolKind::Circle, "C"}, {ToolKind::Arc, "A"}},
-            {{ToolKind::Move, "M"}, {ToolKind::PushPull, "P"}, {ToolKind::Rotate, "Q"}, {ToolKind::FollowMe, ""}, {ToolKind::Scale, "S"}, {ToolKind::Offset, "F"}},
-            {{ToolKind::TapeMeasure, "T"}, {ToolKind::Dimension, ""}, {ToolKind::Protractor, ""}, {ToolKind::Text, ""}, {ToolKind::Axes, ""}, {ToolKind::SectionPlane, ""}},
-            {{ToolKind::Orbit, "O"}, {ToolKind::Pan, "H"}, {ToolKind::Zoom, "Z"}, {ToolKind::ZoomWindow, "Ctrl+Shift+W"}, {ToolKind::PositionCamera, ""}, {ToolKind::LookAround, ""}, {ToolKind::Walk, ""}},
-        };
-        for (std::size_t g = 0; g < groups.size(); ++g)
+        for (const auto& [kind, all] : toolButtons_)
         {
-            if (g != 0)
-                bar->getChildren().add(std::make_shared<Separator>());
-            for (std::size_t i = 0; i < groups[g].size(); i += 2)
-            {
-                auto row = std::make_shared<HBox>(2);
-                for (std::size_t k = i; k < std::min(i + 2, groups[g].size()); ++k)
-                    row->getChildren().add(toolButton(groups[g][k].first, groups[g][k].second));
-                bar->getChildren().add(row);
-            }
+            const std::string name = nameOf(kind);
+            const auto same = std::ranges::find_if(shortcuts_, [&](const Shortcut& one) { return one.path.ends_with("/" + name); });
+            const std::string keys = same == shortcuts_.end() || same->now.isNull() ? "" : " (" + same->now.getDisplayText() + ")";
+            for (const auto& one : all)
+                one->getTooltip()->setText(name + keys);
         }
-        return bar;
-    }
-
-    std::shared_ptr<Node> MainWindow::buildTopBar()
-    {
-        const auto later = [](std::function<void()> action) { return [action = std::move(action)] { application::Platform::runLater(action); }; };
-        auto bar = std::make_shared<ToolBar>();
-        const auto separator = [] { return std::make_shared<Separator>(Orientation::VERTICAL); };
-        const auto face = [this](Icon icon, const std::string& name, const std::function<void(Style&)>& change) { return button(icon, name, [this, name, change] { changeStyle(name, change); }); };
-        bar->getItems().addAll(std::vector<std::shared_ptr<Node>>{
-            button(Icon::New, "New (Ctrl+N)", later([this] { newModel(); })), button(Icon::Open, "Open (Ctrl+O)", later([this] { openModel(); })), button(Icon::Save, "Save (Ctrl+S)", later([this] { (void)save(); })), separator(),
-            button(Icon::Undo, "Undo (Ctrl+Z)", [this] { editor_.undo(); }, [this] { return editor_.document.canUndo() || editor_.tool().isBusy(); }), button(Icon::Redo, "Redo (Ctrl+Y)", [this] { editor_.redo(); }, [this] { return editor_.document.canRedo(); }),
-            button(Icon::Cut, "Cut (Ctrl+X)", [this] { editor_.cutSelection(); }, [this] { return !editor_.document.selection().empty(); }), button(Icon::Copy, "Copy (Ctrl+C)", [this] { editor_.copySelection(); update(); }, [this] { return !editor_.document.selection().empty(); }),
-            button(Icon::Paste, "Paste (Ctrl+V)", [this] { editor_.paste(); }, [this] { return editor_.canPaste(); }), button(Icon::Delete, "Delete (Del)", [this] { editor_.deleteSelection(); }, [this] { return !editor_.document.selection().empty(); }), separator(),
-            button(Icon::Previous, "Previous view", [this] { editor_.previousView(); }, [this] { return editor_.hasPreviousView(); }), button(Icon::Next, "Next view", [this] { editor_.nextView(); }, [this] { return editor_.hasNextView(); }),
-            button(Icon::ZoomExtents, "Zoom Extents (Shift+Z)", [this] { editor_.zoomExtents(); }), separator(), button(Icon::Iso, "Iso", [this] { editor_.look(StandardView::Iso); }), button(Icon::Top, "Top", [this] { editor_.look(StandardView::Top); }),
-            button(Icon::Front, "Front", [this] { editor_.look(StandardView::Front); }), button(Icon::Right, "Right", [this] { editor_.look(StandardView::Right); }), button(Icon::Back, "Back", [this] { editor_.look(StandardView::Back); }),
-            button(Icon::Left, "Left", [this] { editor_.look(StandardView::Left); }), separator(),
-            button(Icon::Component, "Make Component (G)", later([this] { makeComponent(); }), [this] { return !editor_.document.selection().empty(); }), separator(), face(Icon::XRay, "X-ray", [](Style& s) { s.xray = !s.xray; }),
-            face(Icon::Wireframe, "Wireframe", [](Style& s) { s.faces = Style::Faces::Wireframe; }), face(Icon::HiddenLine, "Hidden Line", [](Style& s) { s.faces = Style::Faces::HiddenLine; }), face(Icon::Shaded, "Shaded", [](Style& s) { s.faces = Style::Faces::Shaded; }),
-            face(Icon::Textured, "Shaded With Textures", [](Style& s) { s.faces = Style::Faces::Textured; }), face(Icon::Monochrome, "Monochrome", [](Style& s) { s.faces = Style::Faces::Monochrome; }), separator(),
-            button(Icon::Shadows, "Shadows", [this] { editor_.document.adjust([](Model& m) { m.shadows.shown = !m.shadows.shown; }, true); }), separator(),
-            toolButton(ToolKind::OuterShell, ""), toolButton(ToolKind::Intersect, ""), toolButton(ToolKind::Union, ""), toolButton(ToolKind::Subtract, ""), toolButton(ToolKind::Trim, ""), toolButton(ToolKind::Split, "")});
-        return bar;
     }
 
     std::shared_ptr<Node> MainWindow::buildStatus()
@@ -370,13 +366,13 @@ namespace sketch::app
         return bar;
     }
 
-    std::shared_ptr<ContextMenu> MainWindow::buildContextMenu()
+    std::shared_ptr<ContextMenu> MainWindow::buildContextMenu(bool pointed)
     {
         auto menu = std::make_shared<ContextMenu>();
         // What is clicked is meant, unless it belongs to what is selected already.
-        const auto hit = editor_.view().pick(editor_.mouse());
+        const auto hit = pointed ? editor_.view().pick(editor_.mouse()) : std::nullopt;
         if (hit && !editor_.document.isSelected(*hit))
-            editor_.document.select({*hit});
+            editor_.document.select(hit->kind == Entity::Kind::Edge && !editor_.document.model().style.showHidden ? wholeOf(editor_.document.activeContent().mesh, *hit) : Selection{*hit});
         const auto add = [&](const std::string& text, std::function<void()> action) {
             auto entry = std::make_shared<MenuItem>(text);
             entry->setOnAction([action = std::move(action)] { action(); });
@@ -421,15 +417,29 @@ namespace sketch::app
         const Definition& content = document.activeContent();
         const Selection& selection = document.selection();
         const auto edges = document.selected(Entity::Kind::Edge), faces = document.selected(Entity::Kind::Face), instances = document.selected(Entity::Kind::Instance), sections = document.selected(Entity::Kind::Section);
+        const auto submenu = [&](const std::string& name, const std::vector<std::pair<std::string, std::function<void()>>>& items) {
+            auto sub = std::make_shared<Menu>(name);
+            for (const auto& [text, action] : items)
+            {
+                auto entry = std::make_shared<MenuItem>(text);
+                entry->setOnAction(action);
+                sub->getItems().add(entry);
+            }
+            menu->getItems().add(sub);
+        };
+        const auto ask = [this](std::function<void()> what) { return [what = std::move(what)] { application::Platform::runLater(what); }; };
         if (!selection.empty())
         {
             add("Entity Info", [this] { panel(PanelKind::EntityInfo).show(); });
             add("Erase", [this] { editor_.deleteSelection(); });
-            add("Hide", command([](Document& d) { commands::setHidden(d, true); }));
+            add("Hide", [this] { hide(); });
         }
+        const auto makeThem = [&] {
+            add("Make Component...", [this] { application::Platform::runLater([this] { makeComponent(); }); });
+            add("Make Group", command([](Document& d) { (void)commands::makeInstance(d, Definition::Kind::Group); }));
+        };
         if (!instances.empty())
         {
-            separate();
             const Id first = *instances.begin();
             const bool locked = content.instances[first].locked, group = document.model().definition(content.instances[first].definition).kind == Definition::Kind::Group;
             add(locked ? "Unlock" : "Lock", command([locked](Document& d) { commands::setLocked(d, !locked); }));
@@ -437,6 +447,9 @@ namespace sketch::app
                 add(group ? "Edit Group" : "Edit Component", command([first](Document& d) { d.open(first); }));
             if (commands::canExplode(document))
                 add("Explode", command(commands::explode));
+            if (edges.empty() && faces.empty())
+                makeThem();
+            separate();
             if (instances.size() == 1 && !locked)
                 add("Change Axes", [this, first] { editor_.use(std::make_unique<AxesTool>(editor_, first), ToolKind::Axes); });
             if (!group)
@@ -445,36 +458,97 @@ namespace sketch::app
                 add("Unglue", command([](Document& d) { commands::setGlued(d, false); }));
             else if (commands::canGlue(document))
                 add("Glue to Face", command([](Document& d) { commands::setGlued(d, true); }));
+            if (commands::canResetScale(document))
+                add("Reset Scale", command(commands::resetScale));
+            if (commands::canResetSkew(document))
+                add("Reset Skew", command(commands::resetSkew));
         }
-        if (!selection.empty())
+        if (!edges.empty() || !faces.empty())
         {
             separate();
-            add("Make Component...", [this] { application::Platform::runLater([this] { makeComponent(); }); });
-            add("Make Group", command([](Document& d) { (void)commands::makeInstance(d, Definition::Kind::Group); }));
-            auto flip = std::make_shared<Menu>("Flip Along");
-            for (int axis = 0; axis < 3; ++axis)
-            {
-                static constexpr const char* names[] = {"Red Axis", "Green Axis", "Blue Axis"};
-                auto entry = std::make_shared<MenuItem>(names[axis]);
-                entry->setOnAction([this, axis] {
-                    editor_.tool().cancel();
-                    commands::flip(editor_.document, axis, editor_.axes());
-                });
-                flip->getItems().add(entry);
-            }
-            menu->getItems().add(flip);
+            const auto reach = [this](commands::Reach how) { return [this, how] { editor_.document.select(commands::extended(editor_.document, how)); }; };
+            std::vector<std::pair<std::string, std::function<void()>>> more;
+            if (!faces.empty())
+                more.emplace_back("Bounding Edges", reach(commands::Reach::BoundingEdges));
+            more.insert(more.end(), {{"Connected Faces", reach(commands::Reach::ConnectedFaces)}, {"All Connected", reach(commands::Reach::AllConnected)}, {"All on Same Layer", reach(commands::Reach::SameLayer)}, {"All With Same Material", reach(commands::Reach::SameMaterial)}});
+            submenu("Select", more);
         }
         if (!faces.empty())
         {
-            separate();
+            const Id first = *faces.begin();
+            const FaceLook look = content.mesh.faces[first].look;
+            submenu("Area", {{"Selection", ask([this] { showArea("The selected faces", commands::areaOfSelection(editor_.document)); })},
+                             {"Layer", ask([this, layer = look.layer] { showArea("All faces on layer \"" + editor_.document.model().layers[layer].name + "\"", commands::areaOnLayer(editor_.document, layer)); })},
+                             {"Material", ask([this, material = look.front] {
+                                  showArea(material == NONE ? "All sides of faces without a material" : "All sides of faces with \"" + editor_.document.model().materials[material].name + "\"", commands::areaOf(editor_.document.model(), material));
+                              })}});
+        }
+        if (!edges.empty() && faces.empty())
+        {
+            const std::set<Id> curves = [&] {
+                std::set<Id> some;
+                for (const Id e : edges)
+                    if (content.mesh.edges[e].curve != NONE)
+                        some.insert(content.mesh.edges[e].curve);
+                return some;
+            }();
+            const bool soft = std::ranges::all_of(edges, [&](Id e) { return content.mesh.edges[e].soft; });
+            add(soft ? "Unsoften" : "Soften", command([soft](Document& d) { commands::setSoft(d, !soft); }));
+            if (curves.empty())
+                add("Divide...", [this] {
+                    editor_.askText("How many pieces of each edge?", "2", [this](const std::string& text) {
+                        if (const auto parts = parseNumber(text); parts && *parts >= 2 && *parts <= 1000)
+                            commands::divide(editor_.document, static_cast<int>(*parts));
+                        else
+                            showStatus("The number of pieces is from 2 to 1000.");
+                    });
+                });
+            else
+            {
+                const auto kinds = [&](auto... kind) { return std::ranges::any_of(curves, [&](Id curve) { return ((content.mesh.curves[curve].kind == kind) || ...); }); };
+                if (kinds(Curve::Kind::Arc, Curve::Kind::Circle, Curve::Kind::Polygon))
+                    add("Point at Center", command([](Document& d) { (void)commands::markCenters(d); }));
+                add("Explode Curve", command(commands::explodeCurves));
+                if (kinds(Curve::Kind::Arc, Curve::Kind::Circle))
+                    add("Convert to Polygon", command(commands::convertToPolygons));
+            }
+        }
+        if (edges.size() + faces.size() > (instances.empty() ? 1U : 0U))
+            makeThem();
+        if (faces.size() == 1 && instances.empty())
+        {
+            const Plane plane = editor_.document.activeTransform().plane(content.mesh.faces[*faces.begin()].plane);
+            add("Align View", [this, plane] { editor_.lookAt(plane); });
+            add("Align Axes", [this, plane] {
+                editor_.tool().cancel();
+                commands::setAxes(editor_.document, frameOn(plane.project(editor_.document.model().axes.t), plane.normal));
+            });
+        }
+        if (!faces.empty())
+        {
             add("Reverse Faces", command(commands::reverseFaces));
             if (faces.size() == 1)
                 add("Orient Faces", command(commands::orientFaces));
-            const auto side = editor_.sideAt(editor_.mouse());
+        }
+        if (!instances.empty() || selection.size() > 1)
+        {
+            std::vector<std::pair<std::string, std::function<void()>>> axes;
+            for (const auto& [name, axis] : {std::pair{"Red Axis", 0}, {"Green Axis", 1}, {"Blue Axis", 2}})
+                axes.emplace_back(name, [this, axis] {
+                    editor_.tool().cancel();
+                    commands::flip(editor_.document, axis, editor_.axes());
+                });
+            submenu("Flip Along", axes);
+        }
+        if (!faces.empty())
+        {
+            const auto side = pointed ? editor_.sideAt(editor_.mouse()) : std::nullopt;
             if (faces.size() == 1 && side && side->face == *faces.begin())
             {
                 const FaceLook& look = content.mesh.faces[side->face].look;
                 const Id material = side->back ? look.back : look.front;
+                if (material != NONE)
+                    separate();
                 if (commands::texturedMaterial(document, *side) != NONE)
                 {
                     auto texture = std::make_shared<Menu>("Texture");
@@ -489,8 +563,16 @@ namespace sketch::app
                             editor_.tell("The picture of this texture cannot be read.");
                     });
                 }
-                if (material != NONE)
-                    add("Select All With This Material", [this, material] { editor_.document.select(commands::havingMaterial(editor_.document, material)); });
+                if (commands::isShared(document, material))
+                    add("Make Unique Material", [this, material] {
+                        editor_.tool().cancel();
+                        if (const Id own = commands::makeUniqueMaterial(editor_.document, material); own != NONE)
+                        {
+                            editor_.choosePaint(own);
+                            panel(PanelKind::Materials).show();
+                            panel(PanelKind::Materials).showEditing();
+                        }
+                    });
             }
         }
         if (canIntersect())
@@ -505,7 +587,7 @@ namespace sketch::app
             }
             menu->getItems().add(meet);
         }
-        if (selection.empty() && editor_.isOnAxes(editor_.mouse()))
+        if (pointed && selection.empty() && editor_.isOnAxes(editor_.mouse()))
         {
             separate();
             add("Place Axes", [this] { editor_.use(ToolKind::Axes); });
@@ -514,7 +596,7 @@ namespace sketch::app
             add("Align View", [this] { editor_.look(StandardView::Top); });
             add("Hide Axes", [this] { changeStyle("Axes", [](Style& style) { style.showAxes = false; }); });
         }
-        if (!edges.empty() || !faces.empty())
+        if (edges.size() + faces.size() > 1)
             add("Soften Edges...", [this] { panel(PanelKind::SoftenEdges).show(); });
         if (!sections.empty())
         {
@@ -523,6 +605,15 @@ namespace sketch::app
             const bool active = content.sections[first].active;
             add(active ? "Do Not Cut" : "Active Cut", command([first, active](Document& d) { commands::activateSection(d, active ? NONE : first); }));
             add("Reverse", command(commands::reverseSections));
+            if (sections.size() == 1)
+            {
+                add("Align View", [this, plane = document.activeTransform().plane(content.sections[first].plane)] { editor_.lookAt(plane, true); });
+                add("Create Group from Slice", [this, first] {
+                    editor_.tool().cancel();
+                    if (commands::groupFromSlice(editor_.document, first) == NONE)
+                        editor_.tell("The section plane cuts nothing.");
+                });
+            }
         }
         separate();
         if (!document.path().empty())
@@ -536,6 +627,41 @@ namespace sketch::app
             });
         add("Zoom Extents", [this] { editor_.zoomExtents(); });
         return menu;
+    }
+
+    void MainWindow::fillSelectionMenu()
+    {
+        const Document& document = editor_.document;
+        const std::pair now{document.revision(), document.selectionRevision()};
+        if (now == selectionShown_)
+            return;
+        selectionShown_ = now;
+        const Selection& selection = document.selection();
+        std::string name = "No Selection";
+        if (selection.size() > 1)
+            name = std::to_string(selection.size()) + " Entities";
+        else if (selection.size() == 1)
+            switch (const Entity one = *selection.begin(); one.kind)
+            {
+            case Entity::Kind::Edge: name = "Edge"; break;
+            case Entity::Kind::Face: name = "Face"; break;
+            case Entity::Kind::Instance: name = document.model().definition(document.activeContent().instances[one.id].definition).kind == Definition::Kind::Group ? "Group" : "Component"; break;
+            case Entity::Kind::Guide: name = "Guide"; break;
+            case Entity::Kind::Note: name = "Text"; break;
+            case Entity::Kind::Dimension: name = "Dimension"; break;
+            case Entity::Kind::Section: name = "Section Plane"; break;
+            }
+        selectionMenu_->setText(name);
+        selectionMenu_->setDisable(selection.empty());
+        selectionMenu_->getItems().clear();
+        if (selection.empty() || document.isRunning())
+            return;
+        const auto menu = buildContextMenu(false);
+        std::vector<std::shared_ptr<MenuItem>> items;
+        for (const auto& one : menu->getItems())
+            items.push_back(one);
+        menu->getItems().clear();
+        selectionMenu_->getItems().addAll(items);
     }
 
     bool MainWindow::canIntersect() const { return !editor_.document.selected(Entity::Kind::Face).empty() || !editor_.document.selected(Entity::Kind::Instance).empty(); }
@@ -603,6 +729,16 @@ namespace sketch::app
         viewport_->requestFocus();
     }
 
+    void MainWindow::showArea(const std::string& of, double area)
+    {
+        Alert alert(Alert::AlertType::INFORMATION, of + ": " + formatArea(area, editor_.units()));
+        alert.initOwner(&stage_);
+        alert.setTitle("Area");
+        alert.setHeaderText("");
+        (void)alert.showAndWait();
+        viewport_->requestFocus();
+    }
+
     void MainWindow::askFieldOfView()
     {
         editor_.askText("Field of view, in degrees", formatNumber(editor_.camera().fieldOfView, 1), [this](const std::string& text) {
@@ -642,9 +778,10 @@ namespace sketch::app
                 tabButtons_.push_back(tab);
                 tabs_->getItems().add(tab);
             }
-            tabs_->setVisible(!scenes.empty());
-            tabs_->setManaged(!scenes.empty());
         }
+        const bool shown = !scenes.empty() && settings::get("scene tabs") != "off";
+        tabs_->setVisible(shown);
+        tabs_->setManaged(shown);
         for (std::size_t i = 0; i < tabButtons_.size(); ++i)
             tabButtons_[i]->setSelected(i == scene_);
     }
@@ -762,6 +899,13 @@ namespace sketch::app
                 (void)editor_.key(code == KeyCode::SHIFT ? Key::Shift : code == KeyCode::CONTROL ? Key::Ctrl : Key::Alt, true, modifiers);
             return;
         }
+        // What many programs on Windows understand, too.
+        if (code == KeyCode::BACK_SPACE && event.isAltDown() && !event.isShortcutDown())
+        {
+            event.consume();
+            editor_.undo();
+            return;
+        }
         if (event.isShortcutDown() || event.isAltDown())
         {
             editor_.shortcut();
@@ -799,13 +943,21 @@ namespace sketch::app
         else if (code == KeyCode::DELETE)
         {
             event.consume();
-            editor_.deleteSelection();
+            if (event.isShiftDown())
+                editor_.cutSelection();
+            else
+                editor_.deleteSelection();
         }
         else if (code == KeyCode::LEFT || code == KeyCode::RIGHT || code == KeyCode::UP || code == KeyCode::DOWN)
         {
             // Never to the buttons, which would take the focus.
             event.consume();
             (void)editor_.key(code == KeyCode::LEFT ? Key::Left : code == KeyCode::RIGHT ? Key::Right : code == KeyCode::UP ? Key::Up : Key::Down, true, modifiers);
+        }
+        else if (typed_.empty() && code == KeyCode::Z && event.isShiftDown())
+        {
+            event.consume();
+            editor_.zoomExtents();
         }
         else if (!typed_.empty() && (code.isLetterKey() || code == KeyCode::SPACE))
             event.consume(); // a unit is being typed, not the shortcut of a tool
@@ -889,6 +1041,8 @@ namespace sketch::app
         updateMeasure();
         updateTitle();
         showTabs();
+        showLayers();
+        fillSelectionMenu();
         for (const auto& [kind, one] : panels_)
             one->refresh();
         updating_ = false;
@@ -973,7 +1127,29 @@ namespace sketch::app
         scene_ = NO_SCENE;
         editor_.paint = NONE;
         editor_.surroundings = {};
+        hiddenLast_ = {NONE, {}};
         editor_.use(ToolKind::Select);
+    }
+
+    void MainWindow::begin()
+    {
+        if (beginWithTemplate())
+            return;
+        const bool empty = settings::get("start") == "empty";
+        Model model = empty ? Model() : library::startModel();
+        const std::string unit = settings::get("units");
+        for (const auto length : {Units::Length::Millimeters, Units::Length::Centimeters, Units::Length::Meters, Units::Length::Inches, Units::Length::Feet, Units::Length::FeetAndInches})
+            if (unit == nameOf(length))
+                model.units = usualUnits(length);
+        Camera camera;
+        if (!empty)
+        {
+            // Low enough to see the horizon.
+            camera.eye = {6700, -6100, 2700};
+            camera.target = {800, 800, 1000};
+        }
+        editor_.document.replace(std::move(model));
+        editor_.setCamera(camera);
     }
 
     void MainWindow::newModel()
@@ -982,8 +1158,7 @@ namespace sketch::app
             return;
         path_.clear();
         reset();
-        editor_.document.replace(Model());
-        editor_.setCamera(Camera());
+        begin();
         update();
     }
 

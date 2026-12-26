@@ -6,6 +6,8 @@
 #include <tuple>
 
 #include "core/Library.hpp"
+
+#include "core/Commands.hpp"
 #include "core/Openings.hpp"
 
 namespace sketch::library
@@ -576,5 +578,21 @@ namespace sketch::library
             return some;
         }();
         return all;
+    }
+
+    Model startModel()
+    {
+        Document document;
+        document.begin("Start");
+        Style& style = document.change().style;
+        style.sky = {118, 192, 244, 255};
+        style.background = {222, 236, 247, 255};
+        style.ground = {155, 188, 146, 255};
+        style.showGround = true;
+        style.profiles = false;
+        style.back = {172, 178, 208, 255};
+        (void)commands::insert(document, commands::clipOf(person(), "Standing Person"), Transform::translation({420, 420, 0}));
+        document.commit();
+        return document.model();
     }
 }

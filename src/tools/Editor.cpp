@@ -152,6 +152,7 @@ namespace sketch
 
     void Editor::orbit(Vec2 from, Vec2 to, bool roll)
     {
+        camera_ = camera_.withThreePoints();
         Camera next = camera_;
         const Vec2 d = to - from;
         const double turn = -d.x / size_.x * 2 * std::numbers::pi, tilt = -d.y / size_.y * std::numbers::pi;
@@ -220,6 +221,7 @@ namespace sketch
         const Vec3 forward = camera_.forward(), right = camera_.right(), up = camera_.upward();
         Camera next = camera_;
         const auto corners = box.corners();
+        next.shift = 0;
         const double room = 1.08; // a little air around
         if (!camera_.perspective)
         {
@@ -276,6 +278,7 @@ namespace sketch
             const Vec3 forward = camera_.forward();
             next.eye = at - forward * (depth * factor);
             next.target = at;
+            next.shift = 0;
         }
         else
         {
@@ -297,8 +300,19 @@ namespace sketch
 
     void Editor::setPerspective(bool perspective)
     {
-        if (camera_.perspective == perspective)
+        if (camera_.perspective == perspective && !camera_.twoPoint)
             return;
+        if (camera_.twoPoint)
+        {
+            const Camera whole = camera_.withThreePoints();
+            if (perspective)
+            {
+                setCamera(whole, true);
+                return;
+            }
+            rememberView();
+            camera_ = whole;
+        }
         Camera next = camera_;
         const double half = std::tan(camera_.fieldOfView * std::numbers::pi / 360);
         next.perspective = perspective;
@@ -308,6 +322,38 @@ namespace sketch
         else
             next.eye = next.target - camera_.forward() * std::max(1.0, camera_.height / 2 / half);
         setCamera(next, true);
+    }
+
+    void Editor::setTwoPoint()
+    {
+        if (!camera_.perspective)
+            setPerspective(true);
+        if (const auto next = camera_.withTwoPoints())
+            setCamera(*next, true);
+        else
+            tell("Two-point perspective needs a view that is not from straight above or below.");
+    }
+
+    void Editor::lookAt(const Plane& plane, bool atFront)
+    {
+        Vec3 direction = -plane.normal;
+        // From the side on which the viewer is already.
+        if (!atFront && dot(camera_.eye - plane.project(camera_.eye), plane.normal) < 0 && camera_.perspective)
+            direction = -direction;
+        const Box box = document.model().bounds(Model::ROOT, true);
+        const Vec3 before = camera_.upward();
+        rememberView();
+        Camera next = camera_.withThreePoints();
+        next.target = box.isEmpty() ? Vec3{} : box.center();
+        next.eye = next.target - direction * std::max(1000.0, distance(next.eye, next.target));
+        next.up = std::abs(direction.z) > 0.999 ? (std::abs(before.x) > std::abs(before.y) ? Vec3{std::copysign(1.0, before.x), 0, 0} : Vec3{0, std::copysign(1.0, before.y), 0}) : Z_AXIS;
+        const Camera start = camera_;
+        camera_ = next;
+        zoomExtents();
+        viewsBefore_.pop_back(); // the step between is nothing to return to
+        const Camera end = flight_ ? flight_->to : camera_;
+        camera_ = start;
+        flyTo(end);
     }
 
     void Editor::look(StandardView view)
@@ -327,6 +373,8 @@ namespace sketch
         const Box box = document.model().bounds(Model::ROOT, true);
         const double away = std::max(1000.0, distance(camera_.eye, camera_.target));
         Camera next = camera_;
+        next.twoPoint = false;
+        next.shift = 0;
         next.target = box.isEmpty() ? Vec3{} : box.center();
         next.eye = next.target - direction * away;
         next.up = up;

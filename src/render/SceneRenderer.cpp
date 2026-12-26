@@ -168,6 +168,10 @@ namespace sketch
             behind.setCullModeProperty(gfx::CullMode::None);
             behind.setSlopeScaleDepthBiasProperty(1.5F);
             behind.setDepthBiasProperty(0.000002F);
+            // Farther back than half the width of a line, what lies behind a face would show along its border.
+            closeBehind.setCullModeProperty(gfx::CullMode::None);
+            closeBehind.setSlopeScaleDepthBiasProperty(0.6F);
+            closeBehind.setDepthBiasProperty(0.000002F);
             repeat.setAddressUProperty(gfx::TextureAddressMode::Wrap);
             repeat.setAddressVProperty(gfx::TextureAddressMode::Wrap);
             repeat.setFilterProperty(gfx::TextureFilter::Anisotropic);
@@ -232,7 +236,7 @@ namespace sketch
         std::unordered_map<std::uint64_t, Solid> solids;
         std::map<std::string, Texture> textures;
         gfx::BlendState over;
-        gfx::RasterizerState behind;
+        gfx::RasterizerState behind, closeBehind; ///< for faces: their edges lie before them, thick or thin ones
         gfx::SamplerState repeat;
     };
 
@@ -567,13 +571,15 @@ namespace sketch
             effect.SetUniformVec2("FogRange", static_cast<float>(begin + size * model.fog.from), static_cast<float>(begin + size * model.fog.to));
             Device::set(effect, "FogColor", model.fog.useBackground ? (style.showSky ? Color{235, 241, 246, 255} : style.background) : model.fog.color);
         };
+        // What lies in the plane of a cut is cut away: numbers of single precision could not decide it.
+        const double inPlane = 0.02 + farthest * 2e-6;
         const auto cutBy = [&](gfx::ShaderEffect& effect, const std::vector<Plane>& cuts) {
             static constexpr const char* names[] = {"Cut0", "Cut1", "Cut2", "Cut3"};
             const auto count = std::min<std::size_t>(4, cuts.size());
             Device::set(effect, "CutCount", static_cast<int>(count));
             for (std::size_t i = 0; i < count; ++i)
                 effect.SetUniformVec4(names[i], static_cast<float>(cuts[i].normal.x), static_cast<float>(cuts[i].normal.y), static_cast<float>(cuts[i].normal.z),
-                                      static_cast<float>(cuts[i].distance(eye)));
+                                      static_cast<float>(cuts[i].distance(eye) + inPlane));
         };
 
         // ---- the shadows first: they are drawn into a target of their own ----
@@ -822,9 +828,10 @@ namespace sketch
         std::ranges::stable_sort(transparent, std::greater{}, &Draw::depth);
 
         const bool ownSun = shadows || model.shadows.useSunForShading;
-        // Without the sun the light comes over the left shoulder of the viewer.
-        const Vec3 light = ownSun ? (sun.z > 0 ? sun : Vec3{0, 0, 1}) : normalized(-forward + camera.upward() * 0.45 - camera.right() * 0.35);
-        const double ambient = ownSun ? 0.25 + model.shadows.dark / 100.0 * 0.6 : 0.62, diffuse = ownSun ? (model.shadows.light / 100.0) * 0.65 : 0.4;
+        // Without the sun the light comes from the viewer, a little from the left.
+        const Vec3 light = ownSun ? (sun.z > 0 ? sun : Vec3{0, 0, 1}) : normalized(-camera.withThreePoints().forward() + camera.upward() * 0.05 - camera.right() * 0.1);
+        const double ambient = ownSun ? 0.25 + model.shadows.dark / 100.0 * 0.6 : 0.42, diffuse = ownSun ? (model.shadows.light / 100.0) * 0.65 : 0.75;
+        const gfx::RasterizerState& facesBehind = (style.profiles && style.profileWidth > 1) || style.depthCue ? d.behind : d.closeBehind;
         const auto drawFaces = [&](const std::vector<Draw>& draws) {
             if (draws.empty() || style.faces == Style::Faces::Wireframe)
                 return;
@@ -938,7 +945,7 @@ namespace sketch
 
         graphics.setBlendStateProperty(gfx::BlendState::Opaque);
         graphics.setDepthStencilStateProperty(gfx::DepthStencilState::Default);
-        graphics.setRasterizerStateProperty(d.behind);
+        graphics.setRasterizerStateProperty(facesBehind);
         drawFaces(opaque);
 
         // ---- edges ----
@@ -990,7 +997,7 @@ namespace sketch
         {
             graphics.setBlendStateProperty(d.over);
             graphics.setDepthStencilStateProperty(reading);
-            graphics.setRasterizerStateProperty(d.behind);
+            graphics.setRasterizerStateProperty(facesBehind);
             drawFaces(transparent);
         }
 
@@ -1023,7 +1030,12 @@ namespace sketch
                 const Note& note = definition.notes[n];
                 if (note.onScreen || length(note.offset) < TOLERANCE || !model.isLayerVisible(note.layer))
                     continue;
-                const Vec3 a = place.world.point(note.anchor), b = place.world.point(note.anchor + note.offset);
+                const Vec3 a = place.world.point(note.anchor), text = place.world.point(note.anchor + note.offset);
+                // The end at the text comes nearer to the viewer, which is not seen, so that the line does not run into
+                // the face it points at.
+                const Vec3 back = camera.perspective ? eye - text : -forward;
+                const double near = 3 * distance(a, text);
+                const Vec3 b = text + normalized(back) * (camera.perspective ? std::min(near, 0.7 * length(back)) : near);
                 const bool chosen = picture.selection && place.where == Place::Where::Active && document.isSelected({Entity::Kind::Note, n});
                 loose.line(a, b, chosen ? selected : inkOn(style.background), scale);
             }
@@ -1055,9 +1067,16 @@ namespace sketch
                     loose.line(p, lerp(p, q, 0.5 - gap), color, scale);
                     loose.line(lerp(p, q, 0.5 + gap), q, color, scale);
                 }
-                const Vec3 along = normalized(q - p), slash = (along + normalized(o)) * (5 * pixel);
-                loose.line(p - slash, p + slash, color, 2 * scale);
-                loose.line(q - slash, q + slash, color, 2 * scale);
+                // Arrows at both ends; where they and the number have no room, from outside.
+                const double arrow = 10 * pixel;
+                const Vec3 along = normalized(q - p) * (distance(p, q) > 3 * arrow ? arrow : -arrow), side = normalized(cross(along, camera.perspective ? p - eye : forward)) * (arrow * 0.3);
+                loose.triangle(p, p + along + side, p + along - side, color);
+                loose.triangle(q, q - along - side, q - along + side, color);
+                if (dot(along, q - p) < 0)
+                {
+                    loose.line(p + along * 2.0, p, color, scale);
+                    loose.line(q, q - along * 2.0, color, scale);
+                }
             }
             if (style.showSections)
                 for (const Id s : definition.sections.ids())
@@ -1070,16 +1089,17 @@ namespace sketch
                     auto corners = cornersOf(section);
                     for (Vec3& c : corners)
                         c = place.world.point(c);
-                    const Vec3 way = normalized(place.world.vector(section.plane.normal)) * -0.12 * distance(corners[0], corners[1]); // where one looks
+                    const Vec3 way = normalized(place.world.vector(section.plane.normal)) * -0.09 * distance(corners[0], corners[1]); // where one looks
                     for (std::size_t i = 0; i < 4; ++i)
                     {
-                        const Vec3 a = corners[i], b = corners[(i + 1) % 4], inwards = normalized(corners[(i + 2) % 4] - a) * (length(way) * 0.35);
+                        const Vec3 a = corners[i], b = corners[(i + 1) % 4];
                         loose.line(a, b, color, 2 * scale);
-                        loose.line(a, a + way, color, 2 * scale);
-                        loose.line(a + way, a + way * 0.65 + inwards, color, 2 * scale);
-                        loose.line(a + way, a + way * 0.65 - inwards, color, 2 * scale);
+                        loose.line(a, a + way * 0.5, color, 2 * scale);
+                        const auto head = arrowHead(a, way);
+                        for (std::size_t k = 0; k < head.size(); k += 3)
+                            loose.triangle(head[k], head[k + 1], head[k + 2], color);
                     }
-                    const Color film{color.r, color.g, color.b, 26};
+                    const Color film{128, 128, 128, 26};
                     loose.triangle(corners[0], corners[1], corners[2], film);
                     loose.triangle(corners[0], corners[2], corners[3], film);
                 }

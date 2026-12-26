@@ -19,6 +19,7 @@ namespace sketch::app::files
     };
     [[nodiscard]] const Kind& models();
     [[nodiscard]] const Kind& pictures();
+    [[nodiscard]] const Kind& imports(); ///< what comes into the model that is open
     /// @param beside where to begin instead of where the last one was
     [[nodiscard]] std::optional<std::filesystem::path> askOpen(stage::Window& owner, const std::string& title, const Kind& kind, const std::filesystem::path& beside = {});
     [[nodiscard]] std::optional<std::filesystem::path> askSave(stage::Window& owner, const std::string& title, const Kind& kind, const std::string& name, const std::filesystem::path& beside = {});

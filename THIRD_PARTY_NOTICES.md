@@ -7,6 +7,7 @@ CNA Sketch itself is under the MIT license (see `LICENSE`). It uses:
 | stb_image, stb_image_write | reading and writing pictures | bundled in `third_party/stb`, compiled into the program | MIT or public domain, see `third_party/stb/LICENSE` |
 | nlohmann/json | the model in files | headers, compiled into the program | MIT |
 | zlib | packing files | linked | zlib license |
+| FreeType | the outlines of letters for 3D text | linked | FreeType License (BSD-like) |
 | CNA | window, input, graphics | linked (`libcna`) | Microsoft Public License (Ms-PL), see `LICENSE`, `NOTICE.md` and `THIRD_PARTY_NOTICES.md` of CNA |
 | CNAUI | menus, panels, dialogs | compiled into the program | MIT; it brings DejaVu fonts, FreeType and HarfBuzz, see its `THIRD_PARTY_NOTICES.md` |
 | sharp-runtime, easy-gl, meta-gl | below CNA | through CNA | MIT |

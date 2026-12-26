@@ -1,0 +1,332 @@
+// SPDX-License-Identifier: MIT
+#include <gtest/gtest.h>
+
+#include <cmath>
+
+#include "Hand.hpp"
+#include "core/File.hpp"
+#include "core/Openings.hpp"
+
+using namespace sketch;
+
+namespace
+{
+    Id faceTo(const Mesh& mesh, Vec3 normal)
+    {
+        for (const Id f : mesh.faces.ids())
+            if (dot(mesh.faces[f].plane.normal, normal) > 0.99)
+                return f;
+        return NONE;
+    }
+}
+
+TEST(Selecting, WhatBelongsToAFace)
+{
+    Hand hand;
+    hand.box(100, 80, 60);
+    Document& document = hand.editor.document;
+    const Id top = faceTo(hand.mesh(), Z_AXIS);
+    document.select({{Entity::Kind::Face, top}});
+    const auto count = [&](commands::Reach how, Entity::Kind kind) { return std::ranges::count(commands::extended(document, how), kind, &Entity::kind); };
+    EXPECT_EQ(count(commands::Reach::BoundingEdges, Entity::Kind::Edge), 4);
+    EXPECT_EQ(count(commands::Reach::BoundingEdges, Entity::Kind::Face), 1);
+    EXPECT_EQ(count(commands::Reach::ConnectedFaces, Entity::Kind::Face), 5);
+    EXPECT_EQ(count(commands::Reach::AllConnected, Entity::Kind::Edge), 12);
+    EXPECT_EQ(count(commands::Reach::SameMaterial, Entity::Kind::Face), 6);
+
+    const Id layer = commands::addLayer(document);
+    commands::moveToLayer(document, layer);
+    EXPECT_EQ(count(commands::Reach::SameLayer, Entity::Kind::Face), 1);
+    EXPECT_NEAR(commands::areaOfSelection(document), 8000, 1e-6);
+    EXPECT_NEAR(commands::areaOnLayer(document, layer), 8000, 1e-6);
+    EXPECT_NEAR(commands::areaOnLayer(document, 0), 8000 + 2 * 60 * 180, 1e-6);
+}
+
+TEST(Selecting, AreasInAScaledGroup)
+{
+    Hand hand;
+    hand.box(100, 80, 60);
+    Document& document = hand.editor.document;
+    hand.editor.selectAll();
+    const Id group = commands::makeInstance(document, Definition::Kind::Group);
+    document.begin("Scale");
+    document.active().instances[group].at = document.active().instances[group].at * Transform::scaling({}, {2, 3, 5});
+    document.commit();
+    document.open(group);
+    document.select({{Entity::Kind::Face, faceTo(hand.mesh(), Z_AXIS)}});
+    EXPECT_NEAR(commands::areaOfSelection(document), 48000, 1e-6);
+}
+
+TEST(Selecting, EdgesAreDivided)
+{
+    Hand hand;
+    hand.box(100, 80, 60);
+    Document& document = hand.editor.document;
+    const Id edge = hand.mesh().findEdge(hand.mesh().findVertex({0, 0, 60}), hand.mesh().findVertex({100, 0, 60}));
+    ASSERT_NE(edge, NONE);
+    document.select({{Entity::Kind::Edge, edge}});
+    commands::divide(document, 5);
+    EXPECT_TRUE(hand.mesh().problems().empty());
+    EXPECT_EQ(hand.mesh().edges.size(), 16U);
+    EXPECT_EQ(document.selection().size(), 5U);
+    for (int i = 1; i < 5; ++i)
+        EXPECT_NE(hand.mesh().findVertex({i * 20.0, 0, 60}), NONE);
+    EXPECT_NEAR(hand.mesh().volume(), 480000, 1e-3);
+    hand.editor.undo();
+    EXPECT_EQ(hand.mesh().edges.size(), 12U);
+}
+
+TEST(Selecting, CurvesGetACenterAndComeApart)
+{
+    Hand hand;
+    hand.use(ToolKind::Circle);
+    hand.click({100, 100, 0});
+    hand.move({150, 100, 0});
+    ASSERT_TRUE(hand.type("40"));
+    Document& document = hand.editor.document;
+    const Id any = *hand.mesh().edges.ids().begin();
+    document.select({{Entity::Kind::Edge, any}});
+    EXPECT_EQ(commands::markCenters(document), 1U);
+    const auto& guides = document.activeContent().guides;
+    ASSERT_EQ(guides.size(), 1U);
+    EXPECT_LT(distance(guides[*guides.ids().begin()].point, {100, 100, 0}), 1e-6);
+    commands::explodeCurves(document);
+    EXPECT_TRUE(hand.mesh().problems().empty());
+    EXPECT_EQ(hand.mesh().edges[any].curve, NONE);
+    EXPECT_TRUE(hand.mesh().curves.empty());
+    EXPECT_EQ(commands::markCenters(document), 0U);
+}
+
+TEST(TwoPoint, UprightLinesStayUpright)
+{
+    Hand hand;
+    Editor& editor = hand.editor;
+    const auto lean = [&] {
+        const auto a = editor.projection().toPixel({0, 0, 0}), b = editor.projection().toPixel({0, 0, 300});
+        return std::abs(a->x - b->x);
+    };
+    const Camera before = editor.camera();
+    EXPECT_GT(lean(), 1);
+    const auto middle = editor.projection().ray({500, 400});
+    editor.setTwoPoint();
+    EXPECT_TRUE(editor.camera().twoPoint);
+    EXPECT_LT(lean(), 1e-9);
+    const auto now = editor.projection().ray({500, 400});
+    EXPECT_LT(length(now.direction - middle.direction), 1e-9) << "what is in the middle stays there";
+    // There and back between pixels and the model, and by the matrices that the graphics device gets.
+    const Vec3 p{120, 40, 75};
+    const Vec2 pixel = *editor.projection().toPixel(p);
+    const Ray ray = editor.projection().ray(pixel);
+    EXPECT_LT(length(cross(ray.direction, normalized(p - ray.origin))), 1e-9);
+    const auto view = editor.projection().viewMatrix(), lens = editor.projection().projectionMatrix(1, 10000);
+    std::array<double, 4> at{p.x, p.y, p.z, 1};
+    for (const auto& m : {view, lens})
+    {
+        std::array<double, 4> next{};
+        for (std::size_t c = 0; c < 4; ++c)
+            for (std::size_t r = 0; r < 4; ++r)
+                next[c] += at[r] * m[r * 4 + c];
+        at = next;
+    }
+    EXPECT_NEAR((at[0] / at[3] + 1) / 2 * 1000, pixel.x, 1e-6);
+    EXPECT_NEAR((1 - at[1] / at[3]) / 2 * 800, pixel.y, 1e-6);
+
+    // It is saved, and turning the view ends it without a jump.
+    const Camera kept = file::read(file::write(file::Contents{editor.document.model(), editor.camera(), {}})).camera;
+    EXPECT_NEAR(kept.shift, editor.camera().shift, 1e-9);
+    EXPECT_TRUE(kept.twoPoint);
+    editor.orbit({500, 400}, {500, 400});
+    EXPECT_FALSE(editor.camera().twoPoint);
+    EXPECT_LT(length(editor.camera().forward() - before.forward()), 1e-9);
+    editor.setTwoPoint();
+    editor.setPerspective(true);
+    EXPECT_FALSE(editor.camera().twoPoint);
+    editor.look(StandardView::Top);
+    while (editor.advance(0.1))
+        ;
+    editor.setTwoPoint();
+    EXPECT_FALSE(editor.camera().twoPoint);
+    EXPECT_FALSE(hand.messages.empty());
+}
+
+TEST(AlignView, LooksStraightAtAFace)
+{
+    Hand hand;
+    hand.box(100, 80, 60);
+    const Camera start = hand.editor.camera();
+    for (const Vec3 normal : {-Y_AXIS, X_AXIS, Z_AXIS})
+    {
+        hand.editor.setCamera(start); // from where all three are seen
+        const Id face = faceTo(hand.mesh(), normal);
+        hand.editor.lookAt(hand.mesh().faces[face].plane);
+        while (hand.editor.advance(0.1))
+            ;
+        EXPECT_NEAR(dot(hand.editor.camera().forward(), normal), -1, 1e-6);
+        const auto corner = hand.editor.projection().toPixel({100, 80, 60});
+        ASSERT_TRUE(corner);
+        EXPECT_GT(corner->x, 0);
+        EXPECT_LT(corner->x, 1000);
+    }
+}
+
+TEST(Selecting, SoftEdgesAndPolygons)
+{
+    Hand hand;
+    hand.box(100, 80, 60);
+    Document& document = hand.editor.document;
+    const Id edge = hand.mesh().findEdge(hand.mesh().findVertex({0, 0, 60}), hand.mesh().findVertex({100, 0, 60}));
+    document.select({{Entity::Kind::Edge, edge}});
+    commands::setSoft(document, true);
+    EXPECT_TRUE(hand.mesh().edges[edge].soft && hand.mesh().edges[edge].smooth);
+    EXPECT_TRUE(document.selection().empty());
+    document.select({{Entity::Kind::Edge, edge}});
+    commands::setSoft(document, false);
+    EXPECT_FALSE(hand.mesh().edges[edge].soft || hand.mesh().edges[edge].smooth);
+}
+
+TEST(Selecting, ACircleThatBecameAPolygonHasHardSides)
+{
+    for (const bool convert : {false, true})
+    {
+        Hand hand;
+        hand.use(ToolKind::Circle);
+        hand.click({100, 100, 0});
+        hand.move({150, 100, 0});
+        ASSERT_TRUE(hand.type("40"));
+        Document& document = hand.editor.document;
+        document.select({{Entity::Kind::Edge, *hand.mesh().edges.ids().begin()}});
+        if (convert)
+            commands::convertToPolygons(document);
+        document.begin("Pull");
+        (void)document.mesh().pushPull(*hand.mesh().faces.ids().begin(), 50);
+        document.commit();
+        int soft = 0;
+        for (const Id e : hand.mesh().edges.ids())
+            soft += hand.mesh().edges[e].soft ? 1 : 0;
+        EXPECT_EQ(soft, convert ? 0 : 24);
+    }
+}
+
+TEST(Slice, BecomesAGroup)
+{
+    Hand hand;
+    hand.box(100, 80, 60);
+    Document& document = hand.editor.document;
+    hand.editor.selectAll();
+    const Id box = commands::makeInstance(document, Definition::Kind::Group);
+    document.begin("Turn and cut");
+    document.active().instances[box].at = Transform::rotation({}, Z_AXIS, 0.3) * document.active().instances[box].at;
+    Section section;
+    section.plane = Plane::through({0, 0, 25}, Z_AXIS);
+    const Id cut = document.active().sections.add(section);
+    section.plane = Plane::through({0, 0, 500}, Z_AXIS);
+    const Id beside = document.active().sections.add(section);
+    document.commit();
+    const Id made = commands::groupFromSlice(document, cut);
+    ASSERT_NE(made, NONE);
+    const Instance& slice = document.activeContent().instances[made];
+    const Mesh& mesh = document.model().definition(slice.definition).mesh;
+    EXPECT_TRUE(mesh.problems().empty());
+    EXPECT_EQ(mesh.edges.size(), 4U);
+    EXPECT_TRUE(mesh.faces.empty());
+    double length = 0;
+    for (const Id e : mesh.edges.ids())
+    {
+        const auto [a, b] = mesh.ends(e);
+        length += distance(slice.at.point(a), slice.at.point(b));
+        EXPECT_NEAR(slice.at.point(a).z, 25, 1e-6);
+    }
+    EXPECT_NEAR(length, 360, 1e-6);
+    EXPECT_EQ(commands::groupFromSlice(document, beside), NONE);
+}
+
+TEST(Reset, ScaleAndSkew)
+{
+    Hand hand;
+    hand.box(100, 80, 60);
+    Document& document = hand.editor.document;
+    hand.editor.selectAll();
+    const Id box = commands::makeInstance(document, Definition::Kind::Group);
+    const auto at = [&] { return document.activeContent().instances[box].at; };
+    EXPECT_FALSE(commands::canResetScale(document));
+    EXPECT_FALSE(commands::canResetSkew(document));
+    document.begin("Bend");
+    document.active().instances[box].at = Transform::translation({10, 20, 30}) * Transform::scaling({}, {2, 1, 1}) * Transform::rotation({}, Z_AXIS, 0.5) * Transform::scaling({}, {1, 1, -1});
+    document.commit();
+    ASSERT_TRUE(commands::canResetSkew(document));
+    commands::resetSkew(document);
+    EXPECT_FALSE(commands::canResetSkew(document));
+    ASSERT_TRUE(commands::canResetScale(document));
+    commands::resetScale(document);
+    EXPECT_FALSE(commands::canResetScale(document));
+    EXPECT_NEAR(at().determinant(), -1, 1e-9) << "what is mirrored stays so";
+    EXPECT_LT(distance(at().t, {10, 20, 30}), 1e-9);
+}
+
+TEST(Reshape, ACircleGetsAnotherSizeAndMoreSegments)
+{
+    Hand hand;
+    Document& document = hand.editor.document;
+    hand.use(ToolKind::Rectangle);
+    hand.click({0, 0, 0});
+    hand.move({150, 100, 0});
+    ASSERT_TRUE(hand.type("200,200"));
+    hand.use(ToolKind::Circle);
+    hand.click({100, 100, 0});
+    hand.move({130, 100, 0});
+    ASSERT_TRUE(hand.type("40"));
+    ASSERT_EQ(hand.mesh().faces.size(), 2U);
+    const Id curve = *hand.mesh().curves.ids().begin();
+    Id disc = NONE;
+    for (const Id f : hand.mesh().faces.ids())
+        if (hand.mesh().faces[f].outer.size() == 24)
+            disc = f;
+    const Vec3 normal = hand.mesh().faces[disc].plane.normal;
+    const Id red = commands::addMaterial(document, {"Red", {200, 0, 0, 255}, "", 0, 0});
+    commands::paint(document, {{Entity::Kind::Face, disc}}, red);
+    ASSERT_TRUE(commands::canReshape(document, curve));
+    ASSERT_TRUE(commands::reshape(document, curve, 60, 48));
+    EXPECT_TRUE(hand.mesh().problems().empty());
+    EXPECT_EQ(hand.mesh().edges.size(), 52U);
+    ASSERT_EQ(hand.mesh().faces.size(), 2U);
+    for (const Id f : hand.mesh().faces.ids())
+    {
+        const Face& face = hand.mesh().faces[f];
+        EXPECT_GT(dot(face.plane.normal, normal), 0.99);
+        EXPECT_EQ(face.look.front == red || face.look.back == red, face.outer.size() == 48);
+    }
+    const Id now = hand.mesh().edges[document.selection().begin()->id].curve;
+    EXPECT_NEAR(hand.mesh().curves[now].radius, 60, 1e-9);
+    EXPECT_EQ(document.selection().size(), 48U);
+    EXPECT_FALSE(commands::reshape(document, now, 60, 2));
+    hand.editor.undo();
+    hand.editor.undo();
+    EXPECT_EQ(hand.mesh().edges.size(), 28U);
+    // As a part of a body it stays as it is.
+    document.begin("Pull");
+    (void)document.mesh().pushPull(disc, 50);
+    document.commit();
+    for (const Id c : hand.mesh().curves.ids())
+        EXPECT_FALSE(commands::canReshape(document, c));
+}
+
+TEST(Reshape, AnArcKeepsItsEnds)
+{
+    Hand hand;
+    Document& document = hand.editor.document;
+    hand.use(ToolKind::Arc);
+    hand.click({0, 0, 0});
+    hand.click({100, 0, 0});
+    hand.move({50, 40, 0});
+    ASSERT_TRUE(hand.type("30"));
+    const Id curve = *hand.mesh().curves.ids().begin();
+    const double radius = hand.mesh().curves[curve].radius;
+    ASSERT_TRUE(commands::reshape(document, curve, radius, 5));
+    EXPECT_TRUE(hand.mesh().problems().empty());
+    EXPECT_EQ(hand.mesh().edges.size(), 5U);
+    EXPECT_NE(hand.mesh().findVertex({0, 0, 0}), NONE);
+    EXPECT_NE(hand.mesh().findVertex({100, 0, 0}), NONE);
+    const Vec3 center = hand.mesh().curves[*hand.mesh().curves.ids().begin()].center;
+    for (const Id v : hand.mesh().vertices.ids())
+        EXPECT_NEAR(distance(hand.mesh().vertices[v].position, center), radius, 1e-6);
+}

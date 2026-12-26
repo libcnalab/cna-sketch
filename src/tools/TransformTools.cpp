@@ -14,7 +14,7 @@ namespace sketch
     namespace
     {
         constexpr double DEGREE = std::numbers::pi / 180;
-        constexpr double DISC = 62; ///< pixels from the centre of the protractor to its border
+        constexpr double DISC = 100; ///< pixels from the centre of the protractor to its border
 
         /// "12", "-12.5" as degrees, "3:12" as a slope.
         std::optional<double> parseAngle(const std::string& text)
@@ -817,14 +817,14 @@ namespace sketch
         for (std::size_t i = 0; i < 8; ++i)
             for (const std::size_t bit : {1U, 2U, 4U})
                 if ((i & bit) == 0 && !same(corners[i], corners[i | bit]))
-                    overlay.lines.push_back({shown.point(frame_.point(corners[i])), shown.point(frame_.point(corners[i | bit])), Color{220, 190, 0, 255}, 1.2, false});
+                    overlay.lines.push_back({shown.point(frame_.point(corners[i])), shown.point(frame_.point(corners[i | bit])), Color{250, 226, 0, 255}, 2, false});
         for (const Grip grip : grips())
         {
             const bool active = isRunning_ ? held_ == grip : hovered_ == grip;
             const bool opposite = isRunning_ && !modifiers_.ctrl && *held_ == Grip{-grip.x, -grip.y, -grip.z};
             if (isRunning_ && !active && !opposite)
                 continue;
-            overlay.dots.push_back({shown.point(placeOf(grip)), active || opposite ? colors::RED : colors::GREEN, Overlay::Dot::Shape::Square, active ? 12.0 : 10.0});
+            overlay.dots.push_back({shown.point(placeOf(grip)), active || opposite ? colors::RED : colors::GREEN, Overlay::Dot::Shape::Square, active ? 14.0 : 12.0});
         }
         if (isRunning_ && !snap_.tip.empty())
             overlay.tip = Overlay::Label{{pixel_.x + 18, pixel_.y + 20}, snap_.tip};

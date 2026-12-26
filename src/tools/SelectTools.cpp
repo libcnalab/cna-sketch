@@ -115,12 +115,14 @@ namespace sketch
         }
         if (entity->kind == Entity::Kind::Note || entity->kind == Entity::Kind::Dimension)
         {
-            if (clicks != 2 || !editor_.askText)
+            if (clicks != 2 || !editor_.writeText)
                 return;
             const bool note = entity->kind == Entity::Kind::Note;
             const Id id = entity->id;
             const Definition& d = editor_.document.activeContent();
-            editor_.askText(note ? "Edit Text" : "Edit Dimension Text", note ? d.notes[id].text : d.dimensions[id].text, [&editor = editor_, note, id](const std::string& text) {
+            const Transform world = editor_.document.activeTransform();
+            const auto box = note ? labelOf(d.notes[id], world, editor_.projection()) : labelOf(d.dimensions[id], world, editor_.projection(), editor_.units());
+            editor_.writeText(box ? box->at : pixel, note ? d.notes[id].text : d.dimensions[id].text, [&editor = editor_, note, id](const std::string& text) {
                 if (!editor.document.exists({note ? Entity::Kind::Note : Entity::Kind::Dimension, id}))
                     return;
                 editor.tool().cancel();

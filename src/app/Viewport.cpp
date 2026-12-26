@@ -150,6 +150,56 @@ namespace sketch::app
         updateCursor();
     }
 
+    void Viewport::write(Vec2 pixel, const std::string& present, std::function<void(std::string)> done)
+    {
+        if (endWriting_)
+            endWriting_(true);
+        writing_ = std::make_shared<TextArea>(present);
+        writing_->setManaged(false);
+        writing_->setStyle("-fx-font-size: 13px; -fx-padding: 0;");
+        getChildren().add(writing_);
+        const auto fit = [this, pixel, area = writing_.get()] {
+            const Vec2 size = labelSize(area->getText());
+            const double width = std::min(getWidth(), std::max(120.0, size.x + 40)), height = std::min(getHeight(), size.y + 16);
+            area->resizeRelocate(std::clamp(pixel.x, 0.0, getWidth() - width), std::clamp(pixel.y, 0.0, getHeight() - height), width, height);
+        };
+        fit();
+        endWriting_ = [this, area = writing_, present, done = std::move(done)](bool keep) {
+            endWriting_ = {}; // first: taking the focus away asks for the end once more
+            const std::string text = area->getText();
+            // Not now: this may be in the middle of an event of the area.
+            application::Platform::runLater([this, area, text, keep, done] {
+                getChildren().remove(area);
+                if (writing_ == area)
+                    writing_.reset();
+                requestFocus();
+                if (keep)
+                    done(text);
+            });
+        };
+        const auto end = [this](bool keep) {
+            if (const auto last = endWriting_)
+                last(keep);
+        };
+        writing_->textProperty().addListener([fit](const auto&, const std::string&, const std::string&) { fit(); });
+        writing_->addEventFilter(KeyEvent::KEY_PRESSED, [end](KeyEvent& event) {
+            const bool enter = event.getCode() == KeyCode::ENTER && !event.isShiftDown(), escape = event.getCode() == KeyCode::ESCAPE;
+            if (!enter && !escape)
+                return;
+            event.consume();
+            end(enter);
+        });
+        writing_->addEventHandler(MouseEvent::ANY, [](MouseEvent& event) { event.consume(); });
+        application::Platform::runLater([area = writing_, end] {
+            area->requestFocus();
+            area->selectAll();
+            area->focusedProperty().addListener([end](const auto&, const bool&, const bool& focused) {
+                if (!focused)
+                    end(true);
+            });
+        });
+    }
+
     void Viewport::askColor(Vec2 pixel, std::function<void(sketch::Color)> done)
     {
         wanted_ = {pixel, std::move(done)};

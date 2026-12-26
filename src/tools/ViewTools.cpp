@@ -126,11 +126,16 @@ namespace sketch
             next.target = eye + normalized(direction) * std::max(1.0, distance(camera.eye, camera.target));
             next.up = Z_AXIS;
             next.perspective = true;
+            if (std::abs(direction.z) > 1e-9)
+            {
+                next.twoPoint = false;
+                next.shift = 0;
+            }
             return next;
         }
         void turnHead(Editor& editor, double right, double up)
         {
-            const Camera& camera = editor.camera();
+            const Camera camera = editor.camera().withThreePoints();
             const Vec3 f = camera.forward();
             const double height = std::clamp(std::asin(std::clamp(f.z, -1.0, 1.0)) + up, -1.55, 1.55);
             const double heading = std::atan2(f.y, f.x) - right;

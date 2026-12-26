@@ -80,6 +80,11 @@ namespace sketch::app::files
         static const Kind kind{"CNA Sketch models", {".csk"}, "models"};
         return kind;
     }
+    const Kind& imports()
+    {
+        static const Kind kind{"Models", {".obj", ".csk"}, "imports"};
+        return kind;
+    }
     const Kind& pictures()
     {
         static const Kind kind{"Pictures", {".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tga"}, "pictures"};

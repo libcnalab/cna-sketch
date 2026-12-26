@@ -87,3 +87,16 @@ TEST(File, OddNumbersAreBroughtIntoTheirRange)
     EXPECT_EQ(back.shadows.light, 100);
     EXPECT_EQ(back.style.profileWidth, 1);
 }
+
+TEST(Library, ANewDrawingBeginsWithSomebody)
+{
+    const Model model = library::startModel();
+    ASSERT_EQ(model.root().instances.size(), 1U);
+    const Instance& one = model.root().instances[*model.root().instances.ids().begin()];
+    EXPECT_TRUE(model.definition(one.definition).facesCamera);
+    EXPECT_EQ(model.definition(one.definition).kind, Definition::Kind::Component);
+    EXPECT_NEAR(model.bounds().low.z, 0, 1);
+    EXPECT_GT(model.bounds().high.z, 1600);
+    EXPECT_TRUE(model.style.showGround && model.style.showSky);
+    EXPECT_TRUE(model.root().mesh.empty()) << "nothing is in the way of what is drawn";
+}

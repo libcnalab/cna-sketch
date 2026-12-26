@@ -2,6 +2,7 @@
 #include "tools/View.hpp"
 
 #include <algorithm>
+#include <string_view>
 #include <unordered_set>
 
 namespace sketch
@@ -186,7 +187,8 @@ namespace sketch
                 const auto t = face.plane.hit(local);
                 if (!t || *t < nearest || (best && *t >= best->distance) || !face.box.isHit(local, TOLERANCE) || !isShown(model, mesh.faces[face.id]))
                     continue;
-                if (!place.cuts.empty() && isCut(place, ray.at(*t)))
+                // A face that lies in the plane of the cut goes, too.
+                if (std::ranges::any_of(place.cuts, [&](const Plane& cut) { return cut.distance(ray.at(*t)) > -TOLERANCE; }))
                     continue;
                 for (std::size_t i = 0; i < face.corners.size(); i += 3)
                     if (hitTriangle(local, face.corners[i], face.corners[i + 1], face.corners[i + 2]))
@@ -258,6 +260,7 @@ namespace sketch
     Vec2 labelSize(const std::string& text)
     {
         double lines = 1, widest = 0, line = 0;
+        const auto widthOf = [](char c) { return std::string_view("mwMW~%@").contains(c) ? 11.0 : std::string_view("il.,:;'|!jtfrI ").contains(c) ? 4.8 : c >= '0' && c <= '9' ? 7.8 : 7.6; };
         for (const char c : text)
         {
             if (c == '\n')
@@ -266,9 +269,9 @@ namespace sketch
                 line = 0;
             }
             else if ((static_cast<unsigned char>(c) & 0xc0U) != 0x80U)
-                widest = std::max(widest, ++line);
+                widest = std::max(widest, line += widthOf(c));
         }
-        return {widest * 7.5 + 6, lines * 17 + 2};
+        return {widest + 6, lines * 17 + 2};
     }
 
     std::optional<LabelBox> labelOf(const Note& note, const Transform& world, const Projection& projection)
@@ -290,6 +293,12 @@ namespace sketch
         const Vec2 size = labelSize(textOf(dimension, world, units));
         const auto at = projection.toPixel(world.point(lerp(dimension.a, dimension.b, 0.5) + dimension.offset));
         return at ? std::optional(LabelBox{{at->x - size.x / 2, at->y - size.y / 2}, size}) : std::nullopt;
+    }
+
+    std::vector<Vec3> arrowHead(Vec3 from, Vec3 way)
+    {
+        const Vec3 tip = from + way, back = from + way * 0.45, u = anyPerpendicular(normalized(way)) * (length(way) * 0.3), v = cross(normalized(way), u);
+        return {tip, back + u, back - u, tip, back + v, back - v, back + u, back + v, back - u, back - u, back - v, back + u};
     }
 
     std::array<Vec3, 4> cornersOf(const Section& section)

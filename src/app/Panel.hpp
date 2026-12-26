@@ -37,6 +37,8 @@ namespace sketch::app
         void hide();
         /// The model, the selection or the tool may have changed.
         void refresh();
+        /// Turns to where what is chosen is changed, if the panel has such a page.
+        virtual void showEditing() {}
 
     protected:
         /// Everything that the content depends on; another text means other content.

@@ -70,6 +70,12 @@ namespace sketch
         }
     }
 
+    Units usualUnits(Units::Length unit)
+    {
+        static constexpr int decimals[] = {0, 1, 3, 3, 3, 4};
+        return {unit, decimals[static_cast<int>(unit)]};
+    }
+
     double millimetersPer(Units::Length unit)
     {
         switch (unit)

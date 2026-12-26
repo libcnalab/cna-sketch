@@ -310,7 +310,8 @@ void main()
     if (Dotted == 1)
     {
         vec2 cell = floor(gl_FragCoord.xy / DotSize);
-        if (mod(cell.x, 3.0) > 0.5 || mod(cell.y, 3.0) > 0.5) discard;
+        // Each second row stands between the dots of the one before.
+        if (mod(cell.y, 4.0) > 0.5 || mod(cell.x + 2.0 * mod(floor(cell.y / 4.0), 2.0), 4.0) > 0.5) discard;
     }
     oColor = vColor;
 }
@@ -341,9 +342,9 @@ void main()
 {
     float up = normalize(vRay).z;
     vec3 color = Background.rgb;
-    vec3 horizon = mix(Sky.rgb, vec3(1.0), 0.75);
-    if (up >= 0.0 && ShowSky == 1) color = mix(horizon, Sky.rgb, clamp(sqrt(up) * 1.3, 0.0, 1.0));
-    if (up < 0.0 && ShowGround == 1) color = mix(mix(Ground.rgb, vec3(1.0), 0.35), Ground.rgb, clamp(sqrt(-up) * 1.3, 0.0, 1.0));
+    vec3 horizon = mix(Sky.rgb, vec3(1.0), 0.8);
+    if (up >= 0.0 && ShowSky == 1) color = mix(horizon, Sky.rgb, clamp(up * 5.0, 0.0, 1.0));
+    if (up < 0.0 && ShowGround == 1) color = Ground.rgb;
     if (up < 0.0) color = mix(Background.rgb, color, Ground.a);
     oColor = vec4(color, 1.0);
 }

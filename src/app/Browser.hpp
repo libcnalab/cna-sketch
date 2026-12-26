@@ -66,6 +66,7 @@ namespace sketch::app
         [[nodiscard]] std::string state() const final;
         [[nodiscard]] std::shared_ptr<Node> build() final;
         void showPage(int number);
+        void showEditing() override { showPage(1); }
         [[nodiscard]] int pageShown() const { return page_; }
         void go(const Collection& collection, std::size_t shelf = 0);
 

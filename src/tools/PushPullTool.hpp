@@ -36,7 +36,8 @@ namespace sketch
         double scale_ = 1;      ///< of the open group along the direction
         double by_ = 0;         ///< in the model
         std::optional<double> limit_;
-        bool limited_ = false, keepStart_ = false, hasMoved_ = false;
+        Id moved_ = NONE; ///< the face where it has got to
+        bool limited_ = false, keepStart_ = false, hasMoved_ = false, wasSelected_ = false;
         double last_ = 0;
         std::uint64_t made_ = 0;
         Id madeOf_ = NONE;

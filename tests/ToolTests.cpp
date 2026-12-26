@@ -398,3 +398,35 @@ TEST(Tools, Walking)
     EXPECT_EQ(hand.editor.toolKind(), ToolKind::LookAround);
     EXPECT_NEAR(hand.editor.camera().forward().z, 0, 1e-9);
 }
+
+TEST(PushPull, WhatWasSelectedStaysSelected)
+{
+    Hand hand;
+    hand.box(100, 80, 60);
+    hand.use(ToolKind::Select);
+    hand.click({50, 40, 60});
+    ASSERT_EQ(hand.editor.document.selection().size(), 1U);
+    hand.use(ToolKind::PushPull);
+    hand.click({50, 40, 60});
+    ASSERT_TRUE(hand.type("40"));
+    EXPECT_NEAR(hand.mesh().volume(), 800000, 1e-3);
+    const auto after = hand.editor.document.selected(Entity::Kind::Face);
+    ASSERT_EQ(after.size(), 1U);
+    EXPECT_NEAR(hand.mesh().faces[*after.begin()].plane.offset, 100, 1e-6) << "the face where it has got to";
+}
+
+TEST(Section, OnAFaceTakesTheFaceAway)
+{
+    Hand hand;
+    hand.box(200, 100, 80);
+    const Vec2 pixel = hand.at({100, 0, 40});
+    const auto before = hand.editor.view().faceAt(pixel);
+    ASSERT_TRUE(before);
+    EXPECT_NEAR(before->point.y, 0, 1e-6);
+    hand.use(ToolKind::SectionPlane);
+    hand.click({100, 0, 40});
+    ASSERT_EQ(hand.editor.document.activeContent().sections.size(), 1U);
+    const auto after = hand.editor.view().faceAt(pixel);
+    ASSERT_TRUE(after) << "one looks into the box";
+    EXPECT_GT(after->point.y, 1);
+}

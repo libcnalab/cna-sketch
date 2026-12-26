@@ -49,7 +49,7 @@ namespace sketch::app
             std::string content() const override
             {
                 std::ostringstream text;
-                text << chosen() << context_.editor.newPaint.has_value() << (context_.editor.newPaint ? context_.editor.newPaint->material.name : "") << static_cast<int>(mode_) << linked_ << context_.editor.isPicking();
+                text << chosen() << context_.editor.newPaint.has_value() << (context_.editor.newPaint ? context_.editor.newPaint->material.name : "") << static_cast<int>(mode_) << linked_ << context_.editor.isPicking() << commands::isShared(document(), chosen());
                 const Color d = model().style.front;
                 text << int{d.r} << ',' << int{d.g} << ',' << int{d.b};
                 for (const Id m : model().materials.ids())
@@ -211,6 +211,13 @@ namespace sketch::app
                     before_ = now.color;
                     hue_ = toHsb(now.color).h;
                 }
+                if (commands::isShared(document(), id))
+                    box->getChildren().addAll(note("Other faces have this material, too: a change shows on all of them."), button("Change Only What Is Selected", [this, id] {
+                                                  run([&] {
+                                                      if (const Id own = commands::makeUniqueMaterial(document(), id); own != NONE)
+                                                          context_.editor.choosePaint(own);
+                                                  });
+                                              }));
                 box->getChildren().add(row("Picker", choice(ColorEditor::modeNames(), static_cast<int>(mode_), [this](int i) { run([&] { mode_ = static_cast<ColorEditor::Mode>(i); }); })));
                 box->getChildren().add(std::make_shared<ColorEditor>(mode_, now.color, hue_, [this, id](Color c, double hue) {
                     hue_ = hue;

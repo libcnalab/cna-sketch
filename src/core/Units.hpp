@@ -18,6 +18,8 @@ namespace sketch
         friend bool operator==(const Units&, const Units&) = default;
     };
 
+    /// With as many decimals as one has use for in a drawing.
+    [[nodiscard]] Units usualUnits(Units::Length unit);
     [[nodiscard]] double millimetersPer(Units::Length unit);
     [[nodiscard]] std::string_view nameOf(Units::Length unit);
 

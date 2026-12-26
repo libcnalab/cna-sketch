@@ -467,7 +467,10 @@ namespace sketch
         PointTool::draw(overlay);
         if (!hasSnap_)
             return;
-        const Color color = normal_ ? normalColor_ : colors::BLACK;
+        // The color of the axis that stands on it.
+        const Transform axes = editor_.axes();
+        const auto along = [&](Vec3 axis) { return parallel(plane_.normal, axis, 1e-3); };
+        const Color color = along(axes.x) ? colors::RED : along(axes.y) ? colors::GREEN : along(axes.z) ? colors::BLUE : colors::BLACK;
         if (center_)
         {
             overlay.add(points(*center_, to_), true, color, 2);
@@ -661,7 +664,8 @@ namespace sketch
             overlay.lines.push_back({*a_, snap_.point, colors::BLACK, 2, false});
             return;
         }
-        overlay.lines.push_back({*a_, *b_, colors::BLACK, 1, true});
+        const Vec3 middle = lerp(*a_, *b_, 0.5);
+        overlay.lines.push_back({middle, middle + bulge_, colors::BLACK, 1, false});
         overlay.add(points(*a_, *b_, bulge_), false, *hint_ != '\0' ? colors::CYAN : colors::BLACK, 2);
         if (*hint_ != '\0')
             overlay.tip = Overlay::Label{{pixel_.x + 18, pixel_.y + 20}, hint_};

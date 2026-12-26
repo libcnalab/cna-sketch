@@ -23,7 +23,6 @@ namespace sketch::app
         void gltf(const std::filesystem::path& model);
 
     private:
-        [[nodiscard]] bool ask(const std::string& title, const std::shared_ptr<Node>& content, std::shared_ptr<Node> focus = {});
         /// The model, or what is selected of it.
         [[nodiscard]] Model content(bool selectionOnly) const;
         void write(const std::string& title, const std::string& kind, const std::vector<std::string>& extensions, const std::filesystem::path& model,

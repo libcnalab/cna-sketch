@@ -96,8 +96,22 @@ namespace sketch::app
                     what = one && d.mesh.curves.has(curve) ? names[static_cast<int>(d.mesh.curves[curve].kind)] : std::to_string(selection.size()) + " Edges";
                     if (one && d.mesh.curves.has(curve) && d.mesh.curves[curve].radius > 0)
                     {
-                        box->getChildren().add(row("Radius", std::make_shared<Label>(formatLength(d.mesh.curves[curve].radius, units))));
-                        box->getChildren().add(row("Segments", std::make_shared<Label>(std::to_string(edges.size()))));
+                        const Curve& shape = d.mesh.curves[curve];
+                        const bool free = commands::canReshape(document(), curve);
+                        const auto change = [this, curve](double radius, int segments) {
+                            run([&] {
+                                if (!commands::reshape(document(), curve, radius, segments))
+                                    context_.editor.tell("The curve cannot be like that.");
+                            });
+                        };
+                        if (free && shape.kind != Curve::Kind::Arc)
+                            box->getChildren().add(row("Radius", field(formatLength(shape.radius, units), [this, change, n = static_cast<int>(edges.size()), before = shape.radius](const std::string& text) { change(parseLength(text, model().units).value_or(before), n); })));
+                        else
+                            box->getChildren().add(row("Radius", std::make_shared<Label>(formatLength(shape.radius, units))));
+                        if (free)
+                            box->getChildren().add(row("Segments", field(std::to_string(edges.size()), [change, r = shape.radius](const std::string& text) { change(r, static_cast<int>(std::clamp(parseNumber(text).value_or(0), 0.0, 1000.0))); })));
+                        else
+                            box->getChildren().add(row("Segments", std::make_shared<Label>(std::to_string(edges.size()))));
                     }
                 }
                 else
@@ -623,60 +637,135 @@ namespace sketch::app
 
         // ---- Model Info ----------------------------------------------------------------------------
 
+        /// What holds for the whole model, in pages with a list of them at the left.
         class ModelInfo final : public Panel
         {
         public:
-            explicit ModelInfo(Context& context) : Panel(context, "Model Info", 370, 480) {}
+            explicit ModelInfo(Context& context) : Panel(context, "Model Info", 520, 400) {}
 
         protected:
-            std::string state() const override { return std::to_string(document().revision()); }
+            std::string state() const override { return std::to_string(document().revision()) + ' ' + std::to_string(static_cast<int>(page_)) + (nested_ ? " all" : ""); }
             std::shared_ptr<Node> build() override
             {
-                auto box = column();
-                const auto change = [this](const char* name, const std::function<void(Model&)>& how) { run([&] { commands::change(document(), name, how); }); };
-                box->getChildren().add(heading("Model"));
-                box->getChildren().add(row("Title", field(model().title, [change](const std::string& text) { change("Title", [&](Model& m) { m.title = text; }); })));
-                box->getChildren().add(row("Description", field(model().description, [change](const std::string& text) { change("Description", [&](Model& m) { m.description = text; }); })));
-                box->getChildren().add(heading("Units"));
-                const Units& units = model().units;
-                std::vector<std::string> names;
-                for (int i = 0; i <= static_cast<int>(Units::Length::FeetAndInches); ++i)
-                    names.emplace_back(nameOf(static_cast<Units::Length>(i)));
-                box->getChildren().add(row("Length", choice(names, static_cast<int>(units.length), [change](int i) {
-                                               change("Units", [&](Model& m) {
-                                                   m.units.length = static_cast<Units::Length>(i);
-                                                   static constexpr int usual[] = {0, 1, 3, 3, 3, 4};
-                                                   m.units.decimals = usual[i];
-                                               });
-                                           })));
-                const bool fractions = units.length == Units::Length::FeetAndInches;
-                box->getChildren().add(row("Precision", choice(fractions ? std::vector<std::string>{"1\"", "1/2\"", "1/4\"", "1/8\"", "1/16\"", "1/32\"", "1/64\""} : std::vector<std::string>{"0", "0.0", "0.00", "0.000", "0.0000", "0.00000", "0.000000"}, units.decimals,
-                                                               [change](int i) { change("Units", [&](Model& m) { m.units.decimals = i; }); })));
-                box->getChildren().add(row("Angles", choice({"0", "0.0", "0.00", "0.000"}, units.angleDecimals, [change](int i) { change("Units", [&](Model& m) { m.units.angleDecimals = i; }); })));
-                box->getChildren().add(heading("Statistics"));
-                std::size_t edges = 0, faces = 0, instances = 0, components = 0, groups = 0;
-                for (const Id id : model().definitions.ids())
+                auto list = std::make_shared<VBox>(1);
+                list->setPadding(Insets(8, 6, 8, 8));
+                list->setMinWidth(112);
+                list->setStyle("-fx-background-color: -fx-control-inner-background; -fx-border-color: transparent -fx-box-border transparent transparent;");
+                for (const auto& [page, name] : {std::pair{Page::Animation, "Animation"}, {Page::Components, "Components"}, {Page::File, "File"}, {Page::Statistics, "Statistics"}, {Page::Units, "Units"}})
                 {
-                    const Definition& d = model().definition(id);
-                    edges += d.mesh.edges.size();
-                    faces += d.mesh.faces.size();
-                    instances += d.instances.size();
-                    components += d.kind == Definition::Kind::Component ? 1U : 0U;
-                    groups += d.kind == Definition::Kind::Group ? 1U : 0U;
+                    auto entry = button(name, [this, page] {
+                        page_ = page;
+                        rebuildLater();
+                    });
+                    entry->setMaxWidth(std::numeric_limits<double>::infinity());
+                    entry->setAlignment(Pos::CENTER_LEFT);
+                    entry->setPadding(Insets(4, 8, 4, 8));
+                    entry->setStyle(page == page_ ? "-fx-background-color: -fx-accent; -fx-text-fill: white; -fx-background-radius: 2;" : "-fx-background-color: transparent;");
+                    list->getChildren().add(entry);
                 }
-                const auto count = [&](const char* label, std::size_t n) { box->getChildren().add(row(label, std::make_shared<Label>(std::to_string(n)))); };
-                count("Edges", edges);
-                count("Faces", faces);
-                count("Groups", groups);
-                count("Components", components);
-                count("Instances", instances);
+                auto box = column();
+                switch (page_)
+                {
+                case Page::Animation: animation(*box); break;
+                case Page::Components: components(*box); break;
+                case Page::File: file(*box); break;
+                case Page::Statistics: statistics(*box); break;
+                case Page::Units: units(*box); break;
+                }
+                auto all = std::make_shared<BorderPane>();
+                all->setLeft(list);
+                all->setCenter(box);
+                return all;
+            }
+
+        private:
+            enum class Page { Animation, Components, File, Statistics, Units };
+
+            void change(const char* name, const std::function<void(Model&)>& how)
+            {
+                run([&] { commands::change(document(), name, how); });
+            }
+            std::shared_ptr<Node> seconds(double Model::* which, double most)
+            {
+                return field(formatNumber(model().*which, 2), [this, which, most](const std::string& text) {
+                    if (const auto value = parseNumber(text); value && *value >= 0 && *value <= most)
+                        change("Animation", [&](Model& m) { m.*which = *value; });
+                    else
+                        rebuildLater();
+                });
+            }
+            void animation(VBox& box)
+            {
+                box.getChildren().add(heading("From one scene to the next"));
+                box.getChildren().add(row("Moving, seconds", seconds(&Model::sceneSeconds, 60)));
+                box.getChildren().add(row("Staying, seconds", seconds(&Model::sceneDelay, 600)));
+            }
+            void components(VBox& box)
+            {
+                Surroundings& around = context_.editor.surroundings;
+                box.getChildren().add(heading("While a group or component is open"));
+                box.getChildren().add(check("Hide the rest of the model", around.hideRest, [this, &around](bool on) {
+                    around.hideRest = on;
+                    context_.editor.changed();
+                }));
+                box.getChildren().add(check("Hide the other places of the same component", around.hideSimilar, [this, &around](bool on) {
+                    around.hideSimilar = on;
+                    context_.editor.changed();
+                }));
+            }
+            void file(VBox& box)
+            {
+                box.getChildren().add(heading("General"));
+                box.getChildren().add(row("Title", field(model().title, [this](const std::string& text) { change("Title", [&](Model& m) { m.title = text; }); })));
+                box.getChildren().add(row("Description", field(model().description, [this](const std::string& text) { change("Description", [&](Model& m) { m.description = text; }); })));
+            }
+            void statistics(VBox& box)
+            {
+                box.getChildren().add(heading("Entire model"));
+                box.getChildren().add(check("Count what is in groups and components, too", nested_, [this](bool on) {
+                    nested_ = on;
+                    rebuildLater();
+                }));
+                const commands::Statistics all = commands::statisticsOf(model(), Model::ROOT, nested_);
+                const auto count = [&](const char* label, std::size_t n) { box.getChildren().add(row(label, std::make_shared<Label>(std::to_string(n)))); };
+                count("Edges", static_cast<std::size_t>(all.edges));
+                count("Faces", static_cast<std::size_t>(all.faces));
+                count("Groups", static_cast<std::size_t>(all.groups));
+                count("Component instances", static_cast<std::size_t>(all.instances));
+                count("Guides", static_cast<std::size_t>(all.guides + all.guidePoints));
+                count("Section planes", static_cast<std::size_t>(all.sections));
+                std::size_t definitions = 0;
+                for (const Id id : model().definitions.ids())
+                    definitions += id != Model::ROOT && model().definition(id).kind == Definition::Kind::Component ? 1U : 0U;
+                count("Components", definitions);
                 count("Materials", model().materials.size());
                 count("Layers", model().layers.size());
                 const Vec3 size = model().bounds().size();
-                box->getChildren().add(row("Size", std::make_shared<Label>(formatLength(size.x, units) + " x " + formatLength(size.y, units) + " x " + formatLength(size.z, units))));
-                box->getChildren().add(line({button("Purge Unused", [this] { run([&] { commands::purge(document()); }); })}));
-                return box;
+                const Units& units = model().units;
+                box.getChildren().add(row("Size", std::make_shared<Label>(formatLength(size.x, units) + " x " + formatLength(size.y, units) + " x " + formatLength(size.z, units))));
+                box.getChildren().add(line({button("Purge Unused", [this] { run([&] { commands::purge(document()); }); })}));
             }
+            void units(VBox& box)
+            {
+                const Units& units = model().units;
+                box.getChildren().add(heading("Length"));
+                std::vector<std::string> names;
+                for (int i = 0; i <= static_cast<int>(Units::Length::FeetAndInches); ++i)
+                    names.emplace_back(nameOf(static_cast<Units::Length>(i)));
+                box.getChildren().add(row("Format", choice(names, static_cast<int>(units.length), [this](int i) {
+                                              change("Units", [&](Model& m) {
+                                                  m.units.length = static_cast<Units::Length>(i);
+                                                  m.units.decimals = usualUnits(m.units.length).decimals;
+                                              });
+                                          })));
+                const bool fractions = units.length == Units::Length::FeetAndInches;
+                box.getChildren().add(row("Precision", choice(fractions ? std::vector<std::string>{"1\"", "1/2\"", "1/4\"", "1/8\"", "1/16\"", "1/32\"", "1/64\""} : std::vector<std::string>{"0", "0.0", "0.00", "0.000", "0.0000", "0.00000", "0.000000"}, units.decimals,
+                                                              [this](int i) { change("Units", [&](Model& m) { m.units.decimals = i; }); })));
+                box.getChildren().add(heading("Angles"));
+                box.getChildren().add(row("Precision", choice({"0", "0.0", "0.00", "0.000"}, units.angleDecimals, [this](int i) { change("Units", [&](Model& m) { m.units.angleDecimals = i; }); })));
+            }
+            Page page_ = Page::File;
+            bool nested_ = true;
         };
     }
 

@@ -522,3 +522,33 @@ TEST(Components, ContentIsReplacedForEveryInstance)
     document.undo();
     EXPECT_NEAR(document.model().bounds(definition).size().x, clip.model.bounds().size().x, 1e-6);
 }
+
+TEST(Materials, OnlyTheSelectedFacesChange)
+{
+    Hand hand;
+    hand.box(100, 100, 100);
+    Document& document = hand.editor.document;
+    hand.editor.selectAll();
+    commands::change(document, "Paint", [&](Model& m) {
+        const Id glass = m.materials.add(Material{"Glass", {100, 150, 200, 255}, ""});
+        for (const Id f : document.mesh().faces.ids())
+            document.mesh().faces[f].look.front = glass;
+    });
+    const Id glass = document.model().findMaterial("Glass");
+    EXPECT_FALSE(commands::isShared(document, glass)) << "everything that has it is selected";
+    EXPECT_EQ(commands::makeUniqueMaterial(document, glass), NONE);
+    const Id face = *hand.mesh().faces.ids().begin();
+    document.select({{Entity::Kind::Face, face}});
+    ASSERT_TRUE(commands::isShared(document, glass));
+    const Id own = commands::makeUniqueMaterial(document, glass);
+    ASSERT_NE(own, NONE);
+    Material clear = document.model().materials[own];
+    clear.color.a = 100;
+    commands::changeMaterial(document, own, clear);
+    for (const Id f : hand.mesh().faces.ids())
+        EXPECT_EQ(document.model().materials[hand.mesh().faces[f].look.front].color.a, f == face ? 100 : 255);
+    EXPECT_NE(document.model().materials[own].name, "Glass");
+    document.undo();
+    document.undo();
+    EXPECT_EQ(hand.mesh().faces[face].look.front, glass);
+}

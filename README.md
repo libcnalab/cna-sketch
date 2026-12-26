@@ -14,6 +14,9 @@ a trademark of its owner, who has nothing to do with this program.
 - **Exact dimensions**: type a number at any time; it stands in the box at the lower right and Enter takes it. Units per number (`2.5m`,
   `6'4 1/2"`), absolute (`[1,2,3]`) and relative (`<1,2,3>`) points.
 - **Solids**: outer shell, union, intersect, subtract, trim and split of solid groups; edges where faces meet; volumes.
+- **Terrain**: level ground in squares or ground between contour lines, raised and lowered around a point, pressed flat under a house, lines drawn
+  onto it, more detail where it is needed.
+- **3D text**: letters of any installed font as faces or bodies.
 - **Organising**: groups, components, layers, outliner, hidden and locked parts, entity info.
 - **Materials**: more than 500 colors and textures in 19 collections and one's own collections, a color wheel and HLS, HSB, RGB, textures in other colors,
   opacity, taking colors from the model or the view; textures are moved, turned, stretched and fitted on a face.
@@ -21,9 +24,13 @@ a trademark of its owner, who has nothing to do with this program.
   stick to the wall, slide along it and cut their opening into it.
 - **Styles**: 40 and more to choose from, all their parts to edit, watermarks, mixing one style out of several.
 - **Looking**: shadows of the sun at any place and time, fog,
-  section planes, scenes with animated transitions, walking and looking around.
+  section planes, scenes with animated transitions, walking and looking around, perspective with two vanishing points.
+- **One's own ways**: keys for every command of the menus, one's own drawings as templates for new ones.
+- **Importing**: Wavefront OBJ with materials and textures, other `.csk` models as components.
 - **Exporting**: pictures (PNG, in any size, also with a transparent background), Wavefront OBJ, glTF.
 - **Measuring**: axes that can be placed anywhere, tape measure, protractor, guides, dimensions, texts.
+
+A new window has one tool bar with what one needs first; the others are in View > Toolbars.
 
 What is missing compared with SketchUp 8 is listed in [docs/STATUS.md](docs/STATUS.md).
 

@@ -4,6 +4,7 @@
 #include "tools/DrawTools.hpp"
 #include "tools/MarkTools.hpp"
 #include "tools/PushPullTool.hpp"
+#include "tools/SandboxTools.hpp"
 #include "tools/SelectTools.hpp"
 #include "tools/ShapeTools.hpp"
 #include "tools/SolidTools.hpp"
@@ -50,6 +51,12 @@ namespace sketch
         case ToolKind::Subtract:
         case ToolKind::Trim:
         case ToolKind::Split: return std::make_unique<SolidTool>(editor, *operationOf(kind));
+        case ToolKind::FromScratch: return std::make_unique<GridTool>(editor);
+        case ToolKind::Smoove: return std::make_unique<SmooveTool>(editor);
+        case ToolKind::Stamp: return std::make_unique<StampTool>(editor);
+        case ToolKind::Drape: return std::make_unique<DrapeTool>(editor);
+        case ToolKind::AddDetail: return std::make_unique<AddDetailTool>(editor);
+        case ToolKind::FlipEdge: return std::make_unique<FlipEdgeTool>(editor);
         }
         throw std::logic_error("There is no such tool");
     }

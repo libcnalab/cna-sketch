@@ -19,7 +19,7 @@ The JSON is UTF-8. Lengths are millimetres, whatever units the user sees; z poin
 |---|---|
 | `title`, `description` | |
 | `units` | what the user sees: `length` (`"mm"`, `"cm"`, `"m"`, `"in"`, `"ft"`, `"ft-in"`), `decimals` (for feet and inches: the fraction as a power of 1/2), `angleDecimals` |
-| `camera` | `eye`, `target`, `up`, `perspective`, and `fieldOfView` in degrees or, without perspective, the `height` that is seen |
+| `camera` | `eye`, `target`, `up`, `perspective`, and `fieldOfView` in degrees or, without perspective, the `height` that is seen. With two-point perspective `shift`: how far the middle of the picture is above the horizon, in heights of the picture; programs that do not know it show the same place with a level view |
 | `style`, `shadows`, `fog` | see below |
 | `styles`, `activeStyle` | the styles of the model: `name`, `description`, `style`; and the index of the one that `style` began as |
 | `axes` | where red, green and blue are, 12 numbers as `at` of an instance has them, turned and moved only; missing where they are those of the coordinates |

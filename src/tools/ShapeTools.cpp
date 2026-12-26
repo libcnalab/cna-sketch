@@ -690,8 +690,17 @@ namespace sketch
         PointTool::draw(overlay);
         if (!from_ || length(by_) <= TOLERANCE)
             return;
-        overlay.lines.push_back({*from_, *from_ + by_, colors::BLACK, 1.5, false});
-        overlay.dots.push_back({*from_, colors::BLACK, Overlay::Dot::Shape::Cross, 7});
+        const Vec3 to = *from_ + by_;
+        overlay.lines.push_back({*from_, to, colors::BLACK, 1, false});
+        // An arrow at both ends, as large as it looks best; beside the line as the viewer sees it.
+        const Projection projection = editor_.projection();
+        const Vec3 way = normalized(by_), aside = normalized(cross(way, editor_.camera().forward()));
+        for (const auto& [end, back] : {std::pair{*from_, way}, {to, -way}})
+        {
+            const double size = std::min(9 * projection.pixelSize(end), length(by_) / 3);
+            for (const double side : {-0.5, 0.5})
+                overlay.lines.push_back({end, end + (back + aside * side) * size, colors::BLACK, 1, false});
+        }
         if (along_)
         {
             const double reach = 1000 * editor_.projection().pixelSize(*from_ + by_);

@@ -36,4 +36,7 @@ namespace sketch::library
         std::function<Model()> build; ///< the component is the model itself; its origin is where it is put down
     };
     [[nodiscard]] const std::vector<ComponentEntry>& components();
+
+    /// What a new drawing begins with: sky, green ground, and somebody beside the origin to compare sizes with.
+    [[nodiscard]] Model startModel();
 }

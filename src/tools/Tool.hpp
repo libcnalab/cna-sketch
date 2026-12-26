@@ -59,6 +59,7 @@ namespace sketch
         Circle, Arc, Polygon, Freehand, Move, Rotate, Scale, Offset, FollowMe, TapeMeasure, Protractor,
         PaintBucket, Dimension, Text, SectionPlane, Walk, LookAround, PositionCamera,
         Axes, OuterShell, Intersect, Union, Subtract, Trim, Split,
+        FromScratch, Smoove, Stamp, Drape, AddDetail, FlipEdge,
     };
 
     /// Something the user holds. Points are in the coordinates of the model; Editor::toLocal brings them into the open group.

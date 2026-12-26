@@ -42,7 +42,7 @@ namespace sketch
     void PushPullTool::preview()
     {
         if (std::abs(by_ / scale_) > TOLERANCE)
-            (void)pushPull(editor_.document, face_, by_ / scale_, keepStart_);
+            moved_ = pushPull(editor_.document, face_, by_ / scale_, keepStart_);
     }
 
     bool PushPullTool::take(Id face, Vec3 at)
@@ -63,6 +63,7 @@ namespace sketch
         const auto limit = mesh.pushLimit(face);
         limit_ = limit ? std::optional(*limit * scale_) : std::nullopt;
         editor_.document.begin("Push/Pull");
+        wasSelected_ = editor_.document.selection().contains({Entity::Kind::Face, face});
         editor_.document.clearSelection();
         face_ = face;
         return true;
@@ -86,6 +87,8 @@ namespace sketch
             last_ = by_;
             made_ = editor_.document.revision();
             madeOf_ = face_;
+            if (wasSelected_ && editor_.document.activeContent().mesh.faces.has(moved_))
+                editor_.document.select({{Entity::Kind::Face, moved_}});
         }
         else
             editor_.document.abort();

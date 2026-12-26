@@ -25,13 +25,14 @@ endif()
 
 find_package(ZLIB REQUIRED)
 find_package(nlohmann_json 3.11 REQUIRED)
+find_package(Freetype REQUIRED)
 
 # --- core: geometry, the model, its history and its files; knows neither CNA nor a user interface --------------------
 file(GLOB core_sources CONFIGURE_DEPENDS src/core/*.cpp)
 add_library(sketch_core STATIC ${core_sources})
 target_include_directories(sketch_core PUBLIC src)
 target_include_directories(sketch_core SYSTEM PRIVATE third_party/stb)
-target_link_libraries(sketch_core PRIVATE ZLIB::ZLIB nlohmann_json::nlohmann_json sketch_flags)
+target_link_libraries(sketch_core PRIVATE ZLIB::ZLIB Freetype::Freetype nlohmann_json::nlohmann_json sketch_flags)
 
 # --- tools: what the user does with the model, camera and inference; tested without a window -------------------------
 file(GLOB tool_sources CONFIGURE_DEPENDS src/tools/*.cpp)

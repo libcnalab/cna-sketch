@@ -5,6 +5,8 @@
 #include <map>
 
 #include "CNAUI/animation/AnimationTimer.hpp"
+#include "CNAUI/scene/control/ComboBox.hpp"
+#include "app/Shortcuts.hpp"
 #include "app/Exports.hpp"
 #include "app/Icons.hpp"
 #include "app/Panel.hpp"
@@ -35,8 +37,19 @@ namespace sketch::app
             std::function<bool()> checked;
         };
         [[nodiscard]] std::shared_ptr<MenuBar> buildMenu();
-        [[nodiscard]] std::shared_ptr<Node> buildTools();
-        [[nodiscard]] std::shared_ptr<Node> buildTopBar();
+        /// The buttons of the tools say which keys do the same.
+        void showShortcuts();
+        /// @name Toolbars
+        /// @{
+        void buildBars();
+        [[nodiscard]] std::shared_ptr<Node> buildLargeSet();
+        [[nodiscard]] std::shared_ptr<Node> componentButton();
+        [[nodiscard]] std::shared_ptr<Node> textButton();
+        [[nodiscard]] std::shared_ptr<Node> extentsButton();
+        [[nodiscard]] std::shared_ptr<Menu> barsMenu();
+        static void showBar(const std::shared_ptr<Node>& bar, bool shown);
+        void showLayers();
+        /// @}
         [[nodiscard]] std::shared_ptr<Node> buildStatus();
         std::shared_ptr<MenuItem> panelItem(PanelKind kind, const std::string& text, const char* keys = "");
         Panel& panel(PanelKind kind);
@@ -45,7 +58,9 @@ namespace sketch::app
         std::shared_ptr<MenuItem> toolItem(ToolKind kind, const char* keys);
         std::shared_ptr<ToggleButton> toolButton(ToolKind kind, const char* keys);
         std::shared_ptr<Button> button(Icon icon, const std::string& tip, std::function<void()> action, std::function<bool()> enabled = {});
-        [[nodiscard]] std::shared_ptr<ContextMenu> buildContextMenu();
+        /// What can be done with the selection. @param pointed whether it is for what is under the mouse, which is selected then
+        [[nodiscard]] std::shared_ptr<ContextMenu> buildContextMenu(bool pointed);
+        void fillSelectionMenu();
 
         void keyPressed(KeyEvent& event);
         void releaseKeys();
@@ -63,9 +78,19 @@ namespace sketch::app
         void changeStyle(const std::string& name, const std::function<void(Style&)>& change);
 
         void makeComponent();
+        void hide();
+        void unhideLast();
+        void unlockAll();
+        void groundFromContours();
+        /// Asks for a text and puts its letters into the hand of the user.
+        void placeText();
+        void askPreferences();
+        /// Brings a file of another program, or another model, into this one.
+        void import();
         [[nodiscard]] bool canIntersect() const;
         void intersectFaces(commands::With with);
         void askFieldOfView();
+        void showArea(const std::string& of, double area);
         void reset();
 
         /// @name Scenes
@@ -79,10 +104,17 @@ namespace sketch::app
         bool animate(double seconds);
         /// @}
 
+        /// A drawing as the user wants it to begin.
+        void begin();
         void newModel();
         void openModel();
         bool save();
         bool saveAs();
+        void saveCopy();
+        void saveTemplate();
+        /// False where the user has chosen none, or it cannot be read.
+        bool beginWithTemplate();
+        void revert();
         bool saveTo(const std::filesystem::path& path);
         void takeRecent(const std::filesystem::path& path);
         void fillRecent();
@@ -92,9 +124,18 @@ namespace sketch::app
         std::shared_ptr<BorderPane> root_;
         std::shared_ptr<Viewport> viewport_;
         std::unique_ptr<Exports> exports_;
+        std::shared_ptr<VBox> top_;
+        std::vector<std::pair<std::string, std::shared_ptr<Node>>> bars_;
+        std::shared_ptr<ComboBox<std::string>> layerBox_;
+        std::vector<std::string> layerNames_;
+        std::vector<Id> layerIds_;
+        std::shared_ptr<Menu> selectionMenu_;
+        std::pair<std::uint64_t, std::uint64_t> selectionShown_{};
+        std::pair<Id, Selection> hiddenLast_{NONE, {}}; ///< in which definition
         std::shared_ptr<Label> status_, measureLabel_, measure_;
         std::shared_ptr<Menu> recent_;
         std::vector<Entry> entries_;
+        std::vector<Shortcut> shortcuts_;
         std::vector<std::pair<std::shared_ptr<Button>, std::function<bool()>>> buttons_;
         std::map<ToolKind, std::vector<std::shared_ptr<ToggleButton>>> toolButtons_;
         std::shared_ptr<MenuItem> undoItem_, redoItem_;

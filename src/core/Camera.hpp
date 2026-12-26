@@ -12,7 +12,15 @@ namespace sketch
         bool perspective = true;
         double fieldOfView = 35; ///< in degrees, from the top to the bottom of the view
         double height = 5000;    ///< of what a parallel projection shows, in millimetres
+        /// Upright lines stay upright: the view direction is level, and the picture is moved up or down instead.
+        bool twoPoint = false;
+        double shift = 0; ///< how far the middle of the picture is above the horizon then, in heights of the picture
         friend bool operator==(const Camera&, const Camera&) = default;
+
+        /// The same view with upright lines, or the one it comes nearest to. Not from straight above or below.
+        [[nodiscard]] std::optional<Camera> withTwoPoints() const;
+        /// The same view with a view direction that goes through the middle of the picture.
+        [[nodiscard]] Camera withThreePoints() const;
 
         [[nodiscard]] Vec3 forward() const { return normalized(target - eye); }
         [[nodiscard]] Vec3 right() const;
@@ -51,5 +59,6 @@ namespace sketch
         double width_ = 1, height_ = 1;
         Vec3 forward_ = Y_AXIS, right_ = X_AXIS, up_ = Z_AXIS;
         double focal_ = 1; ///< the distance at which a pixel is one millimetre, or pixels per millimetre in a parallel projection
+        double lift_ = 0;  ///< pixels from the horizon up to the middle of the picture, with two points
     };
 }

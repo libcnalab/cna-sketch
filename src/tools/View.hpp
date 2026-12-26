@@ -138,4 +138,6 @@ namespace sketch
     [[nodiscard]] std::string textOf(const Dimension& dimension, const Transform& world, const Units& units);
     /// The four corners of what is drawn for a section plane.
     [[nodiscard]] std::array<Vec3, 4> cornersOf(const Section& section);
+    /// The head of an arrow that is as long as @p way, to be seen from everywhere: corners of triangles.
+    [[nodiscard]] std::vector<Vec3> arrowHead(Vec3 from, Vec3 way);
 }

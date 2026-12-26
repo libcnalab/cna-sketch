@@ -257,6 +257,8 @@ namespace sketch::file
         {
             Json j = {{"eye", out(c.eye)}, {"target", out(c.target)}, {"up", out(c.up)}, {"perspective", c.perspective}};
             j[c.perspective ? "fieldOfView" : "height"] = c.perspective ? c.fieldOfView : c.height;
+            if (c.perspective && c.twoPoint)
+                j["shift"] = c.shift;
             return j;
         }
         Json out(const Style& s)
@@ -339,6 +341,9 @@ namespace sketch::file
             get(j, "perspective", c.perspective);
             get(j, "fieldOfView", c.fieldOfView);
             get(j, "height", c.height);
+            c.twoPoint = j.contains("shift") && c.perspective;
+            get(j, "shift", c.shift);
+            c.shift = c.twoPoint ? std::clamp(c.shift, -20.0, 20.0) : 0;
             c.fieldOfView = std::clamp(c.fieldOfView, 1.0, 120.0);
             if (distance(c.eye, c.target) < 1e-6 || !(c.height > 0))
                 c = {};

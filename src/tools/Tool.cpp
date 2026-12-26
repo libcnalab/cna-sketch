@@ -182,6 +182,12 @@ namespace sketch
         case ToolKind::Subtract: return "Subtract";
         case ToolKind::Trim: return "Trim";
         case ToolKind::Split: return "Split";
+        case ToolKind::FromScratch: return "From Scratch";
+        case ToolKind::Smoove: return "Smoove";
+        case ToolKind::Stamp: return "Stamp";
+        case ToolKind::Drape: return "Drape";
+        case ToolKind::AddDetail: return "Add Detail";
+        case ToolKind::FlipEdge: return "Flip Edge";
         }
         return "";
     }

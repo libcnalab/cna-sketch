@@ -4,6 +4,7 @@
 #include "CNAUI/cna/CnaView.hpp"
 #include "CNAUI/scene/canvas/Canvas.hpp"
 #include "CNAUI/scene/canvas/GraphicsContext.hpp"
+#include "CNAUI/scene/control/TextArea.hpp"
 #include "app/Ui.hpp"
 #include "render/SceneRenderer.hpp"
 #include "tools/Editor.hpp"
@@ -31,6 +32,9 @@ namespace sketch::app
         /// The view as a picture of any size, with its texts, but without what is selected. It is known after the next
         /// picture; empty, with a reason, if it could not be drawn.
         void take(const Shot& shot, std::function<void(sketch::Image, std::string)> done);
+        /// Shows a place to write in, with this text to begin with. Return, or going elsewhere, ends it; Shift+Return is
+        /// a new line, Escape leaves everything as it was.
+        void write(Vec2 pixel, const std::string& present, std::function<void(std::string)> done);
         /// Called for a click with the right button.
         std::function<void(double screenX, double screenY)> onContextMenu;
         /// A sentence when the 3D view cannot be drawn.
@@ -59,6 +63,8 @@ namespace sketch::app
         SceneRenderer renderer_;
         std::shared_ptr<cna::CnaView> view_;
         std::shared_ptr<canvas::Canvas> over_;
+        std::shared_ptr<TextArea> writing_;
+        std::function<void(bool)> endWriting_;
         Image picture_;
         std::pair<Vec2, std::function<void(sketch::Color)>> wanted_;
         std::pair<Shot, std::function<void(sketch::Image, std::string)>> shot_;

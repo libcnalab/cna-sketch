@@ -264,8 +264,8 @@ namespace sketch
             editor.document.commit();
             editor.changed();
         };
-        if (editor_.askText)
-            editor_.askText("Text", text_, add);
+        if (editor_.writeText)
+            editor_.writeText(pixel_, text_, add);
         else
             add(text_);
     }
@@ -391,12 +391,19 @@ namespace sketch
         if (!hasSnap_)
             return;
         const auto corners = cornersOf(section());
-        overlay.add({corners.begin(), corners.end()}, true, colors::ORANGE, 2);
-        overlay.fills.emplace_back(std::vector<Vec3>{corners[0], corners[1], corners[2], corners[0], corners[2], corners[3]}, Color{240, 140, 20, 40});
+        // In the color of the axis along which one looks.
+        const Transform axes = editor_.axes();
+        const auto along = [&](Vec3 axis) { return parallel(normal_, axis, 1e-3); };
+        const Color color = along(axes.x) ? colors::RED : along(axes.y) ? colors::GREEN : along(axes.z) ? colors::BLUE : colors::ORANGE;
+        overlay.add({corners.begin(), corners.end()}, true, color, 1.5);
+        overlay.fills.emplace_back(std::vector<Vec3>{corners[0], corners[1], corners[2], corners[0], corners[2], corners[3]}, Color{128, 128, 128, 26});
         // Arrows to where one looks: against the normal, as what is before the plane goes.
         const double size = 40 * editor_.projection().pixelSize(corners[0]);
         for (const Vec3 c : corners)
-            overlay.lines.push_back({c, c - normal_ * size, colors::ORANGE, 2, false});
+        {
+            overlay.lines.push_back({c, c - normal_ * size * 0.5, color, 1.5, false});
+            overlay.fills.emplace_back(arrowHead(c, -normal_ * size), color);
+        }
     }
 
     // ---- putting something down --------------------------------------------------------------------

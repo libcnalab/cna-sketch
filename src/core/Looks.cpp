@@ -144,6 +144,65 @@ namespace sketch::commands
         return some;
     }
 
+    namespace
+    {
+        /// How many sides of faces, edges and instances have a material. @param chosen only what is in it, of this definition
+        std::size_t usesOf(const Definition& d, Id material, const Selection* chosen)
+        {
+            std::size_t count = 0;
+            const auto take = [&](Entity::Kind kind, Id id, Id one) { count += one == material && (chosen == nullptr || chosen->contains({kind, id})) ? 1 : 0; };
+            for (const Id f : d.mesh.faces.ids())
+            {
+                take(Entity::Kind::Face, f, d.mesh.faces[f].look.front);
+                take(Entity::Kind::Face, f, d.mesh.faces[f].look.back);
+            }
+            for (const Id e : d.mesh.edges.ids())
+                take(Entity::Kind::Edge, e, d.mesh.edges[e].material);
+            for (const Id i : d.instances.ids())
+                take(Entity::Kind::Instance, i, d.instances[i].material);
+            return count;
+        }
+    }
+
+    bool isShared(const Document& document, Id material)
+    {
+        if (material == NONE || document.selection().empty() || !document.model().materials.has(material))
+            return false;
+        const std::size_t chosen = usesOf(document.activeContent(), material, &document.selection());
+        if (chosen == 0)
+            return false;
+        std::size_t all = 0;
+        for (const Id d : document.model().definitions.ids())
+            all += usesOf(document.model().definition(d), material, nullptr);
+        return all > chosen;
+    }
+
+    Id makeUniqueMaterial(Document& document, Id material)
+    {
+        if (!isShared(document, material))
+            return NONE;
+        Id made = NONE;
+        run(document, "Make Unique Material", [&] {
+            Model& model = document.change();
+            Material copy = model.materials[material];
+            copy.name = model.freeMaterialName(copy.name);
+            made = model.materials.add(std::move(copy));
+            Definition& d = document.active();
+            const auto give = [&](Id& one) { one = one == material ? made : one; };
+            for (const Entity& e : document.selection())
+                if (e.kind == Entity::Kind::Face)
+                {
+                    give(d.mesh.faces[e.id].look.front);
+                    give(d.mesh.faces[e.id].look.back);
+                }
+                else if (e.kind == Entity::Kind::Edge)
+                    give(d.mesh.edges[e.id].material);
+                else if (e.kind == Entity::Kind::Instance)
+                    give(d.instances[e.id].material);
+        });
+        return made;
+    }
+
     double areaOf(const Model& model, Id material)
     {
         double sum = 0;

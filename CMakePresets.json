@@ -7,12 +7,12 @@
       "cacheVariables": {"CMAKE_C_COMPILER_LAUNCHER": "ccache", "CMAKE_CXX_COMPILER_LAUNCHER": "ccache"}
     },
     {
-      "name": "default", "displayName": "CNA Sketch (RelWithDebInfo)", "inherits": "base", "binaryDir": "${sourceDir}/build",
-      "cacheVariables": {"CMAKE_BUILD_TYPE": "RelWithDebInfo"}
+      "name": "default", "displayName": "CNA Sketch (RelWithDebInfo; the program without debug information, which is 20 times its size)", "inherits": "base", "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {"CMAKE_BUILD_TYPE": "RelWithDebInfo", "CMAKE_EXE_LINKER_FLAGS": "-Wl,--strip-debug"}
     },
     {
       "name": "asan", "displayName": "Core and tools without CNA, with ASan and UBSan", "inherits": "base", "binaryDir": "${sourceDir}/build-asan",
-      "cacheVariables": {"CMAKE_BUILD_TYPE": "Debug", "SKETCH_BUILD_APP": "OFF", "SKETCH_SANITIZE": "ON"}
+      "cacheVariables": {"CMAKE_BUILD_TYPE": "Debug", "SKETCH_BUILD_APP": "OFF", "SKETCH_SANITIZE": "ON", "CMAKE_EXE_LINKER_FLAGS": "-Wl,--compress-debug-sections=zstd"}
     }
   ],
   "buildPresets": [

@@ -30,6 +30,12 @@ namespace sketch::commands
     void setGluing(Document& document, Definition::Glue glue, bool cutsOpening, Id definition);
     /// Whether something selected sticks to a face, or could stick to the one it lies on.
     [[nodiscard]] bool canUnglue(const Document& document);
+    /// Gives the selected groups and components the size they were made with, where their origin is.
+    void resetScale(Document& document);
+    [[nodiscard]] bool canResetScale(const Document& document);
+    /// Makes the angles between their directions right again, as rotating and scaling one after the other can bend them.
+    void resetSkew(Document& document);
+    [[nodiscard]] bool canResetSkew(const Document& document);
     [[nodiscard]] bool canGlue(const Document& document);
     void setGlued(Document& document, bool glued);
     /// Whether something selected can be exploded.
@@ -64,6 +70,28 @@ namespace sketch::commands
     void orientFaces(Document& document);
     /// Mirrors about the middle, along red, green or blue (0 to 2) as @p axes says.
     void flip(Document& document, int axis, const Transform& axes);
+    enum class Reach : std::uint8_t { BoundingEdges, ConnectedFaces, AllConnected, SameLayer, SameMaterial };
+    /// The selection with what belongs to it in this way.
+    [[nodiscard]] Selection extended(const Document& document, Reach how);
+    /// Of the selected faces, or of all visible ones in the model that are on the layer of the selected ones; in the model.
+    [[nodiscard]] double areaOfSelection(const Document& document);
+    [[nodiscard]] double areaOnLayer(const Document& document, Id layer);
+    /// Divides every selected edge into equal parts. Edges of a curve belong to no curve any more.
+    void divide(Document& document, int parts);
+    /// Makes single edges of the curves of which something is selected.
+    void explodeCurves(Document& document);
+    /// Puts guide points at the centers of the selected circles, arcs and polygons. @return how many
+    std::size_t markCenters(Document& document);
+    /// Makes the selected edges soft and smooth, or hard again.
+    void setSoft(Document& document, bool soft);
+    /// Whether a circle, an arc or a polygon stands for itself, so that it can still get another size or number of segments.
+    [[nodiscard]] bool canReshape(const Document& document, Id curve);
+    /// The radius of an arc stays; its ends would move. @return false where it cannot be
+    bool reshape(Document& document, Id curve, double radius, int segments);
+    /// From now on the selected circles and arcs give edges between the sides that they are pulled up to.
+    void convertToPolygons(Document& document);
+    /// The lines in which a section plane cuts what is in the open group, as a group of its own. @return NONE where it cuts nothing
+    Id groupFromSlice(Document& document, Id section);
     /// Edges between faces that meet at less than an angle become soft or smooth, the others hard.
     void soften(Document& document, double radians, bool smooth, bool coplanar);
     /// @}
@@ -90,6 +118,10 @@ namespace sketch::commands
     void resetColor(Material& material);
     /// Everything of the open group that has a material.
     [[nodiscard]] Selection havingMaterial(const Document& document, Id material);
+    /// Whether something selected has a material that other things have, too: a change of it shows there as well.
+    [[nodiscard]] bool isShared(const Document& document, Id material);
+    /// Gives what is selected a copy of its material, so that it can be changed without the rest. @return the copy, or NONE
+    Id makeUniqueMaterial(Document& document, Id material);
     /// How large everything in the model is that shows a material, in square millimetres.
     [[nodiscard]] double areaOf(const Model& model, Id material);
     /// @}

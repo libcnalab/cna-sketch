@@ -12,6 +12,34 @@ namespace sketch
         return length(side) > 1e-9 ? normalized(side) : X_AXIS;
     }
 
+    std::optional<Camera> Camera::withTwoPoints() const
+    {
+        const Vec3 f = forward();
+        if (twoPoint)
+            return *this;
+        const double level = std::hypot(f.x, f.y);
+        if (level < 0.2)
+            return std::nullopt;
+        Camera next = *this;
+        next.perspective = next.twoPoint = true;
+        next.up = Z_AXIS;
+        next.target = eye + Vec3{f.x, f.y, 0} * (std::max(1.0, distance(eye, target)) / level);
+        next.shift = f.z / level / (2 * std::tan(fieldOfView * std::numbers::pi / 360));
+        return next;
+    }
+
+    Camera Camera::withThreePoints() const
+    {
+        if (!twoPoint)
+            return *this;
+        Camera next = *this;
+        next.twoPoint = false;
+        next.shift = 0;
+        const Vec3 way = forward() + upward() * (shift * 2 * std::tan(fieldOfView * std::numbers::pi / 360));
+        next.target = eye + normalized(way) * std::max(1.0, distance(eye, target));
+        return next;
+    }
+
     Camera between(const Camera& a, const Camera& b, double part)
     {
         if (part <= 0)
@@ -37,18 +65,20 @@ namespace sketch
         result.up = std::abs(dot(up, forward)) < 0.999 ? up : b.up;
         result.fieldOfView = mixed(a.fieldOfView, b.fieldOfView);
         result.height = mixed(a.height, b.height);
+        result.shift = mixed(a.shift, b.shift);
+        result.twoPoint = a.twoPoint || b.twoPoint;
         return result;
     }
 
     Projection::Projection(const Camera& camera, double width, double height)
         : camera_(camera), width_(std::max(1.0, width)), height_(std::max(1.0, height)), forward_(camera.forward()), right_(camera.right()), up_(camera.upward()),
-          focal_(camera.perspective ? height_ / 2 / std::tan(camera.fieldOfView * std::numbers::pi / 360) : height_ / std::max(1e-6, camera.height))
+          focal_(camera.perspective ? height_ / 2 / std::tan(camera.fieldOfView * std::numbers::pi / 360) : height_ / std::max(1e-6, camera.height)), lift_(camera.perspective && camera.twoPoint ? camera.shift * height_ : 0)
     {
     }
 
     Ray Projection::ray(Vec2 pixel) const
     {
-        const double x = pixel.x - width_ / 2, y = height_ / 2 - pixel.y;
+        const double x = pixel.x - width_ / 2, y = height_ / 2 - pixel.y + lift_;
         if (camera_.perspective)
             return {camera_.eye, normalized(forward_ * focal_ + right_ * x + up_ * y)};
         return {camera_.eye + right_ * (x / focal_) + up_ * (y / focal_), forward_};
@@ -65,7 +95,7 @@ namespace sketch
                 return std::nullopt;
             scale /= z;
         }
-        return Vec2{width_ / 2 + dot(d, right_) * scale, height_ / 2 - dot(d, up_) * scale};
+        return Vec2{width_ / 2 + dot(d, right_) * scale, height_ / 2 + lift_ - dot(d, up_) * scale};
     }
 
     double Projection::pixelSize(Vec3 at) const { return camera_.perspective ? std::max(1e-9, std::abs(depth(at))) / focal_ : 1 / focal_; }
@@ -95,7 +125,7 @@ namespace sketch
     {
         const double sx = 2 * focal_ / width_, sy = 2 * focal_ / height_, range = 1 / (nearest - farthest);
         if (camera_.perspective)
-            return {sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, farthest * range, -1, 0, 0, nearest * farthest * range, 0};
+            return {sx, 0, 0, 0, 0, sy, 0, 0, 0, 2 * lift_ / height_, farthest * range, -1, 0, 0, nearest * farthest * range, 0};
         return {sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, range, 0, 0, 0, nearest * range, 1};
     }
 }
