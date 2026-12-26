@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "Hand.hpp"
+#include "core/Edit.hpp"
 #include "core/File.hpp"
 
 using namespace sketch;
@@ -318,6 +319,115 @@ TEST(MarkTools, DimensionTextAndSection)
     EXPECT_TRUE(!hit || hit->point.x < 101) << "x " << (hit ? hit->point.x : 0);
     commands::activateSection(hand.editor.document, NONE);
     EXPECT_FALSE(document.activeContent().sections[0].active);
+}
+
+TEST(MarkTools, DimensionsGoWithWhatTheyMeasure)
+{
+    Hand hand;
+    hand.box(200, 100, 80);
+    Document& document = hand.editor.document;
+    const auto only = [&]() -> const Dimension& { return document.activeContent().dimensions[0]; };
+    document.begin("Marks");
+    document.active().dimensions.add({{200, 0, 0}, {200, 0, 80}, {50, 0, 0}, "", 0});
+    document.active().notes.add({"Top", {60, 40, 80}, {10, 0, 60}, false, {}, 0});
+    document.active().notes.add({"Edge", {60, 0, 0}, {0, -30, 0}, false, {}, 0});
+    document.commit();
+    Id top = NONE;
+    for (const Id f : hand.mesh().faces.ids())
+        if (hand.mesh().faces[f].plane.normal.z > 0.9)
+            top = f;
+    document.begin("Pull");
+    top = pushPull(document, top, 40);
+    document.commit();
+    EXPECT_EQ(textOf(only(), {}, document.model().units), "120 mm");
+    EXPECT_NEAR(document.activeContent().notes[0].anchor.z, 120, 1e-9);
+    EXPECT_NEAR(document.activeContent().notes[1].anchor.z, 0, 1e-9);
+    // Only the upper end is on the face; the line stays at a right angle and as far away.
+    document.begin("Move");
+    transformEntities(document, {{Entity::Kind::Face, top}}, Transform::translation({60, 0, 0}));
+    document.commit();
+    EXPECT_NEAR(only().b.x, 260, 1e-9);
+    EXPECT_NEAR(only().a.x, 200, 1e-9);
+    EXPECT_NEAR(dot(only().offset, only().b - only().a), 0, 1e-6);
+    EXPECT_NEAR(length(only().offset), 50, 1e-6);
+}
+
+TEST(MarkTools, DimensionsGoWithAGroup)
+{
+    Hand hand;
+    hand.box(200, 100, 80);
+    Document& document = hand.editor.document;
+    hand.editor.selectAll();
+    commands::makeInstance(document, Definition::Kind::Group, "");
+    const Id group = *document.activeContent().instances.ids().begin();
+    document.begin("Marks");
+    document.active().dimensions.add({{0, 0, 0}, {200, 0, 0}, {0, -50, 0}, "about <>", 0});
+    document.active().dimensions.add({{200, 100, 80}, {500, 100, 80}, {0, 50, 0}, "", 0});
+    document.commit();
+    document.begin("Move");
+    transformEntities(document, {{Entity::Kind::Instance, group}}, Transform::translation({100, 0, 0}));
+    document.commit();
+    const Definition& d = document.activeContent();
+    EXPECT_EQ(textOf(d.dimensions[0], {}, document.model().units), "about 200 mm");
+    EXPECT_NEAR(d.dimensions[0].a.x, 100, 1e-9);
+    EXPECT_EQ(textOf(d.dimensions[1], {}, document.model().units), "200 mm");
+}
+
+TEST(MarkTools, RoundDimensions)
+{
+    Hand hand;
+    Document& document = hand.editor.document;
+    hand.use(ToolKind::Circle);
+    hand.click({100, 100, 0});
+    hand.move({130, 100, 0});
+    ASSERT_TRUE(hand.type("40"));
+    hand.use(ToolKind::Dimension);
+    const double step = std::numbers::pi / 24;
+    hand.click({100 + 40 * std::cos(step) * std::cos(step), 100 + 40 * std::cos(step) * std::sin(step), 0});
+    hand.click({180, 100, 0});
+    ASSERT_EQ(document.activeContent().dimensions.size(), 1U);
+    const Dimension one = document.activeContent().dimensions[0];
+    EXPECT_EQ(one.kind, Dimension::Kind::Diameter);
+    EXPECT_EQ(textOf(one, {}, document.model().units), "\u00d8 80 mm");
+    EXPECT_NEAR(one.b.x, 140, 1);
+    EXPECT_NEAR(one.offset.x, 40, 2);
+    const auto [p, q] = lineOf(one, {});
+    EXPECT_TRUE(same(p, one.b));
+    EXPECT_NEAR(q.x, 180, 1);
+    // It goes with the circle, and is kept in the file.
+    hand.editor.selectAll();
+    Selection circle;
+    for (const Entity& e : document.selection())
+        if (e.kind != Entity::Kind::Dimension)
+            circle.insert(e);
+    document.begin("Move");
+    transformEntities(document, circle, Transform::translation({0, 0, 30}));
+    document.change().notation.place = Notation::Place::Within;
+    document.change().notation.dimensionColor = Color{200, 0, 0, 255};
+    document.commit();
+    EXPECT_NEAR(document.activeContent().dimensions[0].b.z, 30, 1e-9);
+    const file::Contents back = file::read(file::write({document.model(), hand.editor.camera(), {}}));
+    EXPECT_EQ(back.model.root().dimensions[0].kind, Dimension::Kind::Diameter);
+    EXPECT_EQ(back.model.notation, document.model().notation);
+
+    hand.use(ToolKind::Arc);
+    hand.click({300, 0, 0});
+    hand.click({400, 0, 0});
+    hand.move({350, 40, 0});
+    ASSERT_TRUE(hand.type("50"));
+    hand.use(ToolKind::Dimension);
+    Curve arc;
+    Vec3 middle;
+    for (const Id e : hand.mesh().edges.ids())
+        if (hand.mesh().edges[e].curve != NONE && hand.mesh().curves[hand.mesh().edges[e].curve].kind == Curve::Kind::Arc)
+        {
+            arc = hand.mesh().curves[hand.mesh().edges[e].curve];
+            middle = lerp(hand.mesh().position(hand.mesh().edges[e].a), hand.mesh().position(hand.mesh().edges[e].b), 0.4);
+        }
+    hand.click(middle);
+    hand.click(arc.center);
+    ASSERT_EQ(document.activeContent().dimensions.size(), 2U);
+    EXPECT_EQ(textOf(document.activeContent().dimensions[1], {}, document.model().units), "R 50 mm");
 }
 
 TEST(File, KeepsWhatTheCommandsMake)

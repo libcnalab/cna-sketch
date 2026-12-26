@@ -14,7 +14,7 @@ SketchUp 8; the lists below say what is missing.
 
 ## How it was tested
 
-- 197 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
+- 200 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
 - By eye, in a private X server with software OpenGL (`tools/run_in_window.sh`): drawing and typed dimensions, most tools, all panels, styles,
   shadows, fog, sections, scenes and their animation, components, opening and saving.
 - By eye, for Materials, Components and Styles: choosing and applying from the library, the color wheel, tinted textures, opacity, both ways of
@@ -27,8 +27,10 @@ SketchUp 8; the lists below say what is missing.
 - Side by side with SketchUp 8: how a new drawing looks, the light, edges and selected faces, tool bars, the menus Camera and File, what a right
   click offers for faces, edges and curves; two-point perspective, areas, templates, section planes on a face,
   the pages of Model Info, choosing shortcuts.
-- By eye: writing and changing texts in the view, arrows of dimensions, Entity Info of a circle.
-- Only by tests: Create Group from Slice, dividing edges, Reset Scale, Reset Skew, another radius or number of segments for a curve; From Contours, Drape, Add Detail, Flip Edge; OBJ files from other programs than this one were not tried but for small ones
+- By eye: writing and changing texts in the view, dimensions of edges and circles, their following a push/pull, places of their numbers,
+  Entity Info of a circle.
+- Only by tests: Create Group from Slice, dividing edges, Reset Scale, Reset Skew, another radius or number of segments for a curve,
+  dimensions of arcs, changing a dimension from radius to diameter; From Contours, Drape, Add Detail, Flip Edge; OBJ files from other programs than this one were not tried but for small ones
   written by hand.
 - Only by tests: replacing components, `.cskm` and `.csks`, unique textures, Outer Shell, Trim, Split, Intersect (of solids), the axes of a group.
 - Only by tests, not in the window: Follow Me, Protractor, freehand and arcs, Hide Rest of Model, Hide Similar Components.
@@ -47,6 +49,7 @@ Known limits of what is new:
 - Solid tools need groups without groups inside. Where the result would touch itself along an edge only, they say so and change nothing.
 - An opening is cut where the component lies in the plane of the face; a far side of the wall is opened, too, if the component reaches it.
 - Exports have no texts, dimensions, shadows or section cuts, but for the picture, which shows what the view shows.
+- Dimensions and texts have a size and a color, one for all of a model, but always the same font.
 - Two-point perspective ends when the view is turned; a circle or an arc cannot be divided, only edges.
 - 3D text uses the fonts that are installed. Fonts are not kept in the file: the letters are faces like others.
 - Import reads faces, lines, materials, textures, groups and smooth edges of OBJ. Curved surfaces (`curv`, `surf`) are left out.

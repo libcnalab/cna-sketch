@@ -257,7 +257,7 @@ namespace sketch
 
     // ---- choosing ----------------------------------------------------------------------------------
 
-    Vec2 labelSize(const std::string& text)
+    Vec2 labelSize(const std::string& text, double height)
     {
         double lines = 1, widest = 0, line = 0;
         const auto widthOf = [](char c) { return std::string_view("mwMW~%@").contains(c) ? 11.0 : std::string_view("il.,:;'|!jtfrI ").contains(c) ? 4.8 : c >= '0' && c <= '9' ? 7.8 : 7.6; };
@@ -271,12 +271,12 @@ namespace sketch
             else if ((static_cast<unsigned char>(c) & 0xc0U) != 0x80U)
                 widest = std::max(widest, line += widthOf(c));
         }
-        return {widest + 6, lines * 17 + 2};
+        return {widest * height / 13 + 6, lines * std::round(height * 17 / 13) + 2};
     }
 
-    std::optional<LabelBox> labelOf(const Note& note, const Transform& world, const Projection& projection)
+    std::optional<LabelBox> labelOf(const Note& note, const Transform& world, const Projection& projection, const Notation& notation)
     {
-        const Vec2 size = labelSize(note.text);
+        const Vec2 size = labelSize(note.text, note.onScreen ? notation.screenSize : notation.textSize);
         if (note.onScreen)
             return LabelBox{{note.place.x * projection.width(), note.place.y * projection.height()}, size};
         const auto at = projection.toPixel(world.point(note.anchor + note.offset));
@@ -285,14 +285,60 @@ namespace sketch
 
     std::string textOf(const Dimension& dimension, const Transform& world, const Units& units)
     {
-        return dimension.text.empty() ? formatLength(distance(world.point(dimension.a), world.point(dimension.b)), units) : dimension.text;
+        static constexpr const char* signs[] = {"", "R ", "\u00d8 "};
+        const std::string size = signs[static_cast<int>(dimension.kind)] + formatLength(distance(world.point(dimension.a), world.point(dimension.b)), units);
+        if (dimension.text.empty())
+            return size;
+        std::string text = dimension.text;
+        if (const auto at = text.find("<>"); at != std::string::npos)
+            text.replace(at, 2, size);
+        return text;
     }
 
-    std::optional<LabelBox> labelOf(const Dimension& dimension, const Transform& world, const Projection& projection, const Units& units)
+    std::pair<Vec3, Vec3> lineOf(const Dimension& dimension, const Transform& world)
     {
-        const Vec2 size = labelSize(textOf(dimension, world, units));
-        const auto at = projection.toPixel(world.point(lerp(dimension.a, dimension.b, 0.5) + dimension.offset));
-        return at ? std::optional(LabelBox{{at->x - size.x / 2, at->y - size.y / 2}, size}) : std::nullopt;
+        const Vec3 a = world.point(dimension.a), b = world.point(dimension.b), o = world.vector(dimension.offset);
+        if (dimension.kind == Dimension::Kind::Linear)
+            return {a + o, b + o};
+        return dot(o, b - a) >= 0 ? std::pair{b, b + o} : std::pair{a, b};
+    }
+
+    std::optional<LabelBox> labelOf(const Dimension& dimension, const Transform& world, const Projection& projection, const Model& model)
+    {
+        const Notation& notation = model.notation;
+        const Vec2 size = labelSize(textOf(dimension, world, model.units), notation.dimensionSize);
+        const auto [p, q] = lineOf(dimension, world);
+        const bool isLinear = dimension.kind == Dimension::Kind::Linear;
+        const auto at = projection.toPixel(isLinear ? lerp(p, q, 0.5) : world.point(dimension.b + dimension.offset));
+        if (!at)
+            return std::nullopt;
+        LabelBox box{*at - size * 0.5, size};
+        const auto pp = projection.toPixel(p), qq = projection.toPixel(q);
+        const Vec2 way = pp && qq ? *qq - *pp : Vec2{};
+        if (length(way) < 1)
+            return box;
+        const Vec2 along = way * (1 / length(way));
+        // At the end of a line from a circle the text goes on in its direction.
+        const bool isAfter = !isLinear && dot(dimension.offset, dimension.b - dimension.a) >= 0;
+        if (notation.place == Notation::Place::Level)
+        {
+            if (isAfter)
+                box.at.x += along.x < 0 ? -size.x / 2 : size.x / 2;
+            return box;
+        }
+        // To be read from the left, or from below.
+        const Vec2 reading = along.x < -1e-6 || (std::abs(along.x) <= 1e-6 && along.y > 0) ? along * -1.0 : along;
+        box.angle = std::atan2(reading.y, reading.x);
+        if (isAfter)
+            box.at = box.at + along * (size.x / 2);
+        if (notation.place == Notation::Place::Within || !isLinear)
+            return box;
+        Vec2 up{reading.y, -reading.x};
+        if (notation.place == Notation::Place::Beyond)
+            if (const auto measured = projection.toPixel(world.point(lerp(dimension.a, dimension.b, 0.5))); measured && dot(up, *at - *measured) < 0)
+                up = up * -1.0;
+        box.at = box.at + up * (size.y / 2 + 1);
+        return box;
     }
 
     std::vector<Vec3> arrowHead(Vec3 from, Vec3 way)
@@ -314,11 +360,18 @@ namespace sketch
         const Definition& active = document_.activeContent();
         const Transform world = document_.activeTransform();
         for (const Id n : active.notes.ids())
-            if (const auto box = labelOf(active.notes[n], world, projection_); box && box->contains(pixel) && model.isLayerVisible(active.notes[n].layer))
+            if (const auto box = labelOf(active.notes[n], world, projection_, model.notation); box && box->contains(pixel) && model.isLayerVisible(active.notes[n].layer))
                 return Entity{Entity::Kind::Note, n};
         for (const Id n : active.dimensions.ids())
-            if (const auto box = labelOf(active.dimensions[n], world, projection_, model.units); box && box->contains(pixel) && model.isLayerVisible(active.dimensions[n].layer))
-                return Entity{Entity::Kind::Dimension, n};
+            if (const auto box = labelOf(active.dimensions[n], world, projection_, model); box && model.isLayerVisible(active.dimensions[n].layer))
+            {
+                if (box->contains(pixel))
+                    return Entity{Entity::Kind::Dimension, n};
+                const auto [p, q] = lineOf(active.dimensions[n], world);
+                const auto pp = projection_.toPixel(p), qq = projection_.toPixel(q);
+                if (pp && qq && length(*pp + (*qq - *pp) * nearestOnSegment(*pp, *qq, pixel) - pixel) <= 4)
+                    return Entity{Entity::Kind::Dimension, n};
+            }
 
         constexpr double radius = 6;
         for (const EdgeHit& edge : edgesNear(pixel, radius))
@@ -463,10 +516,13 @@ namespace sketch
                 take(Entity::Kind::Guide, g, partOf(p - reach, p + reach));
         }
         for (const Id n : active.notes.ids())
-            if (const auto box = labelOf(active.notes[n], world, projection_); box && inside(box->at) && inside(box->at + box->size))
+            if (const auto box = labelOf(active.notes[n], world, projection_, model.notation); box && inside(box->at) && inside(box->at + box->size))
                 chosen.insert({Entity::Kind::Note, n});
         for (const Id n : active.dimensions.ids())
-            take(Entity::Kind::Dimension, n, partOf(world.point(active.dimensions[n].a + active.dimensions[n].offset), world.point(active.dimensions[n].b + active.dimensions[n].offset)));
+        {
+            const auto [p, q] = lineOf(active.dimensions[n], world);
+            take(Entity::Kind::Dimension, n, partOf(p, q));
+        }
         if (model.style.showSections)
             for (const Id s : active.sections.ids())
             {

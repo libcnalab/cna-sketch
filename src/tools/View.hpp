@@ -130,11 +130,26 @@ namespace sketch
     struct LabelBox
     {
         Vec2 at, size;
-        [[nodiscard]] bool contains(Vec2 p) const { return p.x >= at.x && p.y >= at.y && p.x <= at.x + size.x && p.y <= at.y + size.y; }
+        double angle = 0; ///< turned around its middle, clockwise as it is seen
+        [[nodiscard]] Vec2 middle() const { return at + size * 0.5; }
+        /// A place as it would be if the box was not turned.
+        [[nodiscard]] Vec2 turnedBack(Vec2 p) const
+        {
+            const Vec2 d = p - middle();
+            const double c = std::cos(angle), s = std::sin(angle);
+            return middle() + Vec2{d.x * c + d.y * s, d.y * c - d.x * s};
+        }
+        [[nodiscard]] bool contains(Vec2 p) const
+        {
+            const Vec2 q = turnedBack(p);
+            return q.x >= at.x && q.y >= at.y && q.x <= at.x + size.x && q.y <= at.y + size.y;
+        }
     };
-    [[nodiscard]] Vec2 labelSize(const std::string& text);
-    [[nodiscard]] std::optional<LabelBox> labelOf(const Note& note, const Transform& world, const Projection& projection);
-    [[nodiscard]] std::optional<LabelBox> labelOf(const Dimension& dimension, const Transform& world, const Projection& projection, const Units& units);
+    [[nodiscard]] Vec2 labelSize(const std::string& text, double height = 13);
+    [[nodiscard]] std::optional<LabelBox> labelOf(const Note& note, const Transform& world, const Projection& projection, const Notation& notation);
+    [[nodiscard]] std::optional<LabelBox> labelOf(const Dimension& dimension, const Transform& world, const Projection& projection, const Model& model);
+    /// The line with the number, in the model.
+    [[nodiscard]] std::pair<Vec3, Vec3> lineOf(const Dimension& dimension, const Transform& world);
     [[nodiscard]] std::string textOf(const Dimension& dimension, const Transform& world, const Units& units);
     /// The four corners of what is drawn for a section plane.
     [[nodiscard]] std::array<Vec3, 4> cornersOf(const Section& section);

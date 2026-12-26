@@ -52,6 +52,60 @@ namespace sketch
             dimension.offset = by.vector(dimension.offset);
             return dimension;
         }
+        /// The places of a list with gaps are no range for the algorithms.
+        template <typename Ids, typename Test>
+        bool anyOf(const Ids& ids, const Test& test)
+        {
+            for (const Id id : ids)
+                if (test(id))
+                    return true;
+            return false;
+        }
+        bool isOnEdge(Vec3 a, Vec3 b, Vec3 p) { return same(lerp(a, b, nearestOnSegment(a, b, p)), p); }
+
+        /// Whether a place is on something in a definition, at any depth.
+        bool isOn(const Model& model, Id definition, Vec3 p)
+        {
+            const Box box = model.bounds(definition);
+            if (box.isEmpty() || p.x < box.low.x - TOLERANCE || p.y < box.low.y - TOLERANCE || p.z < box.low.z - TOLERANCE || p.x > box.high.x + TOLERANCE || p.y > box.high.y + TOLERANCE || p.z > box.high.z + TOLERANCE)
+                return false;
+            const Definition& d = model.definition(definition);
+            return anyOf(d.mesh.edges.ids(), [&](Id e) { return isOnEdge(d.mesh.position(d.mesh.edges[e].a), d.mesh.position(d.mesh.edges[e].b), p); }) ||
+                   anyOf(d.mesh.faces.ids(), [&](Id f) { return d.mesh.faces[f].plane.contains(p) && d.mesh.faceContains(f, p); }) ||
+                   anyOf(d.instances.ids(), [&](Id i) { return isOn(model, d.instances[i].definition, d.instances[i].at.inverse().point(p)); });
+        }
+
+        /// Dimensions and texts stay with what they were put on: those of their ends that lie on something that moves, go with it.
+        template <typename OnWhatMoves>
+        void takeAlong(Definition& d, const Selection& moving, const Transform& by, const OnWhatMoves& goes, const std::vector<Vec3>& centers)
+        {
+            for (const Id n : d.dimensions.ids())
+            {
+                if (moving.contains({Entity::Kind::Dimension, n}))
+                    continue;
+                Dimension& one = d.dimensions[n];
+                if (one.kind != Dimension::Kind::Linear)
+                {
+                    if (std::ranges::any_of(centers, [&](Vec3 c) { return same(c, one.center()); }) || (goes(one.b) && goes(one.center())))
+                        one = moved(one, by);
+                    continue;
+                }
+                const bool a = goes(one.a), b = goes(one.b);
+                if (a && b)
+                    one = moved(one, by);
+                else if (a || b)
+                {
+                    (a ? one.a : one.b) = by.point(a ? one.a : one.b);
+                    // The line stays as far away, at a right angle to what is measured.
+                    const Vec3 along = normalized(one.b - one.a), out = one.offset - along * dot(one.offset, along);
+                    if (normalized(out) != Vec3{})
+                        one.offset = normalized(out) * length(one.offset);
+                }
+            }
+            for (const Id n : d.notes.ids())
+                if (!d.notes[n].onScreen && !moving.contains({Entity::Kind::Note, n}) && goes(d.notes[n].anchor))
+                    d.notes[n] = moved(d.notes[n], by);
+        }
         Section moved(Section section, const Transform& by)
         {
             section.plane = by.plane(section.plane);
@@ -162,6 +216,28 @@ namespace sketch
         Definition& d = document.active();
         Mesh& mesh = d.mesh;
         const std::set<Id> vertices = verticesOf(mesh, entities);
+        if (!d.dimensions.empty() || !d.notes.empty())
+        {
+            std::map<Id, bool> round;
+            for (const Id e : mesh.edges.ids())
+                if (const Edge& edge = mesh.edges[e]; edge.curve != NONE)
+                {
+                    const auto at = round.try_emplace(edge.curve, true).first;
+                    at->second = at->second && vertices.contains(edge.a) && vertices.contains(edge.b);
+                }
+            std::vector<Vec3> centers;
+            for (const auto& [c, whole] : round)
+                if (whole && mesh.curves.has(c))
+                    centers.push_back(mesh.curves[c].center);
+            const auto goes = [&](Vec3 p) {
+                if (const Id v = mesh.findVertex(p); v != NONE)
+                    return vertices.contains(v);
+                return anyOf(mesh.edges.ids(), [&](Id e) { return vertices.contains(mesh.edges[e].a) && vertices.contains(mesh.edges[e].b) && isOnEdge(mesh.position(mesh.edges[e].a), mesh.position(mesh.edges[e].b), p); }) ||
+                       anyOf(mesh.faces.ids(), [&](Id f) { return std::ranges::all_of(mesh.faces[f].outer, [&](Id v) { return vertices.contains(v); }) && mesh.faces[f].plane.contains(p) && mesh.faceContains(f, p); }) ||
+                       std::ranges::any_of(entities, [&](const Entity& e) { return e.kind == Entity::Kind::Instance && d.instances.has(e.id) && !d.instances[e.id].locked && isOn(document.model(), d.instances[e.id].definition, d.instances[e.id].at.inverse().point(p)); });
+            };
+            takeAlong(d, entities, by, goes, centers);
+        }
         if (!vertices.empty())
         {
             const auto whole = [&](const Loop& loop) { return std::ranges::all_of(loop, [&](Id v) { return vertices.contains(v); }); };
@@ -236,7 +312,20 @@ namespace sketch
         for (const Id i : stuckTo(document.model(), d, {face}))
             if (!d.instances[i].locked)
                 d.instances[i].at = way * d.instances[i].at;
-        return d.mesh.pushPull(face, by, keepStart);
+        if (d.dimensions.empty() && d.notes.empty())
+            return d.mesh.pushPull(face, by, keepStart);
+        // What is on the face goes with it, but for corners and edges that are still there afterwards.
+        const Mesh before = d.mesh;
+        const Id made = d.mesh.pushPull(face, by, keepStart);
+        const auto isEdge = [](const Mesh& mesh, Vec3 p) {
+            return anyOf(mesh.edges.ids(), [&](Id e) { return isOnEdge(mesh.position(mesh.edges[e].a), mesh.position(mesh.edges[e].b), p); });
+        };
+        std::vector<Vec3> centers;
+        for (const Id e : before.faceEdges(face))
+            if (const Id c = before.edges[e].curve; c != NONE && before.curves.has(c) && d.mesh.findVertex(before.position(before.edges[e].a)) == NONE)
+                centers.push_back(before.curves[c].center);
+        takeAlong(d, {}, way, [&](Vec3 p) { return before.faces[face].plane.contains(p) && before.faceContains(face, p) && (before.findVertex(p) != NONE ? d.mesh.findVertex(p) == NONE : !isEdge(before, p) || !isEdge(d.mesh, p)); }, centers);
+        return made;
     }
 
     Selection copyEntities(Document& document, const Selection& entities, const Transform& by)

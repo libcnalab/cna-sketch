@@ -651,7 +651,7 @@ namespace sketch::app
                 list->setPadding(Insets(8, 6, 8, 8));
                 list->setMinWidth(112);
                 list->setStyle("-fx-background-color: -fx-control-inner-background; -fx-border-color: transparent -fx-box-border transparent transparent;");
-                for (const auto& [page, name] : {std::pair{Page::Animation, "Animation"}, {Page::Components, "Components"}, {Page::File, "File"}, {Page::Statistics, "Statistics"}, {Page::Units, "Units"}})
+                for (const auto& [page, name] : {std::pair{Page::Animation, "Animation"}, {Page::Components, "Components"}, {Page::Dimensions, "Dimensions"}, {Page::File, "File"}, {Page::Statistics, "Statistics"}, {Page::Text, "Text"}, {Page::Units, "Units"}})
                 {
                     auto entry = button(name, [this, page] {
                         page_ = page;
@@ -668,8 +668,10 @@ namespace sketch::app
                 {
                 case Page::Animation: animation(*box); break;
                 case Page::Components: components(*box); break;
+                case Page::Dimensions: dimensions(*box); break;
                 case Page::File: file(*box); break;
                 case Page::Statistics: statistics(*box); break;
+                case Page::Text: texts(*box); break;
                 case Page::Units: units(*box); break;
                 }
                 auto all = std::make_shared<BorderPane>();
@@ -679,7 +681,7 @@ namespace sketch::app
             }
 
         private:
-            enum class Page { Animation, Components, File, Statistics, Units };
+            enum class Page { Animation, Components, Dimensions, File, Statistics, Text, Units };
 
             void change(const char* name, const std::function<void(Model&)>& how)
             {
@@ -718,6 +720,66 @@ namespace sketch::app
                 box.getChildren().add(heading("General"));
                 box.getChildren().add(row("Title", field(model().title, [this](const std::string& text) { change("Title", [&](Model& m) { m.title = text; }); })));
                 box.getChildren().add(row("Description", field(model().description, [this](const std::string& text) { change("Description", [&](Model& m) { m.description = text; }); })));
+            }
+            /// The size and the color of some writing.
+            void writing(VBox& box, int Notation::* size, std::optional<Color> Notation::* ink)
+            {
+                static constexpr std::array SIZES{9, 10, 11, 12, 13, 14, 16, 18, 20, 24, 30, 36, 48};
+                const Notation& now = model().notation;
+                std::vector<std::string> names;
+                int chosen = -1;
+                for (const int s : SIZES)
+                {
+                    if (s == now.*size)
+                        chosen = static_cast<int>(names.size());
+                    names.push_back(std::to_string(s));
+                }
+                box.getChildren().add(row("Size, pixels", choice(names, chosen, [this, size](int i) { change("Size of Texts", [&](Model& m) { m.notation.*size = SIZES[static_cast<std::size_t>(i)]; }); })));
+                auto usual = button("Usual", [this, ink] { change("Color of Texts", [&](Model& m) { (m.notation.*ink).reset(); }); });
+                usual->setDisable(!(now.*ink));
+                usual->setTooltip(std::make_shared<Tooltip>("Black, or white before a dark background"));
+                box.getChildren().add(row("Color", line({color((now.*ink).value_or(inkOn(model().style.background)), [this, ink](Color c) { change("Color of Texts", [&](Model& m) { m.notation.*ink = c; }); }), usual})));
+            }
+            [[nodiscard]] std::shared_ptr<Node> ends(Notation::End Notation::* which)
+            {
+                return choice({"None", "Slash", "Dot", "Closed Arrow", "Open Arrow"}, static_cast<int>(model().notation.*which), [this, which](int i) { change("Ends of Lines", [&](Model& m) { m.notation.*which = static_cast<Notation::End>(i); }); });
+            }
+            void dimensions(VBox& box)
+            {
+                box.getChildren().add(heading("Numbers"));
+                writing(box, &Notation::dimensionSize, &Notation::dimensionColor);
+                box.getChildren().add(row("Place", choice({"Level with the screen", "Above the line", "In the line", "Beyond the line"}, static_cast<int>(model().notation.place), [this](int i) { change("Place of Numbers", [&](Model& m) { m.notation.place = static_cast<Notation::Place>(i); }); })));
+                box.getChildren().add(heading("Lines"));
+                box.getChildren().add(row("Ends", ends(&Notation::dimensionEnd)));
+                box.getChildren().add(line({button("Select All Dimensions", [this] {
+                    run([&] {
+                        Selection all;
+                        for (const Id n : document().activeContent().dimensions.ids())
+                            all.insert({Entity::Kind::Dimension, n});
+                        document().select(all);
+                    });
+                })}));
+            }
+            void texts(VBox& box)
+            {
+                const auto selecting = [this](const char* name, bool onScreen) {
+                    return line({button(name, [this, onScreen] {
+                        run([&] {
+                            Selection all;
+                            for (const Id n : document().activeContent().notes.ids())
+                                if (document().activeContent().notes[n].onScreen == onScreen)
+                                    all.insert({Entity::Kind::Note, n});
+                            document().select(all);
+                        });
+                    })});
+                };
+                box.getChildren().add(heading("Texts on the screen"));
+                writing(box, &Notation::screenSize, &Notation::screenColor);
+                box.getChildren().add(selecting("Select All of Them", true));
+                box.getChildren().add(heading("Texts with a line"));
+                writing(box, &Notation::textSize, &Notation::textColor);
+                box.getChildren().add(row("End of the line", ends(&Notation::textEnd)));
+                box.getChildren().add(selecting("Select All of Them", false));
             }
             void statistics(VBox& box)
             {

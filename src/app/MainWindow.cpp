@@ -575,6 +575,22 @@ namespace sketch::app
                     });
             }
         }
+        if (selection.size() == 1 && selection.begin()->kind == Entity::Kind::Dimension && content.dimensions[selection.begin()->id].kind != Dimension::Kind::Linear)
+        {
+            const Id id = selection.begin()->id;
+            const auto as = [&](Dimension::Kind kind) {
+                return command([id, kind](Document& d) {
+                    commands::change(d, "Type of Dimension", [&](Model&) {
+                        Dimension& one = d.active().dimensions[id];
+                        const Vec3 center = one.center();
+                        one.kind = kind;
+                        one.a = kind == Dimension::Kind::Diameter ? center * 2.0 - one.b : center;
+                    });
+                });
+            };
+            separate();
+            submenu("Type", {{"Radius", as(Dimension::Kind::Radius)}, {"Diameter", as(Dimension::Kind::Diameter)}});
+        }
         if (canIntersect())
         {
             separate();

@@ -147,18 +147,90 @@ namespace sketch
 
     void DimensionTool::prepare(Inference::Request& request) const
     {
-        if (!b_)
+        if (!b_ && !round_)
             return;
-        request.plane = planeOf();
+        request.plane = round_ ? Plane::through(round_->center, round_->normal) : planeOf();
         request.planeOnly = true;
+    }
+
+    bool DimensionTool::takeCurve()
+    {
+        const Mesh& mesh = editor_.document.activeContent().mesh;
+        const Transform world = editor_.document.activeTransform();
+        for (const EdgeHit& hit : editor_.view().edgesNear(pixel_, 10))
+        {
+            if (!hit.isActive() || !mesh.edges.has(hit.edge))
+                continue;
+            const Id c = mesh.edges[hit.edge].curve;
+            if (c == NONE || !mesh.curves.has(c) || (mesh.curves[c].kind != Curve::Kind::Circle && mesh.curves[c].kind != Curve::Kind::Arc) || mesh.curves[c].radius <= TOLERANCE)
+                return false;
+            // The ends of the segments are nothing to measure to, but for those where something else begins.
+            if (snap_.kind == Snap::Kind::Endpoint)
+                for (const Id v : {mesh.edges[hit.edge].a, mesh.edges[hit.edge].b})
+                    if (same(world.point(mesh.position(v)), snap_.point) && (mesh.vertices[v].edges.size() != 2 || std::ranges::any_of(mesh.vertices[v].edges, [&](Id e) { return mesh.edges[e].curve != c; })))
+                        return false;
+            const Curve& curve = mesh.curves[c];
+            Round made{world.point(curve.center), world.normal(curve.normal), 0, curve.kind == Curve::Kind::Circle ? Dimension::Kind::Diameter : Dimension::Kind::Radius, {}};
+            for (const Id e : mesh.edges.ids())
+                if (mesh.edges[e].curve == c)
+                    for (const Id v : {mesh.edges[e].a, mesh.edges[e].b})
+                        made.points.push_back(world.point(mesh.position(v)));
+            made.radius = distance(made.points.front(), made.center);
+            round_ = std::move(made);
+            return true;
+        }
+        return false;
+    }
+
+    Dimension DimensionTool::round() const
+    {
+        const Vec3 to = Plane::through(round_->center, round_->normal).project(snap_.point);
+        Vec3 way = normalized(to - round_->center);
+        if (way == Vec3{})
+            way = normalized(round_->points.front() - round_->center);
+        // Beside an arc there is nothing to point at: then at the end that is nearer.
+        const auto from = [&](Vec3 p) {
+            double least = std::numeric_limits<double>::infinity();
+            for (std::size_t i = 0; i + 1 < round_->points.size(); i += 2)
+                least = std::min(least, distance(p, lerp(round_->points[i], round_->points[i + 1], nearestOnSegment(round_->points[i], round_->points[i + 1], p))));
+            return least;
+        };
+        double sagitta = 0;
+        for (std::size_t i = 0; i + 1 < round_->points.size(); i += 2)
+            sagitta = std::max(sagitta, round_->radius - distance(lerp(round_->points[i], round_->points[i + 1], 0.5), round_->center));
+        if (from(round_->center + way * round_->radius) > sagitta * 1.01 + TOLERANCE)
+            way = normalized(*std::ranges::min_element(round_->points, {}, [&](Vec3 p) { return distance(p, round_->center + way * round_->radius); }) - round_->center);
+        Dimension made;
+        made.kind = round_->kind;
+        made.b = round_->center + way * round_->radius;
+        made.a = made.kind == Dimension::Kind::Diameter ? round_->center - way * round_->radius : round_->center;
+        made.offset = way * (std::max(dot(to - round_->center, way), 0.0) - round_->radius);
+        return made;
     }
 
     void DimensionTool::clicked()
     {
+        if (round_)
+        {
+            const Transform back = editor_.document.activeTransform().inverse();
+            Dimension made = round();
+            made.a = back.point(made.a);
+            made.b = back.point(made.b);
+            made.offset = back.vector(made.offset);
+            made.layer = editor_.document.model().activeLayer;
+            editor_.document.begin("Dimension");
+            editor_.document.active().dimensions.add(std::move(made));
+            editor_.document.commit();
+            cancel();
+            return;
+        }
         if (!a_)
         {
+            const bool isLine = snap_.kind == Snap::Kind::Edge || snap_.kind == Snap::Kind::Midpoint;
+            if ((isLine || snap_.kind == Snap::Kind::Endpoint) && takeCurve())
+                return;
             const Mesh& mesh = editor_.document.activeContent().mesh;
-            if (snap_.kind == Snap::Kind::Edge || snap_.kind == Snap::Kind::Midpoint)
+            if (isLine)
                 for (const EdgeHit& hit : editor_.view().edgesNear(pixel_, 10))
                     if (hit.isActive() && mesh.edges.has(hit.edge))
                     {
@@ -188,15 +260,25 @@ namespace sketch
         PointTool::cancel();
         a_.reset();
         b_.reset();
+        round_.reset();
     }
 
     std::string DimensionTool::status() const
     {
-        return !a_ ? "Click an edge to measure, or its first point." : !b_ ? "Click the second point." : "Click where the dimension goes.";
+        return round_ ? "Click where the dimension goes." : !a_ ? "Click an edge, a circle or an arc to measure, or a first point." : !b_ ? "Click the second point." : "Click where the dimension goes.";
     }
 
     void DimensionTool::draw(Overlay& overlay) const
     {
+        if (round_)
+        {
+            const Dimension made = round();
+            const auto [p, q] = lineOf(made, {});
+            overlay.lines.push_back({p, q, colors::BLACK, 1, false});
+            if (const auto box = labelOf(made, {}, editor_.projection(), editor_.document.model()))
+                overlay.tip = Overlay::Label{{box->at.x - 4, box->at.y - 2}, textOf(made, {}, editor_.units())};
+            return;
+        }
         if (!b_)
         {
             PointTool::draw(overlay);

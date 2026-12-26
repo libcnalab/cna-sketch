@@ -121,7 +121,7 @@ namespace sketch
             const Id id = entity->id;
             const Definition& d = editor_.document.activeContent();
             const Transform world = editor_.document.activeTransform();
-            const auto box = note ? labelOf(d.notes[id], world, editor_.projection()) : labelOf(d.dimensions[id], world, editor_.projection(), editor_.units());
+            const auto box = note ? labelOf(d.notes[id], world, editor_.projection(), editor_.document.model().notation) : labelOf(d.dimensions[id], world, editor_.projection(), editor_.document.model());
             editor_.writeText(box ? box->at : pixel, note ? d.notes[id].text : d.dimensions[id].text, [&editor = editor_, note, id](const std::string& text) {
                 if (!editor.document.exists({note ? Entity::Kind::Note : Entity::Kind::Dimension, id}))
                     return;

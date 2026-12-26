@@ -105,6 +105,9 @@ namespace sketch::file
         constexpr Names<Style::Faces, 5> FACES{{"wireframe", "hiddenLine", "shaded", "textured", "monochrome"}};
         constexpr Names<Style::EdgeColors, 3> EDGE_COLORS{{"same", "byMaterial", "byAxis"}};
         constexpr Names<Watermark::Fit, 4> FITS{{"stretch", "whole", "tile", "place"}};
+        constexpr Names<Dimension::Kind, 3> DIMENSIONS{{"linear", "radius", "diameter"}};
+        constexpr Names<Notation::End, 5> ENDS{{"none", "slash", "dot", "arrow", "openArrow"}};
+        constexpr Names<Notation::Place, 4> PLACES{{"level", "above", "within", "beyond"}};
         constexpr Names<Units::Length, 6> LENGTHS{{"mm", "cm", "m", "in", "ft", "ft-in"}};
 
         /// Indices without gaps for what is stored with gaps.
@@ -238,6 +241,8 @@ namespace sketch::file
                 const Dimension& dimension = d.dimensions[n];
                 Json one = {{"from", out(dimension.a)}, {"to", out(dimension.b)}, {"offset", out(dimension.offset)}};
                 put(one, "text", dimension.text);
+                if (dimension.kind != Dimension::Kind::Linear)
+                    one["kind"] = DIMENSIONS(dimension.kind);
                 putLayer(one, dimension.layer, numbers);
                 j["dimensions"].push_back(std::move(one));
             }
@@ -638,6 +643,7 @@ namespace sketch::file
             each("dimensions", [&](const json& one) {
                 Dimension dimension{vec3(one.at("from")), vec3(one.at("to")), vec3(one.at("offset")), {}, optionalIndex(one, "layer", counts.layers, 0)};
                 get(one, "text", dimension.text);
+                DIMENSIONS.read(one, "kind", dimension.kind);
                 d.dimensions.add(std::move(dimension));
             });
             each("sections", [&](const json& one) {
@@ -661,6 +667,14 @@ namespace sketch::file
         put(j, "title", model.title);
         put(j, "description", model.description);
         j["units"] = {{"length", LENGTHS(model.units.length)}, {"decimals", model.units.decimals}, {"angleDecimals", model.units.angleDecimals}};
+        if (const Notation& n = model.notation; n != Notation{})
+        {
+            Json one = {{"dimensionEnd", ENDS(n.dimensionEnd)}, {"textEnd", ENDS(n.textEnd)}, {"place", PLACES(n.place)}, {"dimensionSize", n.dimensionSize}, {"textSize", n.textSize}, {"screenSize", n.screenSize}};
+            for (const auto& [key, value] : {std::pair{"dimensionColor", n.dimensionColor}, {"textColor", n.textColor}, {"screenColor", n.screenColor}})
+                if (value)
+                    one[key] = out(*value);
+            j["notation"] = std::move(one);
+        }
         j["camera"] = out(contents.camera);
         j["style"] = out(model.style);
         for (const NamedStyle& one : model.styles)
@@ -735,6 +749,21 @@ namespace sketch::file
                 get(*units, "angleDecimals", model.units.angleDecimals);
                 model.units.decimals = std::clamp(model.units.decimals, 0, 6);
                 model.units.angleDecimals = std::clamp(model.units.angleDecimals, 0, 6);
+            }
+            if (const auto one = j.find("notation"); one != j.end())
+            {
+                Notation& n = model.notation;
+                ENDS.read(*one, "dimensionEnd", n.dimensionEnd);
+                ENDS.read(*one, "textEnd", n.textEnd);
+                PLACES.read(*one, "place", n.place);
+                for (const auto& [key, value] : {std::pair{"dimensionSize", &n.dimensionSize}, {"textSize", &n.textSize}, {"screenSize", &n.screenSize}})
+                {
+                    get(*one, key, *value);
+                    *value = std::clamp(*value, 6, 96);
+                }
+                for (const auto& [key, value] : {std::pair{"dimensionColor", &n.dimensionColor}, {"textColor", &n.textColor}, {"screenColor", &n.screenColor}})
+                    if (const auto it = one->find(key); it != one->end())
+                        *value = color(*it);
             }
             if (const auto axes = j.find("axes"); axes != j.end())
                 model.axes = rigidTransform(*axes);

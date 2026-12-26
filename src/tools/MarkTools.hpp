@@ -33,7 +33,7 @@ namespace sketch
     public:
         using PointTool::PointTool;
         void cancel() override;
-        [[nodiscard]] bool isBusy() const override { return a_.has_value(); }
+        [[nodiscard]] bool isBusy() const override { return a_.has_value() || round_; }
         [[nodiscard]] std::string status() const override;
         [[nodiscard]] Cursor cursor() const override { return Cursor::Text; }
         void draw(Overlay& overlay) const override;
@@ -46,7 +46,18 @@ namespace sketch
     private:
         [[nodiscard]] Plane planeOf() const;
         [[nodiscard]] Vec3 offset() const;
+        /// Of a circle or an arc, with the text at the mouse.
+        [[nodiscard]] Dimension round() const;
+        bool takeCurve();
         std::optional<Vec3> a_, b_; ///< in the model
+        struct Round
+        {
+            Vec3 center, normal;
+            double radius;
+            Dimension::Kind kind;
+            std::vector<Vec3> points; ///< pairs, the ends of the segments
+        };
+        std::optional<Round> round_;
     };
 
     /// A note with a line to what it is about, or one that stands still on the screen.

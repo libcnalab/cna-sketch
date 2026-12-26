@@ -71,9 +71,25 @@ namespace sketch
 
     struct Dimension
     {
+        /// Of a round dimension b is on the circle, a in its center or opposite to b, and the offset leads from b to the text.
+        enum class Kind : std::uint8_t { Linear, Radius, Diameter };
         Vec3 a, b, offset; ///< the line is beside the measured points by the offset
-        std::string text;  ///< instead of the length, if not empty
+        std::string text;  ///< instead of the length, if not empty; "<>" in it is the length
         Id layer = 0;
+        Kind kind = Kind::Linear;
+        [[nodiscard]] Vec3 center() const { return kind == Kind::Diameter ? (a + b) * 0.5 : a; }
+    };
+
+    /// How the texts and dimensions of a model look.
+    struct Notation
+    {
+        enum class End : std::uint8_t { None, Slash, Dot, Arrow, OpenArrow };
+        enum class Place : std::uint8_t { Level, Above, Within, Beyond }; ///< the first as the screen, the others along the line
+        End dimensionEnd = End::Arrow, textEnd = End::Arrow;
+        Place place = Place::Level;
+        int dimensionSize = 13, textSize = 13, screenSize = 13; ///< in pixels
+        std::optional<Color> dimensionColor, textColor, screenColor; ///< none: what is seen best before the background
+        friend bool operator==(const Notation&, const Notation&) = default;
     };
 
     struct Section
@@ -213,6 +229,7 @@ namespace sketch
         Shadows shadows;
         Fog fog;
         Units units;
+        Notation notation;
         Transform axes; ///< where red, green and blue are; turned and moved only
         std::string title, description;
         double sceneSeconds = 2, sceneDelay = 1; ///< of the animation

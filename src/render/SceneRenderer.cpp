@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <functional>
 #include <map>
+#include <numbers>
 #include <stdexcept>
 #include <tuple>
 #include <unordered_map>
@@ -1025,6 +1026,34 @@ namespace sketch
                         loose.line(p - u + v, p + u - v, color, scale);
                     }
                 }
+            const Notation& notation = model.notation;
+            // The mark at the end of a line, which comes there in the given direction; nearer to the viewer by the lift.
+            const auto end = [&](Notation::End kind, Vec3 tip, Vec3 way, Color color, double lift) {
+                const Vec3 toEye = normalized(camera.perspective ? eye - tip : -forward);
+                const double pixel = projection.pixelSize(tip) * scale;
+                const Vec3 side = normalized(cross(way, toEye));
+                const auto at = [&](double along, double across) { return tip + way * (along * pixel) + side * (across * pixel) + toEye * (lift * (std::abs(along) + std::abs(across)) * pixel); };
+                switch (kind)
+                {
+                case Notation::End::None: break;
+                case Notation::End::Slash:
+                    loose.line(at(-5, -5), at(5, 5), color, 2 * scale);
+                    break;
+                case Notation::End::Dot:
+                    for (int k = 0; k < 10; ++k)
+                    {
+                        const Vec3 up = cross(toEye, side);
+                        const auto rim = [&](int i) { return tip + (side * std::cos(i * 0.2 * std::numbers::pi) + up * std::sin(i * 0.2 * std::numbers::pi)) * (3.5 * pixel) + toEye * ((1 + lift * 3.5) * pixel); };
+                        loose.triangle(tip + toEye * ((1 + lift * 3.5) * pixel), rim(k), rim(k + 1), color);
+                    }
+                    break;
+                case Notation::End::Arrow: loose.triangle(tip, at(-10, 3), at(-10, -3), color); break;
+                case Notation::End::OpenArrow:
+                    loose.line(tip, at(-9, 4), color, scale);
+                    loose.line(tip, at(-9, -4), color, scale);
+                    break;
+                }
+            };
             for (const Id n : definition.notes.ids())
             {
                 const Note& note = definition.notes[n];
@@ -1037,7 +1066,9 @@ namespace sketch
                 const double near = 3 * distance(a, text);
                 const Vec3 b = text + normalized(back) * (camera.perspective ? std::min(near, 0.7 * length(back)) : near);
                 const bool chosen = picture.selection && place.where == Place::Where::Active && document.isSelected({Entity::Kind::Note, n});
-                loose.line(a, b, chosen ? selected : inkOn(style.background), scale);
+                const Color color = chosen ? selected : notation.textColor.value_or(inkOn(style.background));
+                loose.line(a, b, color, scale);
+                end(notation.textEnd, a, normalized(a - text), color, 3);
             }
             for (const Id n : definition.dimensions.ids())
             {
@@ -1045,37 +1076,73 @@ namespace sketch
                 if (!model.isLayerVisible(one.layer))
                     continue;
                 const bool chosen = picture.selection && place.where == Place::Where::Active && document.isSelected({Entity::Kind::Dimension, n});
-                const Color color = chosen ? selected : inkOn(style.background);
-                const Vec3 a = place.world.point(one.a), b = place.world.point(one.b), o = place.world.vector(one.offset), p = a + o, q = b + o;
+                const Color color = chosen ? selected : notation.dimensionColor.value_or(inkOn(style.background));
+                const auto [p, q] = lineOf(one, place.world);
                 const double pixel = projection.pixelSize(lerp(p, q, 0.5)) * scale;
-                const Vec3 out = normalized(o) * (6 * pixel);
-                loose.line(a, p + out, color, scale);
-                loose.line(b, q + out, color, scale);
-                // The number has a gap in the line for itself where there is room.
-                const auto label = labelOf(one, place.world, Projection(camera, width / scale, height / scale), model.units);
+                const Vec3 a = place.world.point(one.a), b = place.world.point(one.b), o = place.world.vector(one.offset), along = normalized(q - p);
+                const bool isLinear = one.kind == Dimension::Kind::Linear;
+                if (isLinear)
+                {
+                    const Vec3 out = normalized(o) * (6 * pixel);
+                    loose.line(a, p + out, color, scale);
+                    loose.line(b, q + out, color, scale);
+                }
+                // The line has a gap for the number where it crosses it.
+                const auto label = labelOf(one, place.world, Projection(camera, width / scale, height / scale), model);
                 const auto pp = projection.toPixel(p), qq = projection.toPixel(q);
-                double gap = 0;
+                double from = 1, to = 1;
                 if (label && pp && qq)
                 {
-                    const Vec2 way = *qq - *pp;
-                    const double l = length(way);
-                    if (l > 1)
-                        gap = std::min(label->size.x * scale / 2 / std::max(1e-3, std::abs(way.x) / l), label->size.y * scale / 2 / std::max(1e-3, std::abs(way.y) / l)) / l;
+                    const Vec2 u = label->turnedBack(*pp * (1 / scale)), v = label->turnedBack(*qq * (1 / scale));
+                    double enter = 0, leave = 1;
+                    const auto clip = [&](double x, double way, double low, double high) {
+                        if (std::abs(way) < 1e-9)
+                        {
+                            if (x <= low || x >= high)
+                                leave = -1;
+                            return;
+                        }
+                        const double s = (low - x) / way, t = (high - x) / way;
+                        enter = std::max(enter, std::min(s, t));
+                        leave = std::min(leave, std::max(s, t));
+                    };
+                    clip(u.x, v.x - u.x, label->at.x, label->at.x + label->size.x);
+                    clip(u.y, v.y - u.y, label->at.y, label->at.y + label->size.y);
+                    if (enter < leave)
+                    {
+                        // From the picture back into the model, where the farther half of a line looks shorter.
+                        const double near = camera.perspective ? std::max(1e-6, dot(p - eye, forward)) : 1, far = camera.perspective ? std::max(1e-6, dot(q - eye, forward)) : 1;
+                        const auto inModel = [&](double t) { return t * near / (t * near + (1 - t) * far); };
+                        from = inModel(enter);
+                        to = inModel(leave);
+                    }
                 }
-                if (gap < 0.45)
+                if (from > 1e-6)
+                    loose.line(p, lerp(p, q, from), color, scale);
+                if (to < 1 - 1e-6)
+                    loose.line(lerp(p, q, to), q, color, scale);
+                const Notation::End mark = notation.dimensionEnd;
+                const bool isArrow = mark == Notation::End::Arrow || mark == Notation::End::OpenArrow;
+                if (!isLinear && dot(o, b - a) >= 0)
+                    end(mark, b, isArrow ? -along : along, color, 0);
+                else if (!isLinear)
                 {
-                    loose.line(p, lerp(p, q, 0.5 - gap), color, scale);
-                    loose.line(lerp(p, q, 0.5 + gap), q, color, scale);
+                    end(mark, q, along, color, 0);
+                    if (one.kind == Dimension::Kind::Diameter)
+                        end(mark, p, -along, color, 0);
                 }
-                // Arrows at both ends; where they and the number have no room, from outside.
-                const double arrow = 10 * pixel;
-                const Vec3 along = normalized(q - p) * (distance(p, q) > 3 * arrow ? arrow : -arrow), side = normalized(cross(along, camera.perspective ? p - eye : forward)) * (arrow * 0.3);
-                loose.triangle(p, p + along + side, p + along - side, color);
-                loose.triangle(q, q - along - side, q - along + side, color);
-                if (dot(along, q - p) < 0)
+                else if (isArrow && distance(p, q) < 30 * pixel)
                 {
-                    loose.line(p + along * 2.0, p, color, scale);
-                    loose.line(q, q - along * 2.0, color, scale);
+                    // Where the arrows have no room they come from outside.
+                    end(mark, p, along, color, 0);
+                    end(mark, q, -along, color, 0);
+                    loose.line(p - along * (20 * pixel), p, color, scale);
+                    loose.line(q, q + along * (20 * pixel), color, scale);
+                }
+                else
+                {
+                    end(mark, p, -along, color, 0);
+                    end(mark, q, along, color, 0);
                 }
             }
             if (style.showSections)

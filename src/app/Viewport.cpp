@@ -10,6 +10,8 @@
 #include "CNAUI/scene/text/Font.hpp"
 #include "app/Icons.hpp"
 
+#include <numbers>
+
 namespace sketch::app
 {
     namespace
@@ -313,12 +315,12 @@ namespace sketch::app
             const bool active = place.where == Place::Where::Active;
             for (const Id n : d.notes.ids())
                 if (model.isLayerVisible(d.notes[n].layer))
-                    if (const auto box = labelOf(d.notes[n], place.world, projection))
-                        all.push_back({*box, d.notes[n].text, active && editor_.document.isSelected({Entity::Kind::Note, n})});
+                    if (const auto box = labelOf(d.notes[n], place.world, projection, model.notation))
+                        all.push_back({*box, d.notes[n].text, active && editor_.document.isSelected({Entity::Kind::Note, n}), d.notes[n].onScreen ? model.notation.screenSize : model.notation.textSize, d.notes[n].onScreen ? model.notation.screenColor : model.notation.textColor});
             for (const Id n : d.dimensions.ids())
                 if (model.isLayerVisible(d.dimensions[n].layer))
-                    if (const auto box = labelOf(d.dimensions[n], place.world, projection, model.units))
-                        all.push_back({*box, textOf(d.dimensions[n], place.world, model.units), active && editor_.document.isSelected({Entity::Kind::Dimension, n})});
+                    if (const auto box = labelOf(d.dimensions[n], place.world, projection, model))
+                        all.push_back({*box, textOf(d.dimensions[n], place.world, model.units), active && editor_.document.isSelected({Entity::Kind::Dimension, n}), model.notation.dimensionSize, model.notation.dimensionColor});
         });
         return all;
     }
@@ -326,19 +328,29 @@ namespace sketch::app
     void Viewport::paintNotes(canvas::GraphicsContext& g, const std::vector<Label>& all, bool withSelection) const
     {
         g.setTextBaseline(VPos::CENTER);
-        g.setFont(text::Font::font(13));
         for (const Label& label : all)
         {
-            g.setFill(label.selected && withSelection ? paint::Color::rgb(30, 90, 240) : toUi(inkOn(editor_.document.model().style.background)));
-            double y = label.box.at.y + 9.5;
+            g.save();
+            g.setFont(text::Font::font(label.size));
+            if (label.box.angle != 0)
+            {
+                const Vec2 middle = label.box.middle();
+                g.translate(middle.x, middle.y);
+                g.rotate(label.box.angle * 180 / std::numbers::pi);
+                g.translate(-middle.x, -middle.y);
+            }
+            const double line = std::round(label.size * 17.0 / 13);
+            g.setFill(label.selected && withSelection ? paint::Color::rgb(30, 90, 240) : toUi(label.color.value_or(inkOn(editor_.document.model().style.background))));
+            double y = label.box.at.y + 1 + line / 2;
             std::size_t from = 0;
             while (from <= label.text.size())
             {
                 const auto to = std::min(label.text.find('\n', from), label.text.size());
                 g.fillText(label.text.substr(from, to - from), label.box.at.x + 3, y);
-                y += 17;
+                y += line;
                 from = to + 1;
             }
+            g.restore();
         }
     }
 
@@ -405,6 +417,8 @@ namespace sketch::app
             const Vec2 size = labelSize(overlay.tip->text);
             const double w = size.x + 8, h = size.y + 4;
             const double x = std::clamp(overlay.tip->at.x, 0.0, std::max(0.0, over_->getWidth() - w)), y = std::clamp(overlay.tip->at.y, 0.0, std::max(0.0, over_->getHeight() - h));
+            g.setFont(text::Font::font(13));
+            g.setTextBaseline(VPos::CENTER);
             g.setFill(paint::Color::rgb(255, 255, 232, 0.94));
             g.fillRoundRect(x, y, w, h, 6, 6);
             g.setStroke(paint::Color::rgb(120, 120, 100));

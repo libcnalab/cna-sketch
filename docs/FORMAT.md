@@ -19,6 +19,7 @@ The JSON is UTF-8. Lengths are millimetres, whatever units the user sees; z poin
 |---|---|
 | `title`, `description` | |
 | `units` | what the user sees: `length` (`"mm"`, `"cm"`, `"m"`, `"in"`, `"ft"`, `"ft-in"`), `decimals` (for feet and inches: the fraction as a power of 1/2), `angleDecimals` |
+| `notation` | how texts and dimensions look: `dimensionEnd` and `textEnd` (`"none"`, `"slash"`, `"dot"`, `"arrow"`, `"openArrow"`), `place` of the numbers (`"level"` as the screen, or along the line `"above"`, `"within"` or `"beyond"` it), `dimensionSize`, `textSize`, `screenSize` in pixels, `dimensionColor`, `textColor`, `screenColor` |
 | `camera` | `eye`, `target`, `up`, `perspective`, and `fieldOfView` in degrees or, without perspective, the `height` that is seen. With two-point perspective `shift`: how far the middle of the picture is above the horizon, in heights of the picture; programs that do not know it show the same place with a level view |
 | `style`, `shadows`, `fog` | see below |
 | `styles`, `activeStyle` | the styles of the model: `name`, `description`, `style`; and the index of the one that `style` began as |
@@ -46,7 +47,8 @@ mesh with the face stays whole; whoever shows it computes the opening. A definit
   x, y and z axes and of the origin.
 - `guides`: `point`, and for a line `direction`
 - `texts`: `text` with `anchor` and `offset`, or with `place` on the screen, from 0 to 1; `layer`
-- `dimensions`: `from`, `to`, `offset` of the line from the measured points, `text` instead of the length, `layer`
+- `dimensions`: `from`, `to`, `offset` of the line from the measured points, `text` instead of the length (`<>` in it stands for the length), `layer`, and `kind`
+  (`"radius"`, `"diameter"`) for one of a circle or an arc: `to` is on the circle, `from` its center or the point opposite, `offset` leads from `to` to the text
 - `sections`: `normal` (what is on its side is cut away), `center`, `size`, `name`, `active`, `layer`
 
 A placement is six numbers `[a, b, c, d, e, f]` that take a point (u, v) of the face's plane, in millimetres from the origin, to
