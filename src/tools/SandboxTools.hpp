@@ -77,6 +77,9 @@ namespace sketch
         bool apply() override;
 
     private:
+        /// The selected edges and the borders of selected faces, in the model. The ground is raised along them.
+        [[nodiscard]] terrain::Lines selected() const;
+        terrain::Lines along_;
         static inline double radius_ = 5000;
     };
 

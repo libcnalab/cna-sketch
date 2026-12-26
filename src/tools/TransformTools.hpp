@@ -77,10 +77,11 @@ namespace sketch
             Vec3 center, normal, arm;
         };
         /// The four crosses on that side, each with the turn that begins there.
-        [[nodiscard]] std::vector<std::pair<Vec3, Turn>> grips();
+        [[nodiscard]] std::vector<std::pair<Vec3, Turn>> grips(std::optional<Entity> hit);
         bool enterAngle(const std::string& text);
         std::vector<std::pair<Vec3, Turn>> grips_;
         std::optional<Turn> hovered_, turning_, lastTurn_;
+        Selection under_; ///< the mouse: what a click would take when nothing is selected
         Id over_ = NONE; ///< the instance to which the crosses belong
         double angle_ = 0;
     };

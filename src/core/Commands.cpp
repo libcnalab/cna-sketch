@@ -172,7 +172,7 @@ namespace sketch::commands
         }
     }
 
-    Id makeInstance(Document& document, Definition::Kind kind, const std::string& name, const std::string& description, bool facesCamera, Definition::Glue glue, bool cutsOpening)
+    Id makeInstance(Document& document, Definition::Kind kind, const std::string& name, const std::string& description, bool facesCamera, Definition::Glue glue, bool cutsOpening, bool shadowsFaceSun)
     {
         const Selection selection = document.selection();
         if (selection.empty())
@@ -188,6 +188,7 @@ namespace sketch::commands
             content.name = kind == Definition::Kind::Group ? "Group" : document.model().freeDefinitionName(name.empty() ? "Component" : name);
             content.description = description;
             content.facesCamera = facesCamera;
+            content.shadowsFaceSun = shadowsFaceSun;
             content.glue = glue;
             content.cutsOpening = cutsOpening && glue != Definition::Glue::None;
             addTo(content, d, selection);

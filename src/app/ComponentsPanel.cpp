@@ -37,7 +37,7 @@ namespace sketch::app
                 text << chosen_ << nested_ << componentsOnly_ << expanded_ << title_ << '/';
                 for (const Id d : model().definitions.ids())
                     if (const Definition& one = model().definition(d); one.kind == Definition::Kind::Component || expanded_)
-                        text << '|' << d << one.name << '/' << one.description << one.facesCamera << static_cast<int>(one.glue) << one.cutsOpening << model().uses(d) << '/' << stampOf(d);
+                        text << '|' << d << one.name << '/' << one.description << one.facesCamera << one.shadowsFaceSun << static_cast<int>(one.glue) << one.cutsOpening << model().uses(d) << '/' << stampOf(d);
                 return text.str();
             }
 
@@ -266,6 +266,15 @@ namespace sketch::app
                 });
                 faces->setDisable(one.glue != Definition::Glue::None);
                 box.getChildren().add(faces);
+                auto shadows = check("Its shadow faces the sun", one.facesCamera && one.shadowsFaceSun, [this, d](bool on) {
+                    run([&] {
+                        document().begin("Edit Component");
+                        document().edit(d).shadowsFaceSun = on;
+                        document().commit();
+                    });
+                });
+                shadows->setDisable(!one.facesCamera);
+                box.getChildren().add(shadows);
                 box.getChildren().add(heading("Definition"));
                 Vec3 size = model().bounds(d).isEmpty() ? Vec3{} : model().bounds(d).size();
                 if (one.glue == Definition::Glue::Vertical)

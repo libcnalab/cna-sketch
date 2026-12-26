@@ -20,7 +20,7 @@ namespace sketch
             Vec3 point;
             Snap::Kind kind;
             double pixels;
-            const char* tip;
+            std::string tip;
             Color color;
         };
 
@@ -83,12 +83,18 @@ namespace sketch
         static constexpr Color axisColors[3] = {colors::RED, colors::GREEN, colors::BLUE};
         static constexpr const char* axisNames[3] = {"Red", "Green", "Blue"};
 
+        // Where the thing is that is meant.
+        const auto named = [&](const Place& place, const std::string& what) {
+            const bool component = view.document().model().definition(place.definition).kind == Definition::Kind::Component;
+            return what + (place.where == Place::Where::Active ? "" : place.where == Place::Where::Outside ? " Outside the Group" : component ? " in Component" : " in Group");
+        };
+
         // ---- what is under the mouse ----
         std::vector<EdgeHit> edges;
         if (request.edges)
             edges = view.edgesNear(request.pixel, POINT_RADIUS);
         std::vector<Candidate> candidates;
-        const auto offer = [&](Vec3 p, Snap::Kind kind, double radius, const char* tip, Color color) {
+        const auto offer = [&](Vec3 p, Snap::Kind kind, double radius, const std::string& tip, Color color) {
             if (const auto pixels = pixelsTo(projection, p, request.pixel); pixels && *pixels <= radius)
                 candidates.push_back({p, kind, *pixels, tip, color});
         };
@@ -99,10 +105,10 @@ namespace sketch
             for (std::size_t i = 0; i < edges.size(); ++i)
             {
                 const EdgeHit& e = edges[i];
-                const char* const end = e.isActive() ? "Endpoint" : "Endpoint in Group";
+                const std::string end = named(e.place, "Endpoint");
                 offer(e.a, Snap::Kind::Endpoint, POINT_RADIUS, end, e.isActive() ? colors::GREEN : colors::VIOLET);
                 offer(e.b, Snap::Kind::Endpoint, POINT_RADIUS, end, e.isActive() ? colors::GREEN : colors::VIOLET);
-                offer(lerp(e.a, e.b, 0.5), Snap::Kind::Midpoint, LINE_RADIUS, e.isActive() ? "Midpoint" : "Midpoint in Group", e.isActive() ? colors::CYAN : colors::VIOLET);
+                offer(lerp(e.a, e.b, 0.5), Snap::Kind::Midpoint, LINE_RADIUS, named(e.place, "Midpoint"), e.isActive() ? colors::CYAN : colors::VIOLET);
                 // Edges of different groups cross without a common vertex.
                 for (std::size_t k = 0; k < i && i < 24; ++k)
                     if (const auto near = nearestOfLines(e.a, e.b - e.a, edges[k].a, edges[k].b - edges[k].a);
@@ -177,20 +183,20 @@ namespace sketch
             snap.color = c.color;
             return snap;
         };
-        const auto fromEdge = [](const EdgeHit& e) {
+        const auto fromEdge = [&](const EdgeHit& e) {
             Snap snap;
             snap.kind = Snap::Kind::Edge;
             snap.point = e.point;
-            snap.tip = e.isActive() ? "On Edge" : "On Edge in Group";
+            snap.tip = named(e.place, "On Edge");
             snap.color = e.isActive() ? colors::RED : colors::VIOLET;
             snap.direction = normalized(e.b - e.a);
             return snap;
         };
-        const auto fromFace = [](const FaceHit& f) {
+        const auto fromFace = [&](const FaceHit& f) {
             Snap snap;
             snap.kind = Snap::Kind::Face;
             snap.point = f.point;
-            snap.tip = f.isActive() ? "On Face" : "On Face in Group";
+            snap.tip = named(f.place, "On Face");
             snap.color = f.isActive() ? colors::BLUE : colors::VIOLET;
             snap.plane = f.plane;
             snap.face = f.isActive() ? f.face : NONE;

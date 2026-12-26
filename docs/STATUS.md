@@ -14,7 +14,7 @@ SketchUp 8; the lists below say what is missing.
 
 ## How it was tested
 
-- 205 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
+- 208 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
 - By eye, in a private X server with software OpenGL (`tools/run_in_window.sh`): drawing and typed dimensions, most tools, all panels, styles,
   shadows, fog, sections, scenes and their animation, components, opening and saving.
 - By eye, for Materials, Components and Styles: choosing and applying from the library, the color wheel, tinted textures, opacity, both ways of
@@ -31,7 +31,8 @@ SketchUp 8; the lists below say what is missing.
   Entity Info of a circle, turning a group with the crosses of Move, moving tool bars.
 - By eye: export of a PDF; printing, with a program in the place of `lp` that only keeps the file. A box of 2000 mm printed 1 : 20 measures
   100 mm on the page. Nothing was sent to a real printer.
-- Only by tests: Create Group from Slice, dividing edges, Reset Scale, Reset Skew, another radius or number of segments for a curve,
+- By eye: what Move shows under the mouse, the lines of a selected component, the shadow of the figure from two sides.
+- Only by tests: Smoove along selected edges, Create Group from Slice, dividing edges, Reset Scale, Reset Skew, another radius or number of segments for a curve,
   dimensions of arcs, changing a dimension from radius to diameter,
   hiding texts, dimensions, guides and section planes; From Contours, Drape, Add Detail, Flip Edge; OBJ files from other programs than this one were not tried but for small ones
   written by hand.
@@ -44,7 +45,6 @@ SketchUp 8; the lists below say what is missing.
 Left out of 1.0 although it belongs to its subjects:
 
 - textures that are projected, the pins that bend a texture into perspective, and editing a picture in another program
-- shadows of components that face the camera as if they faced the sun
 - what a menu entry does as a sentence in the status line
 
 Known limits of what is new:
@@ -58,8 +58,7 @@ Known limits of what is new:
 - Two-point perspective ends when the view is turned; a circle or an arc cannot be divided, only edges.
 - 3D text uses the fonts that are installed. Fonts are not kept in the file: the letters are faces like others.
 - Import reads faces, lines, materials, textures, groups and smooth edges of OBJ. Curved surfaces (`curv`, `surf`) are left out.
-- Ground is worked on along the blue axis. Smoove, Add Detail and Flip Edge work in the group that is open, Stamp and Drape also from outside;
-  Smoove does not start from selected edges, as it does in SketchUp.
+- Ground is worked on along the blue axis. Smoove, Add Detail and Flip Edge work in the group that is open, Stamp and Drape also from outside.
 - A stamp has to lie wholly over the ground. Holes in what is stamped are filled.
 
 Later still: Match Photo.

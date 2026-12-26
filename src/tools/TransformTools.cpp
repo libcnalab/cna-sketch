@@ -226,7 +226,7 @@ namespace sketch
 
     // ---- Move --------------------------------------------------------------------------------------
 
-    std::vector<std::pair<Vec3, MoveTool::Turn>> MoveTool::grips()
+    std::vector<std::pair<Vec3, MoveTool::Turn>> MoveTool::grips(std::optional<Entity> hit)
     {
         const Model& model = editor_.document.model();
         const Definition& d = editor_.document.activeContent();
@@ -234,7 +234,7 @@ namespace sketch
         if (selection.empty())
         {
             // The crosses may lie where the box is empty: then what was under the mouse before counts.
-            if (const auto hit = editor_.view().pick(pixel_))
+            if (hit)
                 over_ = hit->kind == Entity::Kind::Instance ? hit->id : NONE;
         }
         else
@@ -283,6 +283,7 @@ namespace sketch
         hovered_.reset();
         turning_.reset();
         grips_.clear();
+        under_.clear();
         over_ = NONE;
     }
 
@@ -291,6 +292,8 @@ namespace sketch
         const auto& turn = turning_ ? turning_ : hovered_;
         if (!turn)
             PointTool::draw(overlay);
+        if (!isRunning_)
+            overlay.hovered = under_;
         const Projection projection = editor_.projection();
         if (!isRunning_)
             for (const auto& [at, one] : grips_)
@@ -329,8 +332,11 @@ namespace sketch
     {
         if (!isRunning_)
         {
-            grips_ = grips();
+            const bool free = editor_.document.selection().empty();
+            const auto hit = free ? editor_.view().pick(pixel_) : std::nullopt;
+            grips_ = grips(hit);
             hovered_.reset();
+            under_ = hit ? wholeOf(editor_.document.activeContent().mesh, *hit) : free && !grips_.empty() ? Selection{{Entity::Kind::Instance, over_}} : Selection{};
             for (const auto& [at, turn] : grips_)
                 if (const auto pixel = editor_.projection().toPixel(at); pixel && length(*pixel - pixel_) <= 8)
                     hovered_ = turn;

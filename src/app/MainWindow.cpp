@@ -720,6 +720,13 @@ namespace sketch::app
         name->setPrefColumnCount(24);
         auto faces = std::make_shared<CheckBox>("Always face the camera");
         faces->setMinWidth(Region::USE_PREF_SIZE);
+        auto shadows = std::make_shared<CheckBox>("Its shadow faces the sun");
+        shadows->setMinWidth(Region::USE_PREF_SIZE);
+        shadows->setDisable(true);
+        faces->setOnAction([shadows, all = faces.get()] {
+            shadows->setSelected(all->isSelected());
+            shadows->setDisable(!all->isSelected());
+        });
         auto glue = std::make_shared<ComboBox<std::string>>();
         for (const auto& one : GLUE_NAMES)
             glue->getItems().add(one);
@@ -727,13 +734,14 @@ namespace sketch::app
         auto cuts = std::make_shared<CheckBox>("Cut an opening into the face");
         cuts->setMinWidth(Region::USE_PREF_SIZE);
         cuts->setDisable(true);
-        glue->setOnAction([faces, cuts, all = glue.get()] {
+        glue->setOnAction([faces, shadows, cuts, all = glue.get()] {
             const bool glues = all->getSelectionModel()->getSelectedIndex() > 0;
             cuts->setDisable(!glues);
             faces->setDisable(glues);
+            shadows->setDisable(glues || !faces->isSelected());
         });
         auto box = std::make_shared<VBox>(6);
-        box->getChildren().addAll(std::make_shared<Label>("Name"), name, std::make_shared<Label>("Description"), description, std::make_shared<Label>("Glue to"), glue, cuts, faces);
+        box->getChildren().addAll(std::make_shared<Label>("Name"), name, std::make_shared<Label>("Description"), description, std::make_shared<Label>("Glue to"), glue, cuts, faces, shadows);
         Alert alert(Alert::AlertType::NONE, "", ButtonType::OK, ButtonType::CANCEL);
         alert.initOwner(&stage_);
         alert.setTitle("Make Component");
@@ -744,7 +752,7 @@ namespace sketch::app
         if (alert.showAndWait() == ButtonType::OK)
         {
             const auto to = static_cast<Definition::Glue>(std::max(0, glue->getSelectionModel()->getSelectedIndex()));
-            (void)commands::makeInstance(editor_.document, Definition::Kind::Component, name->getText(), description->getText(), to == Definition::Glue::None && faces->isSelected(), to, cuts->isSelected());
+            (void)commands::makeInstance(editor_.document, Definition::Kind::Component, name->getText(), description->getText(), to == Definition::Glue::None && faces->isSelected(), to, cuts->isSelected(), !faces->isSelected() || shadows->isSelected());
         }
         viewport_->requestFocus();
     }

@@ -208,15 +208,40 @@ namespace sketch
                 editor_.tell(IN_A_GROUP);
             return std::nullopt;
         }
+        along_ = selected();
         editor_.document.begin("Smoove");
-        editor_.document.clearSelection();
+        if (along_.empty())
+        {
+            editor_.document.clearSelection();
+            along_ = {{snap_.point, snap_.point}};
+        }
         return snap_.point;
+    }
+
+    terrain::Lines SmooveTool::selected() const
+    {
+        terrain::Lines lines;
+        const Mesh& mesh = editor_.document.activeContent().mesh;
+        const Transform world = editor_.document.activeTransform();
+        std::set<Id> edges;
+        for (const Entity& e : editor_.document.selection())
+            if (e.kind == Entity::Kind::Edge && mesh.edges.has(e.id))
+                edges.insert(e.id);
+            else if (e.kind == Entity::Kind::Face && mesh.faces.has(e.id))
+                for (const Id side : mesh.faceEdges(e.id))
+                    edges.insert(side);
+        for (const Id e : edges)
+        {
+            const auto [a, b] = mesh.ends(e);
+            lines.emplace_back(world.point(a), world.point(b));
+        }
+        return lines;
     }
 
     bool SmooveTool::apply()
     {
         bool done = false;
-        commands::onGround(editor_.document, {}, [&](Mesh& mesh) { done = terrain::smoove(mesh, *from_, radius_, by_); });
+        commands::onGround(editor_.document, {}, [&](Mesh& mesh) { done = terrain::smoove(mesh, along_, radius_, by_); });
         return done;
     }
 
@@ -237,7 +262,7 @@ namespace sketch
         return true;
     }
 
-    std::string SmooveTool::status() const { return isBusy() ? "Move up or down and click, or type how far." : "Type the radius, then click the middle of what is raised or lowered."; }
+    std::string SmooveTool::status() const { return isBusy() ? "Move up or down and click, or type how far." : editor_.document.selection().empty() ? "Type the radius, then click the middle of what is raised or lowered." : "Type the radius, then click the ground: it is raised or lowered along what is selected."; }
     std::string SmooveTool::measure() const { return formatLength(isBusy() ? by_ : radius_, editor_.units()); }
 
     void SmooveTool::draw(Overlay& overlay) const
@@ -246,17 +271,22 @@ namespace sketch
         const bool over = snap_.kind == Snap::Kind::Face && snap_.face != NONE;
         if (!isBusy() && !over)
             return;
-        const Vec3 middle = isBusy() ? *from_ : snap_.point;
-        std::vector<Vec3> circle;
-        for (int i = 0; i < 48; ++i)
-            circle.push_back(middle + Vec3{std::cos(i * std::numbers::pi / 24), std::sin(i * std::numbers::pi / 24), 0} * radius_);
-        overlay.add(circle, true, colors::RED, 1.5);
+        terrain::Lines along = isBusy() ? along_ : selected();
+        if (along.empty())
+            along = {{snap_.point, snap_.point}};
+        if (along.size() == 1 && along[0].first == along[0].second)
+        {
+            std::vector<Vec3> circle;
+            for (int i = 0; i < 48; ++i)
+                circle.push_back(along[0].first + Vec3{std::cos(i * std::numbers::pi / 24), std::sin(i * std::numbers::pi / 24), 0} * radius_);
+            overlay.add(circle, true, colors::RED, 1.5);
+        }
         if (isBusy())
             return;
         const Mesh& mesh = editor_.document.activeContent().mesh;
         const Transform world = editor_.document.activeTransform();
         for (const Id v : mesh.vertices.ids())
-            if (const Vec3 p = world.point(mesh.position(v)); std::hypot(p.x - middle.x, p.y - middle.y) < radius_ && overlay.dots.size() < 1500)
+            if (const Vec3 p = world.point(mesh.position(v)); overlay.dots.size() < 1500 && terrain::awayFrom(along, p) < radius_)
                 overlay.dots.push_back({p, colors::ORANGE, Overlay::Dot::Shape::Square, 5});
     }
 

@@ -25,7 +25,7 @@ namespace sketch::commands
     /// Puts the selection into a group or component of its own; returns the instance, which is then selected.
     /// What is to stick to faces gets its axes from the face on which the selection lies, if there is one, and sticks to it.
     Id makeInstance(Document& document, Definition::Kind kind, const std::string& name = {}, const std::string& description = {}, bool facesCamera = false,
-                    Definition::Glue glue = Definition::Glue::None, bool cutsOpening = false);
+                    Definition::Glue glue = Definition::Glue::None, bool cutsOpening = false, bool shadowsFaceSun = true);
     /// Which faces a component sticks to, and whether it opens them. Its instances that lie on one stick to it then.
     void setGluing(Document& document, Definition::Glue glue, bool cutsOpening, Id definition);
     /// Whether something selected sticks to a face, or could stick to the one it lies on.

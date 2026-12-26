@@ -119,6 +119,7 @@ namespace sketch
         Slots<Dimension> dimensions;
         Slots<Section> sections;
         bool facesCamera = false; ///< always turned to the viewer, about the vertical axis
+        bool shadowsFaceSun = true; ///< if so: its shadow is that of something turned to the sun
         /// The faces to which a component sticks with the plane of its red and green axes.
         enum class Glue : std::uint8_t { None, Any, Horizontal, Vertical, Sloped };
         Glue glue = Glue::None;

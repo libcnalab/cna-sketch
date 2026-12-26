@@ -46,6 +46,7 @@ namespace sketch
         std::optional<std::pair<Vec2, Vec2>> rectangle;         ///< on the screen
         bool rectangleDashed = false;
         std::optional<Label> tip; ///< beside the mouse
+        Selection hovered;        ///< shown like what is selected, as long as nothing is
         void add(const std::vector<Vec3>& path, bool closed, Color color, double width = 1, bool dashed = false)
         {
             for (std::size_t i = 0; i + (closed ? 0 : 1) < path.size(); ++i)

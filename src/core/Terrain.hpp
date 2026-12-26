@@ -22,6 +22,10 @@ namespace sketch::terrain
 
     /// Raises everything around a point, less the farther away it is. @return whether something has moved
     bool smoove(Mesh& mesh, Vec3 center, double radius, double by);
+    /// The same along lines; a line may be a single point.
+    bool smoove(Mesh& mesh, const Lines& along, double radius, double by);
+    /// How far a point is from the nearest of the lines, seen from above.
+    [[nodiscard]] double awayFrom(const Lines& lines, Vec3 p);
     /// Draws lines onto the ground straight below or above them. @return how many pieces
     std::size_t drape(Mesh& mesh, const Lines& lines);
     /// Divides triangles into four, and their neighbours so that they still fit. @return whether something was divided

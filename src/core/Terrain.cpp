@@ -456,14 +456,28 @@ namespace sketch::terrain
         return mesh;
     }
 
-    bool smoove(Mesh& mesh, Vec3 center, double radius, double by)
+    double awayFrom(const Lines& lines, Vec3 p)
+    {
+        double nearest = std::numeric_limits<double>::infinity();
+        for (const auto& [from, to] : lines)
+        {
+            const Vec2 a = above(from), way = above(to) - a, d = above(p) - a;
+            const double whole = dot(way, way), t = whole > 0 ? std::clamp(dot(d, way) / whole, 0.0, 1.0) : 0;
+            nearest = std::min(nearest, length(d - way * t));
+        }
+        return nearest;
+    }
+
+    bool smoove(Mesh& mesh, Vec3 center, double radius, double by) { return smoove(mesh, Lines{{center, center}}, radius, by); }
+
+    bool smoove(Mesh& mesh, const Lines& along, double radius, double by)
     {
         if (radius <= TOLERANCE || std::abs(by) <= TOLERANCE)
             return false;
         std::map<Id, double> moved;
         std::set<Id> faces;
         for (const Id v : mesh.vertices.ids())
-            if (const double away = length(above(mesh.position(v) - center)); away < radius)
+            if (const double away = awayFrom(along, mesh.position(v)); away < radius)
             {
                 moved[v] = by * 0.5 * (1 + std::cos(std::numbers::pi * away / radius));
                 faces.merge(facesAt(mesh, v));

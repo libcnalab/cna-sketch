@@ -530,6 +530,10 @@ namespace sketch
             return t;
         };
 
+        // What is under the mouse of a tool that would take it looks as if it were selected.
+        static const Selection NOTHING;
+        const Selection& marked = !picture.selection ? NOTHING : document.selection().empty() && picture.overlay != nullptr ? picture.overlay->hovered : document.selection();
+
         std::vector<Place> places;
         walk(document, camera, picture.surroundings, [&](const Place& place) { places.push_back(place); });
         const std::uint64_t visibility = visibilityOf(model) * 7 + static_cast<std::uint64_t>(style.edgeColors);
@@ -554,6 +558,12 @@ namespace sketch
                     extent.add(p);
                 }
         }
+        // The same as the sun sees it: there, some things are turned another way.
+        Box casters;
+        for (const Place& place : places)
+            if (const Shape& shape = picture.shapes.of(model, model.definition(place.definition)); !shape.box.isEmpty())
+                for (const Vec3 corner : shape.box.corners())
+                    casters.add(place.shadow.point(corner));
         if (picture.overlay != nullptr)
         {
             for (const auto& line : picture.overlay->lines)
@@ -608,7 +618,7 @@ namespace sketch
                 if (const Shape& shape = picture.shapes.of(model, model.definition(place.definition)); !shape.box.isEmpty())
                     for (const Vec3 corner : shape.box.corners())
                     {
-                        const Vec3 p = place.world.point(corner) - eye, s{dot(p, right), dot(p, up), dot(p, back)};
+                        const Vec3 p = place.shadow.point(corner) - eye, s{dot(p, right), dot(p, up), dot(p, back)};
                         low = {std::min(low.x, s.x), std::min(low.y, s.y), std::min(low.z, s.z)};
                         high = {std::max(high.x, s.x), std::max(high.y, s.y), std::max(high.z, s.z)};
                     }
@@ -634,7 +644,7 @@ namespace sketch
                 const auto& solid = d.solid(model, model.definition(place.definition), picture.shapes.of(model, model.definition(place.definition)), visibility);
                 if (!solid.faces)
                     continue;
-                Device::set(*d.depth, "ToEye", matrixOf(fromEye(place.world)));
+                Device::set(*d.depth, "ToEye", matrixOf(fromEye(place.shadow)));
                 cutBy(*d.depth, place.cuts);
                 graphics.SetVertexBuffer(solid.faces.get());
                 for (const auto& batch : solid.batches)
@@ -856,7 +866,6 @@ namespace sketch
             Device::set(effect, "Ambient", style.faces == Style::Faces::HiddenLine ? 1.0 : ambient);
             Device::set(effect, "Diffuse", style.faces == Style::Faces::HiddenLine ? 0.0 : diffuse);
             Device::set(effect, "GroundShadow", 0);
-            Device::set(effect, "ShadowOn", shadows && model.shadows.onFaces ? 1 : 0);
             Device::set(effect, "ShadowTexel", 1.0 / Device::SHADOW_SIZE);
             Device::set(effect, "ToShadow", toShadow);
             Device::set(effect, "FrontMap", 0);
@@ -874,6 +883,8 @@ namespace sketch
                     // Normals go by the transposed inverse.
                     Device::set(effect, "ToNormal", matrixOf({{back.x.x, back.y.x, back.z.x}, {back.x.y, back.y.y, back.z.y}, {back.x.z, back.y.z, back.z.z}, {}}));
                     cutBy(effect, place.cuts);
+                    // What casts its shadow in another position than it is seen in would lie half in a shadow of its own.
+                    Device::set(effect, "ShadowOn", shadows && model.shadows.onFaces && !place.turnedToSun ? 1 : 0);
                     Device::set(effect, "Fade", place.where == Place::Where::Outside && !document.path().empty() ? 0.55 : place.hiddenShown ? 0.4 : 0.0);
                     graphics.SetVertexBuffer(one.solid->faces.get());
                 }
@@ -921,9 +932,9 @@ namespace sketch
             graphics.setBlendStateProperty(d.over);
             graphics.setDepthStencilStateProperty(gfx::DepthStencilState::None);
             graphics.setRasterizerStateProperty(gfx::RasterizerState::CullNone);
-            const Vec3 fall = sun * (-std::max(0.0, extent.high.z) / sun.z);
+            const Vec3 fall = sun * (-std::max(0.0, casters.high.z) / sun.z);
             Box ground;
-            for (const Vec3 c : extent.corners())
+            for (const Vec3 c : casters.corners())
             {
                 ground.add(Vec3{c.x, c.y, 0});
                 ground.add(Vec3{c.x + fall.x, c.y + fall.y, 0});
@@ -970,8 +981,6 @@ namespace sketch
             Device::apply(effect);
             common(effect);
             effect.SetUniformVec2("Viewport", static_cast<float>(part.width), static_cast<float>(part.height));
-            Device::set(effect, "EdgeColor", behind ? Color{style.edge.r, style.edge.g, style.edge.b, 90} : style.edge);
-            Device::set(effect, "EdgeColors", style.edgeColors == Style::EdgeColors::ByAxis ? 2 : 0);
             Device::set(effect, "Width", scale);
             Device::set(effect, "ProfileWidth", style.profiles && !behind ? style.profileWidth * scale : 0.0);
             Device::set(effect, "Extension", style.extension && !behind ? style.extensionLength * scale : 0.0);
@@ -985,6 +994,11 @@ namespace sketch
                 const auto& solid = d.solid(model, model.definition(place.definition), picture.shapes.of(model, model.definition(place.definition)), visibility);
                 if (!solid.edges)
                     continue;
+                // The lines of what is selected have its color, too.
+                const bool chosen = place.where == Place::Where::Inside && marked.contains({Entity::Kind::Instance, place.instance});
+                const Color line = !chosen ? style.edge : document.activeContent().instances[place.instance].locked ? style.locked : selected;
+                Device::set(effect, "EdgeColor", behind ? Color{line.r, line.g, line.b, 90} : line);
+                Device::set(effect, "EdgeColors", !chosen && style.edgeColors == Style::EdgeColors::ByAxis ? 2 : 0);
                 Device::set(effect, "ToEye", matrixOf(fromEye(place.world)));
                 Device::set(effect, "Fade", place.where == Place::Where::Outside && !document.path().empty() ? 0.6 : place.hiddenShown ? 0.4 : 0.0);
                 cutBy(effect, place.cuts);
@@ -1027,7 +1041,7 @@ namespace sketch
                     if (!isShown(model, guide))
                         continue;
                     const Vec3 p = place.world.point(guide.point);
-                    const bool chosen = picture.selection && place.where == Place::Where::Active && document.isSelected({Entity::Kind::Guide, g});
+                    const bool chosen = place.where == Place::Where::Active && marked.contains({Entity::Kind::Guide, g});
                     const Color color = chosen ? selected : style.guides;
                     if (guide.isLine())
                     {
@@ -1080,7 +1094,7 @@ namespace sketch
                 const Vec3 back = camera.perspective ? eye - text : -forward;
                 const double near = 3 * distance(a, text);
                 const Vec3 b = text + normalized(back) * (camera.perspective ? std::min(near, 0.7 * length(back)) : near);
-                const bool chosen = picture.selection && place.where == Place::Where::Active && document.isSelected({Entity::Kind::Note, n});
+                const bool chosen = place.where == Place::Where::Active && marked.contains({Entity::Kind::Note, n});
                 const Color color = chosen ? selected : notation.textColor.value_or(inkOn(style.background));
                 loose.line(a, b, color, scale);
                 end(notation.textEnd, a, normalized(a - text), color, 3);
@@ -1090,7 +1104,7 @@ namespace sketch
                 const Dimension& one = definition.dimensions[n];
                 if (!isShown(model, one))
                     continue;
-                const bool chosen = picture.selection && place.where == Place::Where::Active && document.isSelected({Entity::Kind::Dimension, n});
+                const bool chosen = place.where == Place::Where::Active && marked.contains({Entity::Kind::Dimension, n});
                 const Color color = chosen ? selected : notation.dimensionColor.value_or(inkOn(style.background));
                 const auto [p, q] = lineOf(one, place.world);
                 const double pixel = projection.pixelSize(lerp(p, q, 0.5)) * scale;
@@ -1166,7 +1180,7 @@ namespace sketch
                     const Section& section = definition.sections[s];
                     if (!isShown(model, section))
                         continue;
-                    const bool chosen = picture.selection && place.where == Place::Where::Active && document.isSelected({Entity::Kind::Section, s});
+                    const bool chosen = place.where == Place::Where::Active && marked.contains({Entity::Kind::Section, s});
                     const Color color = chosen ? selected : section.active ? style.activeSection : style.inactiveSection;
                     auto corners = cornersOf(section);
                     for (Vec3& c : corners)
@@ -1213,11 +1227,11 @@ namespace sketch
         drawLoose(loose, toClip, 0.00001);
 
         // ---- the selection ----
-        if (picture.selection && !document.selection().empty())
+        if (!marked.empty())
         {
             Loose chosen{eye, {}, {}}, dots{eye, {}, {}};
             const Definition& active = document.activeContent();
-            for (const Entity& entity : document.selection())
+            for (const Entity& entity : marked)
             {
                 if (!document.exists(entity))
                     continue;

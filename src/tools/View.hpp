@@ -62,6 +62,8 @@ namespace sketch
         enum class Where { Active, Inside, Outside }; ///< the open group, inside one of its instances, anywhere else
         Id definition = Model::ROOT;
         Transform world;
+        Transform shadow;         ///< the same as the sun sees it
+        bool turnedToSun = false; ///< whether that is something else
         Where where = Where::Active;
         Id instance = NONE;       ///< for Inside: the instance in the open group
         Id material = NONE;       ///< of the instances around it, for faces without their own

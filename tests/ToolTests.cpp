@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "Hand.hpp"
+#include "core/File.hpp"
+#include "core/Sun.hpp"
 
 using namespace sketch;
 
@@ -461,4 +463,60 @@ TEST(MoveTool, TurnsAGroupByTheCrossesOnItsSides)
     hand.move({160, 60, 80});
     ASSERT_TRUE(hand.type("50"));
     EXPECT_NEAR(document.activeContent().instances[group].at.t.x, 50, 1e-6);
+}
+
+TEST(MoveTool, ShowsWhatAClickWouldTake)
+{
+    Hand hand;
+    hand.box(200, 100, 80);
+    hand.use(ToolKind::Move);
+    hand.move({100, 0, 40});
+    EXPECT_EQ(hand.editor.overlay().hovered.size(), 1U);
+    EXPECT_TRUE(hand.editor.document.selection().empty());
+    hand.editor.selectAll();
+    commands::makeInstance(hand.editor.document, Definition::Kind::Group);
+    hand.editor.document.clearSelection();
+    hand.move({100, 0, 40});
+    ASSERT_EQ(hand.editor.overlay().hovered.size(), 1U);
+    EXPECT_EQ(hand.editor.overlay().hovered.begin()->kind, Entity::Kind::Instance);
+    EXPECT_EQ(hand.tip(), "On Face in Group");
+    const Id group = *hand.editor.document.activeContent().instances.ids().begin();
+    hand.editor.document.open(group);
+    hand.move({100, 0, 40});
+    EXPECT_EQ(hand.tip(), "On Face");
+    hand.editor.document.closeAll();
+    hand.move({900, 900, 0});
+    EXPECT_TRUE(hand.editor.overlay().hovered.empty());
+}
+
+TEST(View, TurnsShadowsToTheSun)
+{
+    Hand hand;
+    hand.box(200, 100, 80);
+    Document& document = hand.editor.document;
+    hand.editor.selectAll();
+    commands::makeInstance(document, Definition::Kind::Component, "Tree", "", true);
+    const auto seen = [&] {
+        Place found;
+        walk(document, hand.editor.camera(), {}, [&](const Place& place) {
+            if (place.definition != Model::ROOT)
+                found = place;
+        });
+        return found;
+    };
+    EXPECT_FALSE(seen().turnedToSun); // no shadows, no sun
+    commands::change(document, "Shadows", [](Model& model) { model.shadows.shown = true; });
+    const Vec3 sun = sunDirection(document.model().shadows);
+    ASSERT_GT(sun.z, 0);
+    const Place there = seen();
+    EXPECT_TRUE(there.turnedToSun);
+    EXPECT_NEAR(dot(normalized(-there.shadow.y), normalized(Vec3{sun.x, sun.y, 0})), 1, 1e-9);
+    EXPECT_GT(distance(there.shadow.y, there.world.y), 0.01);
+    const Id tree = document.activeContent().instances[*document.activeContent().instances.ids().begin()].definition;
+    document.begin("Edit");
+    document.edit(tree).shadowsFaceSun = false;
+    document.commit();
+    EXPECT_FALSE(seen().turnedToSun);
+    EXPECT_EQ(seen().shadow.y, seen().world.y);
+    EXPECT_FALSE(file::read(file::write({document.model(), {}, {}})).model.definition(tree).shadowsFaceSun);
 }

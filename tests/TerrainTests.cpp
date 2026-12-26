@@ -403,3 +403,40 @@ TEST(SandboxTools, GroundFromSelectedLines)
     EXPECT_NEAR(box.high.z, 800, 1e-6);
     expectSound(groundOf(hand).mesh);
 }
+
+TEST(Smoove, GoesAlongWhatIsSelected)
+{
+    Hand hand;
+    Camera camera;
+    camera.eye = {5000, -9000, 9000};
+    camera.target = {5000, 5000, 0};
+    hand.editor.setCamera(camera);
+    Document& document = hand.editor.document;
+    const Id group = commands::makeGrid(document, {}, 10000, 10000, 1000);
+    document.open(group);
+    Selection ridge;
+    for (const Id e : hand.mesh().edges.ids())
+        if (const auto [a, b] = hand.mesh().ends(e); std::abs(a.y - 5000) < 1 && std::abs(b.y - 5000) < 1 && a.x > 1999 && a.x < 8001 && b.x > 1999 && b.x < 8001)
+            ridge.insert({Entity::Kind::Edge, e});
+    ASSERT_EQ(ridge.size(), 6U);
+    document.select(ridge);
+    hand.use(ToolKind::Smoove);
+    ASSERT_TRUE(hand.type("2500"));
+    hand.click({4500, 800, 0});
+    ASSERT_TRUE(document.isRunning());
+    ASSERT_TRUE(hand.type("1500"));
+    const auto heightAt = [&](double x, double y) {
+        for (const Id v : hand.mesh().vertices.ids())
+            if (const Vec3 p = hand.mesh().position(v); std::hypot(p.x - x, p.y - y) < 1)
+                return p.z;
+        return -1.0;
+    };
+    for (const double x : {2000, 5000, 8000})
+        EXPECT_NEAR(heightAt(x, 5000), 1500, 1e-6);
+    EXPECT_NEAR(heightAt(5000, 6000), heightAt(3000, 4000), 1e-6);
+    EXPECT_GT(heightAt(5000, 6000), 500);
+    EXPECT_NEAR(heightAt(5000, 8000), 0, 1e-9);
+    EXPECT_NEAR(heightAt(4000, 1000), 0, 1e-9);
+    EXPECT_EQ(document.selection(), ridge);
+    EXPECT_TRUE(hand.mesh().problems().empty());
+}

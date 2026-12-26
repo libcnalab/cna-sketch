@@ -201,6 +201,7 @@ namespace sketch::file
             put(j, "name", d.name);
             put(j, "description", d.description);
             put(j, "facesCamera", d.facesCamera);
+            put(j, "shadowsFaceSun", d.shadowsFaceSun, true);
             if (d.glue != Definition::Glue::None)
                 j["glue"] = GLUES(d.glue);
             put(j, "cutsOpening", d.cutsOpening);
@@ -605,6 +606,7 @@ namespace sketch::file
             get(j, "name", d.name);
             get(j, "description", d.description);
             get(j, "facesCamera", d.facesCamera);
+            get(j, "shadowsFaceSun", d.shadowsFaceSun);
             GLUES.read(j, "glue", d.glue);
             get(j, "cutsOpening", d.cutsOpening);
             if (const auto mesh = j.find("mesh"); mesh != j.end())

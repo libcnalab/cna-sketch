@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "tools/View.hpp"
 
+#include "core/Sun.hpp"
+
 #include <algorithm>
 #include <string_view>
 #include <unordered_set>
@@ -84,6 +86,7 @@ namespace sketch
             Surroundings surroundings;
             const std::function<void(const Place&)>& visit;
             Id activeDefinition;
+            std::optional<Camera> sun; ///< looking the way the light goes, if there are shadows
 
             /// @param depth how many steps of the open path lead here; npos when the path does not
             void go(Place place, std::size_t depth)
@@ -113,6 +116,10 @@ namespace sketch
                     inner.definition = instance.definition;
                     // The open group stands still while it is worked in.
                     inner.world = next ? place.world * instance.at : placeOf(instance, model.definition(instance.definition), place.world, camera);
+                    const Definition& content = model.definition(instance.definition);
+                    const bool turns = sun && !next && content.facesCamera && content.shadowsFaceSun;
+                    inner.turnedToSun = place.turnedToSun || turns;
+                    inner.shadow = !inner.turnedToSun ? inner.world : turns ? placeOf(instance, content, place.shadow, *sun) : place.shadow * instance.at;
                     inner.where = place.where;
                     inner.instance = place.instance;
                     if (place.where == Place::Where::Active)
@@ -131,7 +138,15 @@ namespace sketch
 
     void walk(const Document& document, const Camera& camera, Surroundings surroundings, const std::function<void(const Place&)>& visit)
     {
-        Walker{document, camera, surroundings, visit, document.activeDefinition()}.go({}, 0);
+        std::optional<Camera> sun;
+        if (document.model().shadows.shown)
+        {
+            sun = Camera{};
+            sun->perspective = false;
+            sun->eye = sunDirection(document.model().shadows);
+            sun->target = {};
+        }
+        Walker{document, camera, surroundings, visit, document.activeDefinition(), sun}.go({}, 0);
     }
 
     // ---- looking -----------------------------------------------------------------------------------
