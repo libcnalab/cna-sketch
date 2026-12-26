@@ -173,6 +173,9 @@ namespace sketch
         [[nodiscard]] static Transform scaling(Vec3 center, Vec3 factors, const std::array<Vec3, 3>& axes = {X_AXIS, Y_AXIS, Z_AXIS});
     };
 
+    /// The same place and directions without scale; mirrored ones stay mirrored.
+    [[nodiscard]] Transform rigid(const Transform& t);
+
     /// Where the infinite lines a + s·u and b + t·v are nearest to each other; nothing for parallel ones.
     [[nodiscard]] std::optional<std::pair<double, double>> nearestOfLines(Vec3 a, Vec3 u, Vec3 b, Vec3 v);
     /// The place on the segment from a to b that is nearest to p, 0 at a and 1 at b.

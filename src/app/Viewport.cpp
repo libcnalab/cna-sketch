@@ -2,8 +2,11 @@
 #include "app/Viewport.hpp"
 
 #include "CNAUI/geometry/VPos.hpp"
-#include "CNAUI/scene/canvas/GraphicsContext.hpp"
+#include "CNAUI/scene/SnapshotParameters.hpp"
 #include "CNAUI/scene/input/InputMethodRequests.hpp"
+#include "CNAUI/scene/image/PixelFormat.hpp"
+#include "CNAUI/scene/image/PixelReader.hpp"
+#include "CNAUI/scene/image/WritableImage.hpp"
 #include "CNAUI/scene/text/Font.hpp"
 #include "app/Icons.hpp"
 
@@ -57,6 +60,24 @@ namespace sketch::app
                     const int x = std::clamp(static_cast<int>(wanted.first.x * scale), 0, width - 1), y = std::clamp(static_cast<int>(wanted.first.y * scale), 0, height - 1);
                     const std::uint8_t* p = &shown.rgba[(static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)) * 4];
                     application::Platform::runLater([done = wanted.second, c = sketch::Color{p[0], p[1], p[2], 255}] { done(c); });
+                }
+                if (const auto [shot, done] = std::exchange(shot_, decltype(shot_)()); done)
+                {
+                    sketch::Image image;
+                    std::string reason;
+                    try
+                    {
+                        image = draw(device, shot);
+                    }
+                    catch (const std::exception& error)
+                    {
+                        reason = error.what();
+                    }
+                    application::Platform::runLater([this, shot, done, image = std::move(image), reason]() mutable {
+                        if (reason.empty())
+                            putNotes(image, shot);
+                        done(std::move(image), reason);
+                    });
                 }
                 Picture picture{editor_.document, editor_.shapes(), editor_.camera(), editor_.surroundings, &overlay, height / std::max(1.0, getHeight()), true};
                 renderer_.draw(device, width, height, picture);
@@ -135,6 +156,82 @@ namespace sketch::app
         view_->requestRender();
     }
 
+    void Viewport::take(const Shot& shot, std::function<void(sketch::Image, std::string)> done)
+    {
+        if (failed_)
+        {
+            done({}, "The 3D view cannot be drawn.");
+            return;
+        }
+        shot_ = {shot, std::move(done)};
+        view_->requestRender();
+    }
+
+    sketch::Image Viewport::draw(Microsoft::Xna::Framework::Graphics::GraphicsDevice& device, const Shot& shot)
+    {
+        constexpr int LARGEST = 8192;
+        const int times = shot.smooth && std::max(shot.width, shot.height) * 2 <= LARGEST ? 2 : 1;
+        const int width = shot.width * times, height = shot.height * times;
+        Picture picture{editor_.document, editor_.shapes(), editor_.camera(), editor_.surroundings, nullptr, height / std::max(1.0, getHeight()), false};
+        const auto drawn = [&] {
+            sketch::Image image = renderer_.snapshot(device, width, height, picture);
+            return times == 1 ? image : resized(image, shot.width, shot.height);
+        };
+        if (!shot.transparent)
+        {
+            sketch::Image image = drawn();
+            for (std::size_t i = 3; i < image.rgba.size(); i += 4)
+                image.rgba[i] = 255;
+            return image;
+        }
+        // What is the same before white and before black is solid; what differs by all of it is not there.
+        picture.behind = sketch::Color{255, 255, 255, 255};
+        const sketch::Image white = drawn();
+        picture.behind = sketch::Color{0, 0, 0, 255};
+        sketch::Image image = drawn();
+        for (std::size_t i = 0; i + 3 < image.rgba.size(); i += 4)
+        {
+            int through = 0;
+            for (std::size_t k = 0; k < 3; ++k)
+                through = std::max(through, white.rgba[i + k] - image.rgba[i + k]);
+            const int solid = 255 - through;
+            for (std::size_t k = 0; k < 3; ++k)
+                image.rgba[i + k] = solid == 0 ? 0 : static_cast<std::uint8_t>(std::min(255, image.rgba[i + k] * 255 / solid));
+            image.rgba[i + 3] = static_cast<std::uint8_t>(solid);
+        }
+        return image;
+    }
+
+    void Viewport::putNotes(sketch::Image& image, const Shot& shot)
+    {
+        // As large as they are in the view, compared to its height.
+        const double scale = shot.height / std::max(1.0, getHeight());
+        const std::vector<Label> notes = labels({shot.width / scale, shot.height / scale});
+        if (notes.empty())
+            return;
+        auto sheet = std::make_shared<canvas::Canvas>(shot.width, shot.height);
+        auto& g = sheet->getGraphicsContext2D();
+        g.scale(scale, scale);
+        paintNotes(g, notes, false);
+        SnapshotParameters parameters;
+        parameters.setFill(paint::Color::TRANSPARENT);
+        parameters.setViewport(geometry::Rectangle2D(0, 0, shot.width, shot.height));
+        const auto over = sheet->snapshot(parameters);
+        std::vector<std::uint32_t> pixels(image.rgba.size() / 4);
+        over->getPixelReader()->getPixels(0, 0, shot.width, shot.height, image::PixelFormat::getIntArgbInstance(), std::span<std::uint32_t>(pixels), shot.width);
+        for (std::size_t i = 0; i < pixels.size(); ++i)
+        {
+            const std::uint32_t a = pixels[i] >> 24U;
+            if (a == 0)
+                continue;
+            std::uint8_t* const to = &image.rgba[i * 4];
+            const std::uint32_t under = to[3] * (255 - a) / 255, sum = a + under;
+            for (int k = 0; k < 3; ++k)
+                to[k] = static_cast<std::uint8_t>((((pixels[i] >> (16U - 8U * static_cast<unsigned>(k))) & 255U) * a + to[k] * under) / sum);
+            to[3] = static_cast<std::uint8_t>(sum);
+        }
+    }
+
     void Viewport::updateCursor()
     {
         const auto wanted = editor_.isPicking() ? sketch::Cursor::Sample : editor_.tool().cursor();
@@ -156,43 +253,33 @@ namespace sketch::app
         }
     }
 
-    void Viewport::paintLabels()
+    std::vector<Viewport::Label> Viewport::labels(Vec2 size) const
     {
-        const Overlay overlay = editor_.overlay();
         const Model& model = editor_.document.model();
-        const Projection projection = editor_.projection();
-        struct Label
-        {
-            LabelBox box;
-            std::string text;
-            bool selected;
-        };
-        std::vector<Label> labels;
+        const Projection projection(editor_.camera(), size.x, size.y);
+        std::vector<Label> all;
         walk(editor_.document, editor_.camera(), editor_.surroundings, [&](const Place& place) {
             const Definition& d = model.definition(place.definition);
             const bool active = place.where == Place::Where::Active;
             for (const Id n : d.notes.ids())
                 if (model.isLayerVisible(d.notes[n].layer))
                     if (const auto box = labelOf(d.notes[n], place.world, projection))
-                        labels.push_back({*box, d.notes[n].text, active && editor_.document.isSelected({Entity::Kind::Note, n})});
+                        all.push_back({*box, d.notes[n].text, active && editor_.document.isSelected({Entity::Kind::Note, n})});
             for (const Id n : d.dimensions.ids())
                 if (model.isLayerVisible(d.dimensions[n].layer))
                     if (const auto box = labelOf(d.dimensions[n], place.world, projection, model.units))
-                        labels.push_back({*box, textOf(d.dimensions[n], place.world, model.units), active && editor_.document.isSelected({Entity::Kind::Dimension, n})});
+                        all.push_back({*box, textOf(d.dimensions[n], place.world, model.units), active && editor_.document.isSelected({Entity::Kind::Dimension, n})});
         });
+        return all;
+    }
 
-        // What is empty and was empty needs no painting.
-        const bool empty = overlay.dots.empty() && !overlay.tip && !overlay.rectangle && labels.empty();
-        if (empty && std::exchange(overEmpty_, empty))
-            return;
-        overEmpty_ = empty;
-        auto& g = over_->getGraphicsContext2D();
-        g.clearRect(0, 0, over_->getWidth(), over_->getHeight());
+    void Viewport::paintNotes(canvas::GraphicsContext& g, const std::vector<Label>& all, bool withSelection) const
+    {
         g.setTextBaseline(VPos::CENTER);
         g.setFont(text::Font::font(13));
-        for (const Label& label : labels)
+        for (const Label& label : all)
         {
-            g.setFill(label.selected ? paint::Color::rgb(30, 90, 240) : toUi(inkOn(model.style.background)));
+            g.setFill(label.selected && withSelection ? paint::Color::rgb(30, 90, 240) : toUi(inkOn(editor_.document.model().style.background)));
             double y = label.box.at.y + 9.5;
             std::size_t from = 0;
             while (from <= label.text.size())
@@ -203,6 +290,22 @@ namespace sketch::app
                 from = to + 1;
             }
         }
+    }
+
+    void Viewport::paintLabels()
+    {
+        const Overlay overlay = editor_.overlay();
+        const Projection projection = editor_.projection();
+        const std::vector<Label> notes = labels(editor_.size());
+
+        // What is empty and was empty needs no painting.
+        const bool empty = overlay.dots.empty() && !overlay.tip && !overlay.rectangle && notes.empty();
+        if (empty && std::exchange(overEmpty_, empty))
+            return;
+        overEmpty_ = empty;
+        auto& g = over_->getGraphicsContext2D();
+        g.clearRect(0, 0, over_->getWidth(), over_->getHeight());
+        paintNotes(g, notes, true);
         for (const auto& dot : overlay.dots)
         {
             const auto at = projection.toPixel(dot.at);

@@ -46,6 +46,15 @@ namespace sketch::file
             const auto at = [&](std::size_t i) { return Vec3{j.at(i).get<double>(), j.at(i + 1).get<double>(), j.at(i + 2).get<double>()}; };
             return {at(0), at(3), at(6), at(9)};
         }
+        Transform rigidTransform(const json& j)
+        {
+            const Transform t = transform(j);
+            if (length(cross(t.x, t.y)) < 1e-9)
+                throw std::runtime_error("The axes have no directions");
+            Transform result = rigid(t);
+            result.z = cross(result.x, result.y);
+            return result;
+        }
         /// Writes a value only where it is not the usual one, so that files stay small and readable.
         template <typename T, typename U = T>
         void put(Json& to, const char* key, const T& value, const U& usual = T{})
@@ -92,6 +101,7 @@ namespace sketch::file
         };
         constexpr Names<Curve::Kind, 4> CURVES{{"freehand", "arc", "circle", "polygon"}};
         constexpr Names<Definition::Kind, 3> KINDS{{"model", "group", "component"}};
+        constexpr Names<Definition::Glue, 5> GLUES{{"none", "any", "horizontal", "vertical", "sloped"}};
         constexpr Names<Style::Faces, 5> FACES{{"wireframe", "hiddenLine", "shaded", "textured", "monochrome"}};
         constexpr Names<Style::EdgeColors, 3> EDGE_COLORS{{"same", "byMaterial", "byAxis"}};
         constexpr Names<Watermark::Fit, 4> FITS{{"stretch", "whole", "tile", "place"}};
@@ -188,6 +198,9 @@ namespace sketch::file
             put(j, "name", d.name);
             put(j, "description", d.description);
             put(j, "facesCamera", d.facesCamera);
+            if (d.glue != Definition::Glue::None)
+                j["glue"] = GLUES(d.glue);
+            put(j, "cutsOpening", d.cutsOpening);
             if (!d.mesh.empty())
                 j["mesh"] = out(d.mesh, numbers);
             for (const Id i : d.instances.ids())
@@ -199,6 +212,7 @@ namespace sketch::file
                 putLayer(one, instance.layer, numbers);
                 put(one, "hidden", instance.hidden);
                 put(one, "locked", instance.locked);
+                put(one, "glued", instance.glued);
                 j["instances"].push_back(std::move(one));
             }
             for (const Id g : d.guides.ids())
@@ -577,6 +591,8 @@ namespace sketch::file
             get(j, "name", d.name);
             get(j, "description", d.description);
             get(j, "facesCamera", d.facesCamera);
+            GLUES.read(j, "glue", d.glue);
+            get(j, "cutsOpening", d.cutsOpening);
             if (const auto mesh = j.find("mesh"); mesh != j.end())
                 read(*mesh, d.mesh, counts);
             const auto each = [&](const char* key, const auto& take) {
@@ -593,6 +609,7 @@ namespace sketch::file
                 instance.layer = optionalIndex(one, "layer", counts.layers, 0);
                 get(one, "hidden", instance.hidden);
                 get(one, "locked", instance.locked);
+                get(one, "glued", instance.glued);
                 d.instances.add(std::move(instance));
             });
             each("guides", [&](const json& one) {
@@ -644,6 +661,8 @@ namespace sketch::file
         for (const NamedStyle& one : model.styles)
             j["styles"].push_back(out(one));
         put(j, "activeStyle", model.activeStyle);
+        if (!model.axes.isIdentity())
+            j["axes"] = out(model.axes);
         j["shadows"] = out(model.shadows);
         j["fog"] = out(model.fog);
         for (const Id l : model.layers.ids())
@@ -682,6 +701,8 @@ namespace sketch::file
                 const auto it = sectionOf.find(scene.activeSection);
                 one["activeSection"] = it == sectionOf.end() ? Json(nullptr) : Json(it->second);
             }
+            if (scene.keepsAxes)
+                one["axes"] = out(scene.axes);
             j["scenes"].push_back(std::move(one));
         }
         if (!model.scenes.empty())
@@ -710,6 +731,8 @@ namespace sketch::file
                 model.units.decimals = std::clamp(model.units.decimals, 0, 6);
                 model.units.angleDecimals = std::clamp(model.units.angleDecimals, 0, 6);
             }
+            if (const auto axes = j.find("axes"); axes != j.end())
+                model.axes = rigidTransform(*axes);
             const auto part = [&](const char* key, auto& into) {
                 if (const auto it = j.find(key); it != j.end())
                     read(*it, into);
@@ -792,6 +815,9 @@ namespace sketch::file
                     scene.keepsShadows = s.contains("shadows");
                     scene.keepsLayers = s.contains("hiddenLayers");
                     scene.keepsSections = s.contains("activeSection");
+                    scene.keepsAxes = s.contains("axes");
+                    if (scene.keepsAxes)
+                        scene.axes = rigidTransform(s["axes"]);
                     if (scene.keepsCamera)
                         read(s["camera"], scene.camera);
                     if (scene.keepsStyle)

@@ -106,8 +106,10 @@ namespace sketch
         /// The open group's coordinates and those of the model.
         [[nodiscard]] Vec3 toLocal(Vec3 world) const { return document.activeTransform().inverse().point(world); }
         [[nodiscard]] Vec3 toWorld(Vec3 local) const { return document.activeTransform().point(local); }
-        /// The directions called red, green and blue: those of the open group, without its scale.
+        /// The directions called red, green and blue: those of the model, or of the open group without its scale.
         [[nodiscard]] Transform axes() const;
+        /// Whether a pixel shows one of the axes, if nothing is before them.
+        [[nodiscard]] bool isOnAxes(Vec2 pixel) const;
         /// How new edges and faces are made: on the active layer, with the front to the viewer.
         [[nodiscard]] Mesh::Drawing drawing() const;
         [[nodiscard]] const Units& units() const { return document.model().units; }

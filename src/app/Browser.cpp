@@ -10,10 +10,9 @@
 #include "CNAUI/scene/layout/FlowPane.hpp"
 #include "CNAUI/scene/shape/Polygon.hpp"
 #include "CNAUI/scene/shape/Rectangle.hpp"
-#include "CNAUI/stage/DirectoryChooser.hpp"
-#include "CNAUI/stage/FileChooser.hpp"
 #include "app/ColorEditor.hpp"
 #include "app/Configuration.hpp"
+#include "app/Files.hpp"
 #include "core/Collections.hpp"
 
 namespace sketch::app
@@ -38,12 +37,9 @@ namespace sketch::app
         return label;
     }
 
-    std::optional<std::pair<std::string, Bytes>> choosePicture(Context& context, stage::Window* owner)
+    std::optional<std::pair<std::string, Bytes>> choosePicture(Context& context)
     {
-        stage::FileChooser chooser;
-        chooser.setTitle("Choose a Picture");
-        chooser.getExtensionFilters().add(stage::FileChooser::ExtensionFilter("Pictures", "*.png", "*.jpg", "*.jpeg", "*.bmp", "*.gif", "*.tga"));
-        const auto path = chooser.showOpenDialog(owner);
+        const auto path = files::askOpen(context.stage, "Choose a Picture", files::pictures());
         if (!path)
             return std::nullopt;
         try
@@ -170,15 +166,9 @@ namespace sketch::app
     void Browser::addSaving(ContextMenu& menu, const std::string& name, std::function<void(const std::filesystem::path&)> write)
     {
         add(menu, "Save As...", [this, name, write] {
-            stage::FileChooser chooser;
-            chooser.setTitle("Save As");
-            chooser.getExtensionFilters().add(stage::FileChooser::ExtensionFilter("CNA Sketch " + directory_, "*" + extension_));
-            chooser.setInitialFileName(utf8(collections::freePath({}, name, extension_)));
-            auto path = chooser.showSaveDialog(window());
+            const auto path = files::askSave(context_.stage, "Save As", {"CNA Sketch " + directory_, {extension_}, directory_}, utf8(collections::freePath({}, name, extension_)));
             if (!path)
                 return;
-            if (path->extension() != extension_)
-                *path += extension_;
             trying("\"" + utf8(path->filename()) + "\" cannot be saved.", [&] { write(*path); });
             run([&] { ++refreshed_; });
         });
@@ -214,9 +204,7 @@ namespace sketch::app
     {
         const Collection now = shelves_[shelf].now();
         add(menu, "Open Collection...", [this, shelf] {
-            stage::DirectoryChooser chooser;
-            chooser.setTitle("Open Collection");
-            const auto path = chooser.showDialog(window());
+            const auto path = files::askDirectory(context_.stage, "Open Collection", directory_);
             if (!path)
                 return;
             trying("The collection cannot be kept.", [&] {

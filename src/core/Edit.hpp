@@ -9,7 +9,10 @@ namespace sketch
     /// The box around entities, in the coordinates of the open group turned by @p axes.
     [[nodiscard]] Box boundsOf(const Document& document, const Selection& entities, const Transform& axes = {});
     /// Moves entities; edges that hang on them are stretched. Locked instances stay.
+    /// What sticks to a face that moves goes with it.
     void transformEntities(Document& document, const Selection& entities, const Transform& by);
+    /// Mesh::pushPull in the open group, with what sticks to the face.
+    Id pushPull(Document& document, Id face, double by, bool keepStart = false);
     /// Puts copies of entities elsewhere, joined to what is there. @return the copies
     Selection copyEntities(Document& document, const Selection& entities, const Transform& by);
     /// Joins what was moved to what it has met. @return the entities that are now what these were

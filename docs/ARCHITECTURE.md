@@ -21,6 +21,10 @@ A module uses only those below it. `core` and `tools` are plain C++ and hold all
   styles that come with the program; **`Textures`** computes the pictures from formulas and **`Props`** builds the components from dimensions, each
   when it is first needed. **`Looks`** are the operations of the windows for materials, components and styles, **`Collections`** the directories of
   the user. **`Preview`** draws thumbnails of components and styles with the processor, so that a list of them needs no graphics device. **`Sun`** computes where the sun stands.
+- **`Openings`** finds the face on which a component lies and cuts its outline out of it. The mesh is not changed: `Shapes`, previews, areas and
+  exports ask for the faces with their openings, so that a window that is moved leaves no hole behind.
+- **`Solids`** joins solid bodies: both get edges where they meet, then every face is wholly inside the other body, outside or on it, and is kept
+  or not. `Intersect Faces` uses the same lines. **`Export`** writes OBJ and glTF, **`Smooth`** has the normals of soft edges for it and for the renderer.
 
 ## tools
 

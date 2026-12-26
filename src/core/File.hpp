@@ -8,7 +8,7 @@
 /// Model files (.csk): a ZIP archive with the model as JSON and the pictures as they are. See docs/FORMAT.md.
 namespace sketch::file
 {
-    inline constexpr int VERSION = 2;
+    inline constexpr int VERSION = 3;
 
     struct Contents
     {

@@ -6,6 +6,7 @@
 #include <tuple>
 
 #include "core/Library.hpp"
+#include "core/Openings.hpp"
 
 namespace sketch::library
 {
@@ -134,6 +135,22 @@ namespace sketch::library
                     put(definition, at);
                 return *this;
             }
+            /// Made to be put into a wall, of which it opens the rectangle from the origin: red is to the right, green
+            /// is up, and blue points out of the wall. What was put here so far stood with its front to the green axis.
+            Maker& opening(double w, double h)
+            {
+                root_.glue = Definition::Glue::Vertical;
+                root_.cutsOpening = true;
+                const Transform turn = standing(root_.glue).inverse();
+                for (const Id i : root_.instances.ids())
+                    root_.instances[i].at = turn * root_.instances[i].at;
+                root_.mesh.addPath({{0, 0, 0}, {w, 0, 0}, {w, h, 0}, {0, h, 0}}, true);
+                for (const Id f : root_.mesh.faces.ids().list())
+                    root_.mesh.removeFace(f);
+                for (const Id e : root_.mesh.edges.ids())
+                    root_.mesh.edges[e].hidden = true;
+                return *this;
+            }
             /// Always turned to the viewer.
             Maker& flat() { return root_.facesCamera = true, *this; }
             [[nodiscard]] Model done()
@@ -202,7 +219,7 @@ namespace sketch::library
                 }
                 m.paint("Brushed Steel").box({x + (twice && i == 1 ? 35 : leaf - 155), 0, 1030}, 120, 14, 18).box({x + (twice && i == 1 ? 35 : leaf - 55), 14, 1030}, 18, 15, 18);
             }
-            return m.done();
+            return m.opening(w, 2100).done();
         }
         Model window(int across, int down, double w, double h, const char* name, const char* description)
         {
@@ -218,7 +235,7 @@ namespace sketch::library
                     m.paint("Blue Glass").box({105 + i * cw, 42, 105 + k * ch}, cw - 90, 8, ch - 90);
                 }
             m.paint("Light Gray").box({-40, -90, -35}, w + 80, 90, 34);
-            return m.done();
+            return m.opening(w, h).done();
         }
         Model table(bool round)
         {

@@ -31,6 +31,8 @@ namespace sketch
         /// "3x", "*3", "x3" for a row of copies, "3/" or "/3" for copies between; for the last operation.
         bool enterRow(const std::string& text);
         void toggleCopy();
+        /// Where the face looks to on which all of what is meant sticks: it stays there.
+        [[nodiscard]] std::optional<Vec3> stickingTo(const Selection& what);
 
         std::string name_;
         bool isRunning_ = false, copies_ = false, mayCopy_ = true;
@@ -58,11 +60,14 @@ namespace sketch
     protected:
         void clicked() override;
         void moved() override;
+        void prepare(Inference::Request& request) const override;
         [[nodiscard]] std::optional<Vec3> basePoint() const override { return isRunning_ ? std::optional(from_) : std::nullopt; }
         [[nodiscard]] Transform transformation(double times) const override { return Transform::translation(by_ * times); }
 
     private:
+        [[nodiscard]] Vec3 along(Vec3 by) const { return on_ ? by - *on_ * dot(by, *on_) : by; }
         Vec3 from_, by_;
+        std::optional<Vec3> on_; ///< normal of the face on which it slides
     };
 
     /// A protractor: a centre, a direction to begin with, and an angle. It turns things or makes a guide line.

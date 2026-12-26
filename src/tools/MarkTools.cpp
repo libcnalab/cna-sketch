@@ -239,7 +239,7 @@ namespace sketch
             if (entity->kind == Entity::Kind::Edge)
                 return formatLength(d.mesh.edgeLength(entity->id), units);
             if (entity->kind == Entity::Kind::Face)
-                return formatArea(d.mesh.area(entity->id), units);
+                return formatArea(areaOf(editor_.document.model(), d, entity->id), units);
             if (entity->kind == Entity::Kind::Instance)
             {
                 const Instance& instance = d.instances[entity->id];
@@ -422,9 +422,67 @@ namespace sketch
             isRunning_ = true;
         }
         // The content keeps the size and direction it had in the model, wherever it is put down.
-        const Transform place = clip_.place, to = Transform::translation(snap_.point - place.point(grip_)) * place;
+        const Transform place = clip_.place;
+        Transform to = Transform::translation(snap_.point - place.point(grip_)) * place;
+        const Instance* const one = sticky();
+        const auto normal = one != nullptr ? normalUnder(clip_.model.definition(one->definition).glue) : std::nullopt;
+        const bool sticks = normal.has_value();
+        if (sticks)
+        {
+            // Turned to the face, unless it is already.
+            const Transform was = place * one->at;
+            Transform now = was;
+            if (!parallel(was.z, *normal) || dot(was.z, *normal) < 0)
+            {
+                now = frameOn({}, *normal);
+                now.x = now.x * (length(was.x) * (was.isMirrored() ? -1 : 1));
+                now.y = now.y * length(was.y);
+                now.z = now.z * length(was.z);
+            }
+            Vec3 grip = one->at.inverse().point(grip_);
+            grip.z = 0;
+            now.t = snap_.point - now.vector(grip);
+            to = now * one->at.inverse();
+        }
         put_ = commands::insert(editor_.document, clip_, editor_.document.activeTransform().inverse() * to);
+        if (one != nullptr)
+            for (const Entity& e : put_)
+                editor_.document.active().instances[e.id].glued = sticks;
         editor_.document.select(put_);
+    }
+
+    const Instance* PlaceTool::sticky() const
+    {
+        const Definition& all = clip_.content;
+        if (all.instances.size() != 1 || !all.mesh.empty() || !all.guides.empty() || !all.notes.empty() || !all.dimensions.empty() || !all.sections.empty())
+            return nullptr;
+        const Instance& one = all.instances[*all.instances.ids().begin()];
+        return clip_.model.definition(one.definition).glue != Definition::Glue::None ? &one : nullptr;
+    }
+
+    std::optional<Vec3> PlaceTool::normalUnder(Definition::Glue glue)
+    {
+        const Vec3 look = editor_.projection().ray(pixel_).direction;
+        const auto take = [&](Vec3 normal) { on_ = Plane::through(snap_.point, dot(normal, look) > 0 ? -normal : normal); };
+        const auto isOn = [&](const Plane& plane) { return plane.contains(snap_.point, 10 * TOLERANCE); };
+        if (const auto hit = editor_.view().faceAt(pixel_); hit && hit->isActive() && isOn(hit->plane) && sticksTo(glue, hit->plane.normal))
+            take(hit->plane.normal);
+        else if (!on_ || !isOn(*on_) || !snap_.isPoint())
+        {
+            // At the foot of a wall the mouse is as much on the floor or beside it: of the faces there the one that is seen best.
+            on_.reset();
+            const Mesh& mesh = editor_.document.activeContent().mesh;
+            const Transform world = editor_.document.activeTransform();
+            double best = 0;
+            if (snap_.isPoint() || snap_.kind == Snap::Kind::Edge)
+                for (const Id f : mesh.faces.ids())
+                    if (const Vec3 normal = world.normal(mesh.faces[f].plane.normal); std::abs(dot(normal, look)) > best && sticksTo(glue, normal) && mesh.faces[f].plane.contains(local(snap_.point)) && mesh.faceContains(f, local(snap_.point)))
+                    {
+                        best = std::abs(dot(normal, look));
+                        take(normal);
+                    }
+        }
+        return on_ ? std::optional(on_->normal) : std::nullopt;
     }
 
     void PlaceTool::clicked()

@@ -24,6 +24,7 @@
 #include "Microsoft/Xna/Framework/Graphics/ShaderEffect.hpp"
 #include "Microsoft/Xna/Framework/Graphics/VertexBuffer.hpp"
 #include "core/Colors.hpp"
+#include "core/Smooth.hpp"
 #include "core/Sun.hpp"
 #include "render/Shaders.hpp"
 
@@ -79,18 +80,6 @@ namespace sketch
         {
             return {static_cast<int>(sizeof(SkyVertex)),
                     {element(offsetof(SkyVertex, position), Format::Vector2, Usage::Position, 0), element(offsetof(SkyVertex, ray), Format::Vector3, Usage::Normal, 0)}};
-        }
-
-        /// Whether a face goes round its border along an edge from its first end to its second.
-        bool goesAlong(const Mesh& mesh, Id face, const Edge& edge)
-        {
-            const auto along = [&](const Loop& loop) {
-                for (std::size_t i = 0; i < loop.size(); ++i)
-                    if (loop[i] == edge.a && loop[(i + 1) % loop.size()] == edge.b)
-                        return true;
-                return false;
-            };
-            return along(mesh.faces[face].outer) || std::ranges::any_of(mesh.faces[face].holes, along);
         }
 
         void put(float (&to)[3], Vec3 v)
@@ -213,7 +202,7 @@ namespace sketch
             effect.SetUniformVec3(name, static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z));
         }
 
-        const Solid& solid(const Model& model, const Definition& definition, std::uint64_t visibility);
+        const Solid& solid(const Model& model, const Definition& definition, const Shape& shape, std::uint64_t visibility);
         /// The picture of a material in its colour, or nothing.
         const Texture* texture(const Model& model, Id material);
         const Texture* texture(const Model& model, const std::string& name) { return texture(model, name, name, {}); }
@@ -321,9 +310,9 @@ namespace sketch
         return &entry;
     }
 
-    const SceneRenderer::Device::Solid& SceneRenderer::Device::solid(const Model& model, const Definition& definition, std::uint64_t visibility)
+    const SceneRenderer::Device::Solid& SceneRenderer::Device::solid(const Model& model, const Definition& definition, const Shape& shape, std::uint64_t visibility)
     {
-        Solid& solid = solids[definition.stamp];
+        Solid& solid = solids[stampWithOpenings(model, definition)];
         if (solid.visibility == visibility)
             return solid;
         solid = {};
@@ -335,33 +324,7 @@ namespace sketch
         for (const Id f : mesh.faces.ids())
             if (isShown(model, mesh.faces[f]))
                 groups[{mesh.faces[f].look.front, mesh.faces[f].look.back, mesh.faces[f].look.layer}].push_back(f);
-        // Where faces go over smoothly into each other, corners have the mean of their directions.
-        std::map<std::pair<Id, Id>, Vec3> smooth; // of a face at a vertex
-        const auto smoothNormal = [&](Id face, Id vertex) {
-            const auto known = smooth.find({face, vertex});
-            if (known != smooth.end())
-                return known->second;
-            // Fronts may look to different sides; which ones do shows how two faces pass the edge between them.
-            std::vector<std::pair<Id, bool>> around{{face, false}};
-            Vec3 sum;
-            for (std::size_t i = 0; i < around.size(); ++i)
-            {
-                const auto [one, turned] = around[i];
-                sum += turned ? -mesh.faces[one].plane.normal : mesh.faces[one].plane.normal;
-                for (const Id e : mesh.vertices[vertex].edges)
-                {
-                    const Edge& edge = mesh.edges[e];
-                    if (edge.smooth && std::ranges::find(edge.faces, one) != edge.faces.end())
-                        for (const Id other : edge.faces)
-                            if (std::ranges::find(around, other, &std::pair<Id, bool>::first) == around.end())
-                                around.emplace_back(other, turned != (goesAlong(mesh, one, edge) == goesAlong(mesh, other, edge)));
-                }
-            }
-            const Vec3 n = length(sum) > 1e-6 ? normalized(sum) : mesh.faces[face].plane.normal;
-            for (const auto& [one, turned] : around)
-                smooth[{one, vertex}] = turned ? -n : n;
-            return smooth[{face, vertex}];
-        };
+        SmoothNormals smooth(mesh);
         std::vector<FaceVertex> corners;
         for (const auto& [look, some] : groups)
         {
@@ -373,20 +336,24 @@ namespace sketch
                 const auto place = [&](const std::optional<std::array<double, 6>>& by, Vec2 p) {
                     return by ? Vec2{(*by)[0] * p.x + (*by)[1] * p.y + (*by)[2], (*by)[3] * p.x + (*by)[4] * p.y + (*by)[5]} : p;
                 };
-                for (const Id v : mesh.triangleVertices(f))
-                {
+                const auto add = [&](Vec3 p, Vec3 normal) {
                     FaceVertex& corner = corners.emplace_back();
-                    const Vec3 p = mesh.position(v);
                     const Vec2 at{dot(p, frame.u), dot(p, frame.v)}; // from the origin, so that neighbours fit together
                     const Vec2 front = place(face.look.frontPlacement, at), back = place(face.look.backPlacement, at);
                     put(corner.position, p);
-                    put(corner.normal, smoothNormal(f, v));
+                    put(corner.normal, normal);
                     put(corner.flat, face.plane.normal);
                     corner.place[0] = static_cast<float>(front.x);
                     corner.place[1] = static_cast<float>(-front.y); // rows of a picture go down
                     corner.place[2] = static_cast<float>(-back.x);
                     corner.place[3] = static_cast<float>(-back.y);
-                }
+                };
+                if (const Shape::FaceShape& cut = shape.face(f); cut.cut)
+                    for (const Vec3 p : cut.corners)
+                        add(p, face.plane.normal);
+                else
+                    for (const Id v : mesh.triangleVertices(f))
+                        add(mesh.position(v), smooth.at(f, v));
             }
             batch.triangles = (static_cast<int>(corners.size()) - batch.first) / 3;
             if (batch.triangles > 0)
@@ -560,7 +527,7 @@ namespace sketch
         };
         for (const Place& place : places)
         {
-            const Shape& shape = picture.shapes.of(model.definition(place.definition));
+            const Shape& shape = picture.shapes.of(model, model.definition(place.definition));
             if (!shape.box.isEmpty())
                 for (const Vec3 corner : shape.box.corners())
                 {
@@ -618,7 +585,7 @@ namespace sketch
             const Vec3 back = -sun, right = normalized(cross(back, std::abs(back.z) > 0.99 ? Y_AXIS : Z_AXIS)), up = cross(right, back);
             Vec3 low{1e300, 1e300, 1e300}, high{-1e300, -1e300, -1e300};
             for (const Place& place : places)
-                if (const Shape& shape = picture.shapes.of(model.definition(place.definition)); !shape.box.isEmpty())
+                if (const Shape& shape = picture.shapes.of(model, model.definition(place.definition)); !shape.box.isEmpty())
                     for (const Vec3 corner : shape.box.corners())
                     {
                         const Vec3 p = place.world.point(corner) - eye, s{dot(p, right), dot(p, up), dot(p, back)};
@@ -644,7 +611,7 @@ namespace sketch
             Device::set(*d.depth, "ToShadow", toShadow);
             for (const Place& place : places)
             {
-                const auto& solid = d.solid(model, model.definition(place.definition), visibility);
+                const auto& solid = d.solid(model, model.definition(place.definition), picture.shapes.of(model, model.definition(place.definition)), visibility);
                 if (!solid.faces)
                     continue;
                 Device::set(*d.depth, "ToEye", matrixOf(fromEye(place.world)));
@@ -666,12 +633,12 @@ namespace sketch
         }
 
         // ---- behind everything ----
-        const auto clear = style.background;
+        const Color clear = picture.behind.value_or(style.background);
         graphics.Clear(gfx::ClearOptions::Target | gfx::ClearOptions::DepthBuffer, xna::Color(clear.r, clear.g, clear.b), 1.0F, 0);
         graphics.setBlendStateProperty(gfx::BlendState::Opaque);
         graphics.setDepthStencilStateProperty(gfx::DepthStencilState::None);
         graphics.setRasterizerStateProperty(gfx::RasterizerState::CullNone);
-        if (camera.perspective && (style.showSky || style.showGround))
+        if (!picture.behind && camera.perspective && (style.showSky || style.showGround))
         {
             SkyVertex corners[4];
             for (int i = 0; i < 4; ++i)
@@ -749,7 +716,8 @@ namespace sketch
                 graphics.SetVertexBuffer(nullptr);
             }
         };
-        drawWatermarks(false);
+        if (!picture.behind)
+            drawWatermarks(false);
 
         const auto drawLoose = [&](const Loose& loose, const Matrix& clip, double pull, bool dotted = false) {
             const Matrix still = matrixOf({});
@@ -798,11 +766,12 @@ namespace sketch
 
         const Transform world = document.activeTransform();
         const auto length3 = [](Vec3 v) { return normalized(v); };
+        const Transform frame = document.path().empty() ? model.axes : world;
         const auto drawAxes = [&](const Matrix& clip, double far, double pull) {
             Loose axes{eye, {}, {}};
-            const Vec3 o = world.t;
+            const Vec3 o = frame.t;
             const double l = far * 0.4 + distance(o, eye);
-            const Vec3 directions[] = {length3(world.x), length3(world.y), length3(world.z)};
+            const Vec3 directions[] = {length3(frame.x), length3(frame.y), length3(frame.z)};
             static constexpr Color shades[] = {{214, 40, 40, 255}, {30, 150, 50, 255}, {40, 80, 220, 255}};
             for (int i = 0; i < 3; ++i)
             {
@@ -839,9 +808,9 @@ namespace sketch
         for (const Place& place : places)
         {
             const Definition& definition = model.definition(place.definition);
-            used.insert(definition.stamp);
-            const auto& solid = d.solid(model, definition, visibility);
-            const Shape& shape = picture.shapes.of(definition);
+            used.insert(stampWithOpenings(model, definition));
+            const auto& solid = d.solid(model, definition, picture.shapes.of(model, definition), visibility);
+            const Shape& shape = picture.shapes.of(model, definition);
             const double depth = shape.box.isEmpty() ? 0 : projection.depth(place.world.point(shape.box.center()));
             for (const auto& batch : solid.batches)
             {
@@ -992,7 +961,7 @@ namespace sketch
             Device::set(effect, "Pull", 0.000004);
             for (const Place& place : places)
             {
-                const auto& solid = d.solid(model, model.definition(place.definition), visibility);
+                const auto& solid = d.solid(model, model.definition(place.definition), picture.shapes.of(model, model.definition(place.definition)), visibility);
                 if (!solid.edges)
                     continue;
                 Device::set(effect, "ToEye", matrixOf(fromEye(place.world)));
@@ -1117,7 +1086,7 @@ namespace sketch
             // Where the model is cut, a thick line.
             if (style.sectionCuts && style.faces != Style::Faces::Wireframe)
                 for (const Plane& cut : place.cuts)
-                    cutLines(picture.shapes.of(definition), place.world.inverse().plane(cut), [&](Vec3 a, Vec3 b) {
+                    cutLines(picture.shapes.of(model, definition), place.world.inverse().plane(cut), [&](Vec3 a, Vec3 b) {
                         a = place.world.point(a);
                         b = place.world.point(b);
                         for (const Plane& other : place.cuts)
@@ -1159,7 +1128,7 @@ namespace sketch
                 }
                 else if (entity.kind == Entity::Kind::Face)
                 {
-                    const auto corners = active.mesh.triangles(entity.id);
+                    const auto& corners = picture.shapes.corners(model, active, entity.id);
                     for (std::size_t i = 0; i + 2 < corners.size(); i += 3)
                         dots.triangle(world.point(corners[i]), world.point(corners[i + 1]), world.point(corners[i + 2]), selectedDots);
                 }

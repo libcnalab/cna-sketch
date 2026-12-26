@@ -3,6 +3,7 @@
 
 #include "CNAUI/cna/CnaView.hpp"
 #include "CNAUI/scene/canvas/Canvas.hpp"
+#include "CNAUI/scene/canvas/GraphicsContext.hpp"
 #include "app/Ui.hpp"
 #include "render/SceneRenderer.hpp"
 #include "tools/Editor.hpp"
@@ -21,6 +22,15 @@ namespace sketch::app
         [[nodiscard]] Bytes thumbnail() const;
         /// The colour that is seen at a place, without what is selected; it is known after the next picture.
         void askColor(Vec2 pixel, std::function<void(sketch::Color)> done);
+        struct Shot
+        {
+            int width = 1920, height = 1080;
+            bool transparent = false; ///< nothing is behind the model
+            bool smooth = true;       ///< drawn twice as large first
+        };
+        /// The view as a picture of any size, with its texts, but without what is selected. It is known after the next
+        /// picture; empty, with a reason, if it could not be drawn.
+        void take(const Shot& shot, std::function<void(sketch::Image, std::string)> done);
         /// Called for a click with the right button.
         std::function<void(double screenX, double screenY)> onContextMenu;
         /// A sentence when the 3D view cannot be drawn.
@@ -31,6 +41,18 @@ namespace sketch::app
 
     private:
         void paintLabels();
+        /// A note or a length, with its place in the view.
+        struct Label
+        {
+            LabelBox box;
+            std::string text;
+            bool selected;
+        };
+        /// As they are seen in a view of this size.
+        [[nodiscard]] std::vector<Label> labels(Vec2 size) const;
+        void paintNotes(canvas::GraphicsContext& g, const std::vector<Label>& all, bool withSelection) const;
+        void putNotes(sketch::Image& image, const Shot& shot);
+        [[nodiscard]] sketch::Image draw(Microsoft::Xna::Framework::Graphics::GraphicsDevice& device, const Shot& shot);
         void updateCursor();
         [[nodiscard]] static Modifiers modifiersOf(const InputEvent& event) { return {event.isShiftDown(), event.isShortcutDown(), event.isAltDown()}; }
         Editor& editor_;
@@ -39,6 +61,7 @@ namespace sketch::app
         std::shared_ptr<canvas::Canvas> over_;
         Image picture_;
         std::pair<Vec2, std::function<void(sketch::Color)>> wanted_;
+        std::pair<Shot, std::function<void(sketch::Image, std::string)>> shot_;
         std::uint64_t pictured_ = 0; ///< the revision of the document in it
         bool failed_ = false, overEmpty_ = true;
         sketch::Cursor cursor_ = sketch::Cursor::Arrow;

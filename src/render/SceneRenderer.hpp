@@ -25,6 +25,7 @@ namespace sketch
         const Overlay* overlay = nullptr;
         double scale = 1;       ///< pixels of the target for one of the user interface
         bool selection = true;  ///< whether to show what is selected
+        std::optional<Color> behind = {}; ///< instead of the background, the sky and the watermarks behind the model
     };
 
     /// Draws the model with CNA into whatever target is bound. It keeps buffers for the definitions it has seen.

@@ -44,6 +44,12 @@ namespace sketch
         return normalized(isMirrored() ? -image : image);
     }
 
+    Transform rigid(const Transform& t)
+    {
+        const Vec3 x = normalized(t.x), y = normalized(t.y - x * dot(x, t.y));
+        return {x, y, cross(x, y) * (t.isMirrored() ? -1.0 : 1.0), t.t};
+    }
+
     Transform Transform::rotation(Vec3 center, Vec3 axis, double radians)
     {
         const Vec3 a = normalized(axis);

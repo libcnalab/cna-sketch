@@ -186,8 +186,11 @@ namespace sketch
             reach(edges[e].b);
         }
         for (const Id f : someFaces)
-            for (const Id v : faces[f].outer)
-                reach(v);
+        {
+            std::ranges::for_each(faces[f].outer, reach);
+            for (const auto& hole : faces[f].holes)
+                std::ranges::for_each(hole, reach);
+        }
         while (!open.empty())
         {
             const Id v = open.back();
@@ -219,32 +222,62 @@ namespace sketch
         return true;
     }
 
-    double Mesh::volume() const
+    std::vector<Mesh::Part> Mesh::parts() const
     {
-        if (!isSolid())
-            return 0;
         // The faces may be turned either way, so they are turned alike first.
         Mesh turned = *this;
+        std::vector<Part> parts;
+        std::vector<std::vector<Vec3>> corners;
         std::set<Id> done;
-        double sum = 0;
         for (const Id start : faces.ids())
         {
             if (done.contains(start))
                 continue;
             turned.orientLike(start);
-            std::set<Id> bodyEdges, body{start};
-            turned.connected(bodyEdges, body);
-            double part = 0;
+            std::set<Id> around;
+            Part part{{start}, 0, 0};
+            turned.connected(around, part.faces);
+            auto& all = corners.emplace_back();
             const Vec3 origin = position(faces[start].outer[0]);
-            for (const Id f : body)
+            for (const Id f : part.faces)
             {
                 done.insert(f);
-                const auto corners = turned.triangles(f);
-                for (std::size_t i = 0; i + 2 < corners.size(); i += 3)
-                    part += dot(corners[i] - origin, cross(corners[i + 1] - origin, corners[i + 2] - origin));
+                const auto some = turned.triangles(f);
+                for (std::size_t i = 0; i + 2 < some.size(); i += 3)
+                    part.volume += dot(some[i] - origin, cross(some[i + 1] - origin, some[i + 2] - origin)) / 6;
+                all.insert(all.end(), some.begin(), some.end());
             }
-            sum += std::abs(part) / 6;
+            part.volume = std::abs(part.volume);
+            parts.push_back(std::move(part));
         }
+        for (std::size_t inner = 0; inner < parts.size(); ++inner)
+        {
+            const Vec3 p = position(faces[*parts[inner].faces.begin()].outer[0]);
+            for (std::size_t outer = 0; outer < parts.size(); ++outer)
+            {
+                if (outer == inner || parts[outer].volume <= parts[inner].volume)
+                    continue;
+                // From inside, the triangles fill the whole view, from outside they cancel out.
+                double angle = 0;
+                for (std::size_t i = 0; i + 2 < corners[outer].size(); i += 3)
+                {
+                    const Vec3 a = corners[outer][i] - p, b = corners[outer][i + 1] - p, c = corners[outer][i + 2] - p;
+                    const double x = length(a), y = length(b), z = length(c);
+                    angle += 2 * std::atan2(dot(a, cross(b, c)), x * y * z + dot(a, b) * z + dot(b, c) * x + dot(c, a) * y);
+                }
+                if (std::abs(angle) > 3 * std::numbers::pi)
+                    ++parts[inner].depth;
+            }
+        }
+        return parts;
+    }
+
+    double Mesh::volume() const
+    {
+        double sum = 0;
+        if (isSolid())
+            for (const Part& part : parts())
+                sum += part.depth % 2 == 0 ? part.volume : -part.volume; // a hollow, or something in a hollow
         return sum;
     }
 

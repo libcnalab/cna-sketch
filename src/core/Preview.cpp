@@ -5,6 +5,8 @@
 #include <cmath>
 #include <numbers>
 
+#include "core/Openings.hpp"
+
 namespace sketch
 {
     namespace
@@ -123,7 +125,11 @@ namespace sketch
 
     Image previewOf(const Model& model, Id definition, int size)
     {
-        const Box box = model.bounds(definition);
+        const Transform upright = standing(model.definition(definition).glue);
+        Box box;
+        if (const Box inner = model.bounds(definition); !inner.isEmpty())
+            for (const Vec3 corner : inner.corners())
+                box.add(upright.point(corner));
         if (box.isEmpty())
             return {size, size, std::vector<std::uint8_t>(static_cast<std::size_t>(size) * static_cast<std::size_t>(size) * 4)};
         Canvas canvas(size, box, LOOK);
@@ -132,6 +138,7 @@ namespace sketch
         {
             const auto visit = [&](const auto& self, Id d, const Transform& at, Id around, int deep) -> void {
                 const Definition& one = model.definition(d);
+                const auto cut = cutFaces(model, one);
                 if (pass != 1)
                     for (const Id f : one.mesh.faces.ids())
                     {
@@ -144,7 +151,8 @@ namespace sketch
                         const Color shade = model.materials.has(m) ? model.materials[m].color : front ? model.style.front : model.style.back;
                         if ((shade.a > 200) != (pass == 0))
                             continue;
-                        const auto corners = one.mesh.triangles(f);
+                        const auto open = cut.find(f);
+                        const auto corners = open == cut.end() ? one.mesh.triangles(f) : trianglesOf(open->second, face.plane);
                         for (std::size_t i = 0; i + 2 < corners.size(); i += 3)
                             canvas.triangle(at.point(corners[i]), at.point(corners[i + 1]), at.point(corners[i + 2]), lit(shade, lightOn(front ? normal : -normal)));
                     }
@@ -160,7 +168,7 @@ namespace sketch
                         if (const Instance& inner = one.instances[i]; !inner.hidden)
                             self(self, inner.definition, at * inner.at, inner.material != NONE ? inner.material : around, deep + 1);
             };
-            visit(visit, definition, {}, NONE, 0);
+            visit(visit, definition, upright, NONE, 0);
         }
         return canvas.image();
     }

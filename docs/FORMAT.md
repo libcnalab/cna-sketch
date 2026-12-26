@@ -1,10 +1,10 @@
-# The file format `.csk`, version 2
+# The file format `.csk`, version 3
 
 A ZIP archive, so that any tool can look inside:
 
 | Entry | Content |
 |---|---|
-| `manifest.json` | `format` (`"csk"`), `version` (2), `generator`, `lengthUnit` (`"mm"`) |
+| `manifest.json` | `format` (`"csk"`), `version` (3), `generator`, `lengthUnit` (`"mm"`) |
 | `model.json` | the model |
 | `textures/<name>` | pictures of materials and watermarks, PNG or JPEG among others, as they were imported |
 | `thumbnail.png` | a small picture of the model; may be missing |
@@ -22,6 +22,7 @@ The JSON is UTF-8. Lengths are millimetres, whatever units the user sees; z poin
 | `camera` | `eye`, `target`, `up`, `perspective`, and `fieldOfView` in degrees or, without perspective, the `height` that is seen |
 | `style`, `shadows`, `fog` | see below |
 | `styles`, `activeStyle` | the styles of the model: `name`, `description`, `style`; and the index of the one that `style` began as |
+| `axes` | where red, green and blue are, 12 numbers as `at` of an instance has them, turned and moved only; missing where they are those of the coordinates |
 | `layers` | `name`, `color`, `visible` (usually true); the first one always exists |
 | `activeLayer` | usually 0 |
 | `materials` | `name`, `color`; with a picture `texture` (a name in `textures/`), `width` and `height` of one tile; the alpha of `color` holds for the picture, too. A picture that is shown in another color has `textureColor`, its own mean color: `color` differs from it by what every pixel is shifted in hue, lightness and saturation. With `colorize` all pixels get the hue of `color` |
@@ -30,8 +31,9 @@ The JSON is UTF-8. Lengths are millimetres, whatever units the user sees; z poin
 
 ### Definitions
 
-`kind` is `"model"`, `"group"` or `"component"`; `name`, `description`; `facesCamera`: turned to the viewer about the vertical axis. A definition must
-not contain itself, at any depth. Its content:
+`kind` is `"model"`, `"group"` or `"component"`; `name`, `description`; `facesCamera`: turned to the viewer about the vertical axis; `glue`: the faces to which it sticks with
+its x-y plane (`"any"`, `"horizontal"`, `"vertical"`, `"sloped"`; usually none), `cutsOpening`: its outline in that plane is an opening in the face. The
+mesh with the face stays whole; whoever shows it computes the opening. A definition must not contain itself, at any depth. Its content:
 
 - `mesh`
   - `vertices`: points
@@ -40,7 +42,7 @@ not contain itself, at any depth. Its content:
     `back` (materials), `layer`, `hidden`, `frontPlacement` and `backPlacement`. Between neighbouring vertices of a loop there is an edge in `edges`.
   - `curves`: edges that are one thing to the user: `kind` (`"freehand"`, `"arc"`, `"circle"`, `"polygon"`), and but for the first `center`, `normal`,
     `radius`, `segments`
-- `instances`: `definition`, `at`, `name`, `material` (for faces without one), `layer`, `hidden`, `locked`. `at` has 12 numbers: the images of the
+- `instances`: `definition`, `at`, `name`, `material` (for faces without one), `layer`, `hidden`, `locked`, `glued` (it sticks to the face it lies on). `at` has 12 numbers: the images of the
   x, y and z axes and of the origin.
 - `guides`: `point`, and for a line `direction`
 - `texts`: `text` with `anchor` and `offset`, or with `place` on the screen, from 0 to 1; `layer`
@@ -70,7 +72,7 @@ UTC), `north` (degrees from the y axis, clockwise), `light`, `dark` (0 to 100).
 ### Scenes
 
 `name`, `description`, `inAnimation` (usually true), and what the scene keeps: `camera`, `style`, `shadows` with `fog`, `hiddenLayers`, `activeSection` (an
-index into the sections of the model itself, or null). What is missing stays as it is when the scene is shown. `animation` has
+index into the sections of the model itself, or null), `axes`. What is missing stays as it is when the scene is shown. `animation` has
 `sceneSeconds` for the way to a scene and `sceneDelay` for staying there.
 
 ## `.cskm` and `.csks`
@@ -81,6 +83,7 @@ itself is an ordinary `.csk`.
 
 ## Versions
 
+- 3: components that stick to faces and open them, the axes of the model. An older program would show walls without their openings.
 - 2: watermarks, styles of the model, more colors and lengths of a style, pictures in other colors, `.cskm`, `.csks`. Files of version 1 are read; their
   style becomes the only one of the model.
 - 1: the first.

@@ -449,7 +449,7 @@ TEST(Library, ComponentsAreSoundAndCanBeSeen)
             const auto problems = model.definition(d).mesh.problems();
             EXPECT_TRUE(problems.empty()) << entry.name << ": " << (problems.empty() ? "" : problems.front());
         }
-        EXPECT_LT(std::abs(model.bounds().low.z), 100) << entry.name << " does not stand on the ground";
+        EXPECT_LT(std::abs(commands::clipOf(model, entry.name).box.low.z), 100) << entry.name << " does not stand on the ground";
         const Image picture = previewOf(model, Model::ROOT, 32);
         EXPECT_GT(std::ranges::count_if(picture.rgba, [](std::uint8_t b) { return b != 0; }), 60) << entry.name;
     }

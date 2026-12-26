@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
+#include "tools/SolidTools.hpp"
 #include "tools/Editor.hpp"
 
+#include <array>
 #include <algorithm>
 #include <utility>
 
@@ -26,9 +28,7 @@ namespace sketch
 
     Transform Editor::axes() const
     {
-        const Transform t = document.activeTransform();
-        const Vec3 x = normalized(t.x), y = normalized(t.y - x * dot(x, t.y));
-        return {x, y, cross(x, y) * (t.isMirrored() ? -1.0 : 1.0), t.t};
+        return document.path().empty() ? document.model().axes : rigid(document.activeTransform());
     }
 
     Mesh::Drawing Editor::drawing() const
@@ -313,14 +313,15 @@ namespace sketch
     void Editor::look(StandardView view)
     {
         static constexpr std::array<Vec3, 7> from{{{0, 0, 1}, {0, 0, -1}, {0, -1, 0}, {0, 1, 0}, {-1, 0, 0}, {1, 0, 0}, {0, 0, 0}}};
-        Vec3 direction = -from.at(static_cast<std::size_t>(view));
+        const Transform& axes = document.model().axes;
+        Vec3 direction = -axes.vector(from.at(static_cast<std::size_t>(view)));
         if (view == StandardView::Iso)
         {
             // From the corner that is nearest to where the viewer is.
-            const Vec3 f = camera_.forward();
-            direction = normalized({f.x > 1e-9 ? 1.0 : f.x < -1e-9 ? -1.0 : 1.0, f.y > -1e-9 ? 1.0 : -1.0, -1});
+            const Vec3 f = axes.inverse().vector(camera_.forward());
+            direction = axes.vector(normalized({f.x > 1e-9 ? 1.0 : f.x < -1e-9 ? -1.0 : 1.0, f.y > -1e-9 ? 1.0 : -1.0, -1}));
         }
-        const Vec3 up = view == StandardView::Top || view == StandardView::Bottom ? Y_AXIS : Z_AXIS;
+        const Vec3 up = view == StandardView::Top || view == StandardView::Bottom ? axes.y : axes.z;
         rememberView();
         const Camera start = camera_;
         const Box box = document.model().bounds(Model::ROOT, true);
@@ -339,7 +340,36 @@ namespace sketch
 
     // ---- the tool ----------------------------------------------------------------------------------
 
-    void Editor::use(ToolKind kind) { use(makeTool(kind, *this), kind); }
+    void Editor::use(ToolKind kind)
+    {
+        // With several solid groups selected there is nothing to click any more.
+        if (const auto operation = operationOf(kind); operation && !solids::isOrdered(*operation))
+            if (const auto chosen = document.selected(Entity::Kind::Instance); chosen.size() > 1)
+            {
+                use(ToolKind::Select);
+                if (const std::string why = commands::combine(document, *operation, {chosen.begin(), chosen.end()}); !why.empty())
+                    tell(why);
+                changed();
+                return;
+            }
+        use(makeTool(kind, *this), kind);
+    }
+
+    bool Editor::isOnAxes(Vec2 pixel) const
+    {
+        if (!document.model().style.showAxes)
+            return false;
+        const Projection seen = projection();
+        const Ray ray = seen.ray(pixel);
+        const Transform at = axes();
+        return std::ranges::any_of(std::array{at.x, at.y, at.z}, [&](Vec3 axis) {
+            const auto near = nearestOfLines(ray.origin, ray.direction, at.t, axis);
+            if (!near || near->first <= 0)
+                return false;
+            const auto on = seen.toPixel(at.t + axis * near->second);
+            return on && length(*on - pixel) <= 6;
+        });
+    }
 
     void Editor::use(std::unique_ptr<Tool> tool, ToolKind lookingLike)
     {
@@ -687,8 +717,9 @@ namespace sketch
         clip.model = document.model();
         Instance instance;
         instance.definition = definition;
+        instance.at = standing(document.model().definition(definition).glue);
         clip.content.instances.add(instance);
-        clip.box = document.model().bounds(definition);
+        clip.grip = Vec3{};
         place(std::move(clip), "Place Component");
     }
 

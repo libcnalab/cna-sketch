@@ -285,7 +285,7 @@ namespace sketch
         const Mesh& mesh = editor_.document.activeContent().mesh;
         if (hovered_ == NONE || !mesh.faces.has(hovered_) || !editor_.document.selected(Entity::Kind::Edge).empty())
             return;
-        std::vector<Vec3> triangles = mesh.triangles(hovered_);
+        std::vector<Vec3> triangles = editor_.shapes().corners(editor_.document.model(), editor_.document.activeContent(), hovered_);
         for (Vec3& p : triangles)
             p = world.point(p);
         overlay.fills.emplace_back(std::move(triangles), Color{60, 110, 230, 60});
@@ -527,7 +527,7 @@ namespace sketch
         const Mesh& mesh = editor_.document.activeContent().mesh;
         if (const Id face = profile_ != NONE ? profile_ : hovered_; face != NONE && mesh.faces.has(face))
         {
-            std::vector<Vec3> triangles = mesh.triangles(face);
+            std::vector<Vec3> triangles = editor_.shapes().corners(editor_.document.model(), editor_.document.activeContent(), face);
             for (Vec3& p : triangles)
                 p = world.point(p);
             overlay.fills.emplace_back(std::move(triangles), Color{60, 110, 230, 70});

@@ -58,6 +58,7 @@ namespace sketch
         Select, Eraser, Line, Rectangle, PushPull, Orbit, Pan, Zoom, ZoomWindow,
         Circle, Arc, Polygon, Freehand, Move, Rotate, Scale, Offset, FollowMe, TapeMeasure, Protractor,
         PaintBucket, Dimension, Text, SectionPlane, Walk, LookAround, PositionCamera,
+        Axes, OuterShell, Intersect, Union, Subtract, Trim, Split,
     };
 
     /// Something the user holds. Points are in the coordinates of the model; Editor::toLocal brings them into the open group.

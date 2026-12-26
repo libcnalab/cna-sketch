@@ -1,19 +1,21 @@
 // SPDX-License-Identifier: MIT
 #include "app/Configuration.hpp"
+#include "app/Files.hpp"
 #include "app/MainWindow.hpp"
 
 #include <algorithm>
 #include <cstdlib>
 #include <fstream>
 
+#include "CNAUI/scene/control/ComboBox.hpp"
 #include "CNAUI/scene/control/DialogPane.hpp"
 #include "CNAUI/scene/control/TextInputControl.hpp"
 #include "CNAUI/scene/control/TextInputDialog.hpp"
-#include "CNAUI/stage/FileChooser.hpp"
 #include "core/Commands.hpp"
 #include "core/Edit.hpp"
 #include "core/File.hpp"
 #include "core/Units.hpp"
+#include "tools/SolidTools.hpp"
 #include "tools/TextureTool.hpp"
 
 namespace sketch::app
@@ -136,6 +138,9 @@ namespace sketch::app
                 viewport_->requestFocus();
             });
         };
+        exports_ = std::make_unique<Exports>(stage_, *viewport_, editor_);
+        exports_->tell = [this](const std::string& message) { showStatus(message); };
+        exports_->fail = [this](const std::string& header, const std::string& text) { showError(header, text); };
         clock_ = std::make_shared<Clock>([this](double seconds) {
             const bool moving = editor_.advance(seconds);
             return animate(seconds) || moving;
@@ -214,6 +219,7 @@ namespace sketch::app
         const auto later = [](std::function<void()> action) { return [action = std::move(action)] { application::Platform::runLater(action); }; };
         const auto selected = [this] { return !editor_.document.selection().empty(); };
         const auto instances = [this] { return !editor_.document.selected(Entity::Kind::Instance).empty(); };
+        const auto touching = [this] { return canIntersect(); };
         // A command comes instead of what the tool is in the middle of.
         const auto command = [this](std::function<void(Document&)> what) {
             return [this, what = std::move(what)] {
@@ -236,6 +242,7 @@ namespace sketch::app
         fillRecent();
         auto file = menuOf("_File", {item("New", "Shortcut+N", later([this] { newModel(); })), item("Open...", "Shortcut+O", later([this] { openModel(); })), recent_, line(),
                                      item("Save", "Shortcut+S", later([this] { (void)save(); })), item("Save As...", "Shortcut+Shift+S", later([this] { (void)saveAs(); })), line(),
+                                     menuOf("Export", {item("Picture (PNG)...", "", later([this] { exports_->picture(path_); })), line(), item("Wavefront OBJ...", "", later([this] { exports_->obj(path_); })), item("glTF...", "", later([this] { exports_->gltf(path_); }))}), line(),
                                      item("Exit", "Shortcut+Q", later([this] {
                                               if (mayClose())
                                                   application::Platform::exit();
@@ -251,6 +258,8 @@ namespace sketch::app
                                      item("Unhide All", "", command(commands::showAll)), item("Lock", "", command([](Document& d) { commands::setLocked(d, true); }), instances),
                                      item("Unlock", "", command([](Document& d) { commands::setLocked(d, false); }), instances), line(), item("Make Component...", "G", later([this] { makeComponent(); }), selected),
                                      item("Make Group", "", command([](Document& d) { (void)commands::makeInstance(d, Definition::Kind::Group); }), selected), item("Explode", "", command(commands::explode), [this] { return commands::canExplode(editor_.document); }),
+                                     menuOf("Intersect Faces", {item("With Model", "", [this] { intersectFaces(commands::With::Model); }, touching), item("With Selection", "", [this] { intersectFaces(commands::With::Selection); }, touching),
+                                                                item("With Context", "", [this] { intersectFaces(commands::With::Context); }, touching)}),
                                      item("Close Group/Component", "", command([](Document& d) { d.close(); }), [this] { return !editor_.document.path().empty(); })});
 
         auto view = menuOf("_View", {menuOf("Edge Style", {styleItem("Edges", "", &Style::edges), styleItem("Back Edges", "K", &Style::backEdges), styleItem("Profiles", "", &Style::profiles), styleItem("Depth Cue", "", &Style::depthCue), styleItem("Extension", "", &Style::extension)}),
@@ -276,7 +285,8 @@ namespace sketch::app
 
         auto draw = menuOf("_Draw", {toolItem(ToolKind::Line, "L"), toolItem(ToolKind::Arc, "A"), toolItem(ToolKind::Freehand, ""), line(), toolItem(ToolKind::Rectangle, "R"), toolItem(ToolKind::Circle, "C"), toolItem(ToolKind::Polygon, "")});
         auto tools = menuOf("_Tools", {toolItem(ToolKind::Select, "Space"), toolItem(ToolKind::Eraser, "E"), toolItem(ToolKind::PaintBucket, "B"), line(), toolItem(ToolKind::Move, "M"), toolItem(ToolKind::Rotate, "Q"), toolItem(ToolKind::Scale, "S"), line(), toolItem(ToolKind::PushPull, "P"), toolItem(ToolKind::FollowMe, ""), toolItem(ToolKind::Offset, "F"), line(),
-                                       toolItem(ToolKind::TapeMeasure, "T"), toolItem(ToolKind::Protractor, ""), line(), toolItem(ToolKind::Dimension, ""), toolItem(ToolKind::Text, ""), line(), toolItem(ToolKind::SectionPlane, "")});
+                                       toolItem(ToolKind::TapeMeasure, "T"), toolItem(ToolKind::Protractor, ""), toolItem(ToolKind::Axes, ""), line(), toolItem(ToolKind::Dimension, ""), toolItem(ToolKind::Text, ""), line(), toolItem(ToolKind::SectionPlane, ""), line(), toolItem(ToolKind::OuterShell, ""),
+                                       menuOf("Solid Tools", {toolItem(ToolKind::Intersect, ""), toolItem(ToolKind::Union, ""), toolItem(ToolKind::Subtract, ""), toolItem(ToolKind::Trim, ""), toolItem(ToolKind::Split, "")})});
         auto window = menuOf("_Window", {panelItem(PanelKind::ModelInfo, "Model Info"), panelItem(PanelKind::EntityInfo, "Entity Info", "Shortcut+I"), line(), panelItem(PanelKind::Materials, "Materials"), panelItem(PanelKind::Components, "Components"),
                                          panelItem(PanelKind::Styles, "Styles"), panelItem(PanelKind::Layers, "Layers"), panelItem(PanelKind::Outliner, "Outliner"), panelItem(PanelKind::Scenes, "Scenes"), panelItem(PanelKind::Shadows, "Shadows"), panelItem(PanelKind::Fog, "Fog"),
                                          panelItem(PanelKind::SoftenEdges, "Soften Edges"), line(), item("Hide Dialogs", "", [this] {
@@ -299,7 +309,7 @@ namespace sketch::app
             {{ToolKind::Select, "Space"}, {ToolKind::Eraser, "E"}, {ToolKind::PaintBucket, "B"}},
             {{ToolKind::Line, "L"}, {ToolKind::Freehand, ""}, {ToolKind::Rectangle, "R"}, {ToolKind::Polygon, ""}, {ToolKind::Circle, "C"}, {ToolKind::Arc, "A"}},
             {{ToolKind::Move, "M"}, {ToolKind::PushPull, "P"}, {ToolKind::Rotate, "Q"}, {ToolKind::FollowMe, ""}, {ToolKind::Scale, "S"}, {ToolKind::Offset, "F"}},
-            {{ToolKind::TapeMeasure, "T"}, {ToolKind::Dimension, ""}, {ToolKind::Protractor, ""}, {ToolKind::Text, ""}, {ToolKind::SectionPlane, ""}},
+            {{ToolKind::TapeMeasure, "T"}, {ToolKind::Dimension, ""}, {ToolKind::Protractor, ""}, {ToolKind::Text, ""}, {ToolKind::Axes, ""}, {ToolKind::SectionPlane, ""}},
             {{ToolKind::Orbit, "O"}, {ToolKind::Pan, "H"}, {ToolKind::Zoom, "Z"}, {ToolKind::ZoomWindow, "Ctrl+Shift+W"}, {ToolKind::PositionCamera, ""}, {ToolKind::LookAround, ""}, {ToolKind::Walk, ""}},
         };
         for (std::size_t g = 0; g < groups.size(); ++g)
@@ -335,7 +345,8 @@ namespace sketch::app
             button(Icon::Component, "Make Component (G)", later([this] { makeComponent(); }), [this] { return !editor_.document.selection().empty(); }), separator(), face(Icon::XRay, "X-ray", [](Style& s) { s.xray = !s.xray; }),
             face(Icon::Wireframe, "Wireframe", [](Style& s) { s.faces = Style::Faces::Wireframe; }), face(Icon::HiddenLine, "Hidden Line", [](Style& s) { s.faces = Style::Faces::HiddenLine; }), face(Icon::Shaded, "Shaded", [](Style& s) { s.faces = Style::Faces::Shaded; }),
             face(Icon::Textured, "Shaded With Textures", [](Style& s) { s.faces = Style::Faces::Textured; }), face(Icon::Monochrome, "Monochrome", [](Style& s) { s.faces = Style::Faces::Monochrome; }), separator(),
-            button(Icon::Shadows, "Shadows", [this] { editor_.document.adjust([](Model& m) { m.shadows.shown = !m.shadows.shown; }, true); })});
+            button(Icon::Shadows, "Shadows", [this] { editor_.document.adjust([](Model& m) { m.shadows.shown = !m.shadows.shown; }, true); }), separator(),
+            toolButton(ToolKind::OuterShell, ""), toolButton(ToolKind::Intersect, ""), toolButton(ToolKind::Union, ""), toolButton(ToolKind::Subtract, ""), toolButton(ToolKind::Trim, ""), toolButton(ToolKind::Split, "")});
         return bar;
     }
 
@@ -426,8 +437,14 @@ namespace sketch::app
                 add(group ? "Edit Group" : "Edit Component", command([first](Document& d) { d.open(first); }));
             if (commands::canExplode(document))
                 add("Explode", command(commands::explode));
+            if (instances.size() == 1 && !locked)
+                add("Change Axes", [this, first] { editor_.use(std::make_unique<AxesTool>(editor_, first), ToolKind::Axes); });
             if (!group)
                 add("Make Unique", command(commands::makeUnique));
+            if (commands::canUnglue(document))
+                add("Unglue", command([](Document& d) { commands::setGlued(d, false); }));
+            else if (commands::canGlue(document))
+                add("Glue to Face", command([](Document& d) { commands::setGlued(d, true); }));
         }
         if (!selection.empty())
         {
@@ -476,6 +493,27 @@ namespace sketch::app
                     add("Select All With This Material", [this, material] { editor_.document.select(commands::havingMaterial(editor_.document, material)); });
             }
         }
+        if (canIntersect())
+        {
+            separate();
+            auto meet = std::make_shared<Menu>("Intersect Faces");
+            for (const auto& [text, with] : {std::pair{"With Model", commands::With::Model}, {"With Selection", commands::With::Selection}, {"With Context", commands::With::Context}})
+            {
+                auto entry = std::make_shared<MenuItem>(text);
+                entry->setOnAction([this, with] { intersectFaces(with); });
+                meet->getItems().add(entry);
+            }
+            menu->getItems().add(meet);
+        }
+        if (selection.empty() && editor_.isOnAxes(editor_.mouse()))
+        {
+            separate();
+            add("Place Axes", [this] { editor_.use(ToolKind::Axes); });
+            if (document.path().empty() && !document.model().axes.isIdentity())
+                add("Reset Axes", command([](Document& d) { commands::setAxes(d, {}); }));
+            add("Align View", [this] { editor_.look(StandardView::Top); });
+            add("Hide Axes", [this] { changeStyle("Axes", [](Style& style) { style.showAxes = false; }); });
+        }
         if (!edges.empty() || !faces.empty())
             add("Soften Edges...", [this] { panel(PanelKind::SoftenEdges).show(); });
         if (!sections.empty())
@@ -498,6 +536,16 @@ namespace sketch::app
             });
         add("Zoom Extents", [this] { editor_.zoomExtents(); });
         return menu;
+    }
+
+    bool MainWindow::canIntersect() const { return !editor_.document.selected(Entity::Kind::Face).empty() || !editor_.document.selected(Entity::Kind::Instance).empty(); }
+
+    void MainWindow::intersectFaces(commands::With with)
+    {
+        editor_.tool().cancel();
+        const std::size_t lines = commands::intersectFaces(editor_.document, with);
+        editor_.changed();
+        showStatus(lines == 0 ? "The selected faces meet no others." : "Drawn: " + std::to_string(lines) + (lines == 1 ? " line." : " lines."));
     }
 
     std::shared_ptr<MenuItem> MainWindow::panelItem(PanelKind kind, const std::string& text, const char* keys)
@@ -526,9 +574,21 @@ namespace sketch::app
         name->setPrefColumnCount(24);
         auto faces = std::make_shared<CheckBox>("Always face the camera");
         faces->setMinWidth(Region::USE_PREF_SIZE);
+        auto glue = std::make_shared<ComboBox<std::string>>();
+        for (const auto& one : GLUE_NAMES)
+            glue->getItems().add(one);
+        glue->getSelectionModel()->select(0);
+        auto cuts = std::make_shared<CheckBox>("Cut an opening into the face");
+        cuts->setMinWidth(Region::USE_PREF_SIZE);
+        cuts->setDisable(true);
+        glue->setOnAction([faces, cuts, all = glue.get()] {
+            const bool glues = all->getSelectionModel()->getSelectedIndex() > 0;
+            cuts->setDisable(!glues);
+            faces->setDisable(glues);
+        });
         auto box = std::make_shared<VBox>(6);
-        box->getChildren().addAll(std::make_shared<Label>("Name"), name, std::make_shared<Label>("Description"), description, faces);
-        Alert alert(Alert::AlertType::CONFIRMATION, "", ButtonType::OK, ButtonType::CANCEL);
+        box->getChildren().addAll(std::make_shared<Label>("Name"), name, std::make_shared<Label>("Description"), description, std::make_shared<Label>("Glue to"), glue, cuts, faces);
+        Alert alert(Alert::AlertType::NONE, "", ButtonType::OK, ButtonType::CANCEL);
         alert.initOwner(&stage_);
         alert.setTitle("Make Component");
         alert.setHeaderText("");
@@ -536,7 +596,10 @@ namespace sketch::app
         alert.getDialogPane()->setContent(box);
         application::Platform::runLater([name] { name->requestFocus(); });
         if (alert.showAndWait() == ButtonType::OK)
-            (void)commands::makeInstance(editor_.document, Definition::Kind::Component, name->getText(), description->getText(), faces->isSelected());
+        {
+            const auto to = static_cast<Definition::Glue>(std::max(0, glue->getSelectionModel()->getSelectedIndex()));
+            (void)commands::makeInstance(editor_.document, Definition::Kind::Component, name->getText(), description->getText(), to == Definition::Glue::None && faces->isSelected(), to, cuts->isSelected());
+        }
         viewport_->requestFocus();
     }
 
@@ -628,6 +691,7 @@ namespace sketch::app
         now.keepsShadows = before.keepsShadows;
         now.keepsLayers = before.keepsLayers;
         now.keepsSections = before.keepsSections;
+        now.keepsAxes = before.keepsAxes;
         now.inAnimation = before.inAnimation;
         commands::change(editor_.document, "Update Scene", [&](Model& m) { m.scenes[scene] = std::move(now); });
         showStatus("\"" + before.name + "\" now shows this view.");
@@ -927,12 +991,7 @@ namespace sketch::app
     {
         if (!mayClose())
             return;
-        stage::FileChooser chooser;
-        chooser.setTitle("Open");
-        chooser.getExtensionFilters().add(stage::FileChooser::ExtensionFilter("CNA Sketch models", "*.csk"));
-        if (!path_.empty())
-            chooser.setInitialDirectory(path_.parent_path());
-        if (const auto path = chooser.showOpenDialog(&stage_))
+        if (const auto path = files::askOpen(stage_, "Open", files::models(), path_.parent_path()))
             open(*path);
     }
 
@@ -958,17 +1017,9 @@ namespace sketch::app
 
     bool MainWindow::saveAs()
     {
-        stage::FileChooser chooser;
-        chooser.setTitle("Save As");
-        chooser.getExtensionFilters().add(stage::FileChooser::ExtensionFilter("CNA Sketch models", "*.csk"));
-        chooser.setInitialFileName(path_.empty() ? "Untitled.csk" : utf8(path_.filename()));
-        if (!path_.empty())
-            chooser.setInitialDirectory(path_.parent_path());
-        auto path = chooser.showSaveDialog(&stage_);
+        const auto path = files::askSave(stage_, "Save As", files::models(), path_.empty() ? "Untitled.csk" : utf8(path_.filename()), path_.parent_path());
         if (!path)
             return false;
-        if (path->extension() != ".csk")
-            *path += ".csk";
         return saveTo(*path);
     }
 

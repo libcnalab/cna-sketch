@@ -2,6 +2,7 @@
 #include "core/Edit.hpp"
 
 #include "core/Import.hpp"
+#include "core/Openings.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -164,6 +165,13 @@ namespace sketch
         if (!vertices.empty())
         {
             const auto whole = [&](const Loop& loop) { return std::ranges::all_of(loop, [&](Id v) { return vertices.contains(v); }); };
+            std::set<Id> carried;
+            for (const Id f : mesh.faces.ids())
+                if (whole(mesh.faces[f].outer))
+                    carried.insert(f);
+            for (const Id i : stuckTo(document.model(), d, carried))
+                if (!entities.contains({Entity::Kind::Instance, i}) && !d.instances[i].locked)
+                    d.instances[i].at = by * d.instances[i].at;
             if (by.isMirrored())
                 for (const Id f : mesh.faces.ids())
                     if (Face& face = mesh.faces[f]; whole(face.outer))
@@ -219,6 +227,16 @@ namespace sketch
                 break;
             default: break;
             }
+    }
+
+    Id pushPull(Document& document, Id face, double by, bool keepStart)
+    {
+        Definition& d = document.active();
+        const Transform way = Transform::translation(d.mesh.faces[face].plane.normal * by);
+        for (const Id i : stuckTo(document.model(), d, {face}))
+            if (!d.instances[i].locked)
+                d.instances[i].at = way * d.instances[i].at;
+        return d.mesh.pushPull(face, by, keepStart);
     }
 
     Selection copyEntities(Document& document, const Selection& entities, const Transform& by)

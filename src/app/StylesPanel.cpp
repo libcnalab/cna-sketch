@@ -337,7 +337,7 @@ namespace sketch::app
                 box.getChildren().add(flag("Display watermarks", &Style::showWatermarks));
                 const auto put = [this](bool inFront) {
                     application::Platform::runLater([this, inFront] {
-                        if (const auto picture = choosePicture(context_, window()))
+                        if (const auto picture = choosePicture(context_))
                             run([&] {
                                 commands::addWatermark(document(), picture->first, picture->second, inFront);
                                 const auto& all = model().style.watermarks;

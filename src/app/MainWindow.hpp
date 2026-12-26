@@ -5,9 +5,11 @@
 #include <map>
 
 #include "CNAUI/animation/AnimationTimer.hpp"
+#include "app/Exports.hpp"
 #include "app/Icons.hpp"
 #include "app/Panel.hpp"
 #include "app/Viewport.hpp"
+#include "core/Solids.hpp"
 
 namespace sketch::app
 {
@@ -61,6 +63,8 @@ namespace sketch::app
         void changeStyle(const std::string& name, const std::function<void(Style&)>& change);
 
         void makeComponent();
+        [[nodiscard]] bool canIntersect() const;
+        void intersectFaces(commands::With with);
         void askFieldOfView();
         void reset();
 
@@ -87,6 +91,7 @@ namespace sketch::app
         Editor editor_;
         std::shared_ptr<BorderPane> root_;
         std::shared_ptr<Viewport> viewport_;
+        std::unique_ptr<Exports> exports_;
         std::shared_ptr<Label> status_, measureLabel_, measure_;
         std::shared_ptr<Menu> recent_;
         std::vector<Entry> entries_;

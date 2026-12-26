@@ -4,10 +4,10 @@
 
 #include "CNAUI/scene/image/ImageView.hpp"
 #include "CNAUI/scene/shape/Rectangle.hpp"
-#include "CNAUI/stage/FileChooser.hpp"
 #include "app/Browser.hpp"
 #include "app/ColorEditor.hpp"
 #include "app/Configuration.hpp"
+#include "app/Files.hpp"
 #include "core/Collections.hpp"
 #include "core/Colors.hpp"
 #include "core/Library.hpp"
@@ -478,7 +478,7 @@ namespace sketch::app
             }
             void choosePictureFor(Id id)
             {
-                const auto picture = choosePicture(context_, window());
+                const auto picture = choosePicture(context_);
                 if (!picture || !model().materials.has(id))
                     return;
                 const auto image = decodeImage(picture->second);
@@ -500,11 +500,9 @@ namespace sketch::app
                 if (!model().materials.has(id))
                     return;
                 const std::filesystem::path name = std::u8string(model().materials[id].texture.begin(), model().materials[id].texture.end());
-                stage::FileChooser chooser;
-                chooser.setTitle("Export Texture Image");
-                chooser.setInitialFileName(model().materials[id].texture);
-                chooser.getExtensionFilters().add(stage::FileChooser::ExtensionFilter("Pictures", "*" + utf8(name.extension())));
-                if (const auto path = chooser.showSaveDialog(window()))
+                std::string extension = utf8(name.extension());
+                std::ranges::transform(extension, extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                if (const auto path = files::askSave(context_.stage, "Export Texture Image", {"Pictures", {extension.empty() ? ".png" : extension}, "pictures"}, model().materials[id].texture))
                     trying("\"" + utf8(path->filename()) + "\" cannot be saved.", [&] { file::writeBytes(*path, bytesOf(model().materials[id])); });
             }
 

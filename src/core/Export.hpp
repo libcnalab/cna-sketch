@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include "core/Model.hpp"
+
+/// The model for other programs. Written is what can be seen: nothing hidden and no layer that is switched off. Faces
+/// have the openings of their windows, components that turn to the viewer stand as they were drawn.
+namespace sketch::exports
+{
+    struct File
+    {
+        std::string name; ///< beside the first one, perhaps in a directory
+        Bytes data;
+    };
+
+    struct ObjOptions
+    {
+        double unit = 1000;     ///< millimetres of one unit in the file
+        bool yUp = true;        ///< otherwise the blue axis stays the third
+        bool triangles = false; ///< otherwise faces that every program can read stay whole
+        bool edges = false;
+        bool bothSides = false; ///< a face with two materials is written twice
+    };
+    /// Wavefront OBJ: the model first, then its materials and textures.
+    /// @param name of the model's file, without its ending
+    [[nodiscard]] std::vector<File> toObj(const Model& model, const std::string& name, const ObjOptions& options = {});
+
+    struct GltfOptions
+    {
+        bool edges = false;
+        bool binary = true; ///< everything in one file (.glb)
+    };
+    /// glTF 2.0: metres, Y up. Components are there once, however often they are used.
+    [[nodiscard]] std::vector<File> toGltf(const Model& model, const std::string& name, const GltfOptions& options = {});
+}

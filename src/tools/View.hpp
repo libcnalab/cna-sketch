@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <unordered_map>
 
 #include "core/Document.hpp"
+#include "core/Openings.hpp"
 
 namespace sketch
 {
@@ -17,7 +19,8 @@ namespace sketch
             Id id;
             Plane plane;
             Box box;
-            std::vector<Vec3> corners; ///< of triangles
+            std::vector<Vec3> corners; ///< of triangles, beside the openings
+            bool cut = false;          ///< whether there are any
         };
         struct EdgeShape
         {
@@ -28,13 +31,17 @@ namespace sketch
         std::vector<EdgeShape> edges;
         std::vector<Vec3> centers; ///< of circles and arcs
         Box box;                   ///< without what is in instances
+        /// Faces are in the order of their numbers.
+        [[nodiscard]] const FaceShape& face(Id id) const { return *std::ranges::lower_bound(faces, id, {}, &FaceShape::id); }
     };
 
     /// Keeps the shapes of definitions as long as these do not change.
     class Shapes
     {
     public:
-        [[nodiscard]] const Shape& of(const Definition& definition);
+        [[nodiscard]] const Shape& of(const Model& model, const Definition& definition);
+        /// Corners of the triangles of a face beside its openings.
+        [[nodiscard]] const std::vector<Vec3>& corners(const Model& model, const Definition& definition, Id face);
         /// Forgets what @p model does not use any more.
         void sweep(const Model& model);
         [[nodiscard]] std::size_t size() const { return shapes_.size(); }
@@ -104,7 +111,7 @@ namespace sketch
         [[nodiscard]] const std::vector<Place>& places() const { return places_; }
         [[nodiscard]] const Projection& projection() const { return projection_; }
         [[nodiscard]] const Document& document() const { return document_; }
-        [[nodiscard]] const Shape& shape(const Place& place) const { return shapes_.of(document_.model().definition(place.definition)); }
+        [[nodiscard]] const Shape& shape(const Place& place) const { return shapes_.of(document_.model(), document_.model().definition(place.definition)); }
 
         /// What a click at a pixel means: an entity of the open group.
         [[nodiscard]] std::optional<Entity> pick(Vec2 pixel) const;

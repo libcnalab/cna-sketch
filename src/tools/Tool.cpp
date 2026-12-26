@@ -175,6 +175,13 @@ namespace sketch
         case ToolKind::Walk: return "Walk";
         case ToolKind::LookAround: return "Look Around";
         case ToolKind::PositionCamera: return "Position Camera";
+        case ToolKind::Axes: return "Axes";
+        case ToolKind::OuterShell: return "Outer Shell";
+        case ToolKind::Intersect: return "Intersect";
+        case ToolKind::Union: return "Union";
+        case ToolKind::Subtract: return "Subtract";
+        case ToolKind::Trim: return "Trim";
+        case ToolKind::Split: return "Split";
         }
         return "";
     }

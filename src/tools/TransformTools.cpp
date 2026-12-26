@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "core/Edit.hpp"
+#include "core/Openings.hpp"
 #include "tools/SelectTools.hpp"
 
 namespace sketch
@@ -63,6 +64,23 @@ namespace sketch
         editor_.document.select(taken_);
         isRunning_ = true;
         return true;
+    }
+
+    std::optional<Vec3> TransformTool::stickingTo(const Selection& what)
+    {
+        std::optional<Vec3> normal;
+        const Definition& d = editor_.document.activeContent();
+        for (const Entity& e : what)
+        {
+            const Id host = e.kind == Entity::Kind::Instance && d.instances.has(e.id) ? hostOf(editor_.document.model(), d, d.instances[e.id]) : NONE;
+            if (host == NONE)
+                return std::nullopt;
+            const Vec3 n = editor_.document.activeTransform().normal(d.mesh.faces[host].plane.normal);
+            if (normal && !parallel(*normal, n))
+                return std::nullopt;
+            normal = n;
+        }
+        return normal;
     }
 
     void TransformTool::beforeSnap()
@@ -172,11 +190,19 @@ namespace sketch
 
     // ---- Move --------------------------------------------------------------------------------------
 
+    void MoveTool::prepare(Inference::Request& request) const
+    {
+        if (!isRunning_ || !on_)
+            return;
+        request.plane = Plane::through(from_, *on_);
+        request.planeOnly = true;
+    }
+
     void MoveTool::moved()
     {
         if (!isRunning_)
             return;
-        by_ = snap_.point - from_;
+        by_ = along(snap_.point - from_);
         apply();
     }
 
@@ -189,6 +215,7 @@ namespace sketch
         }
         if (!take("Move"))
             return;
+        on_ = stickingTo(taken_);
         from_ = snap_.point;
         by_ = {};
     }
@@ -238,7 +265,7 @@ namespace sketch
         }
         else if (!again())
             return false;
-        by_ = by;
+        by_ = along(by);
         apply();
         finish();
         return true;
@@ -246,6 +273,8 @@ namespace sketch
 
     std::string MoveTool::status() const
     {
+        if (isRunning_ && on_ && !copies_)
+            return "It slides on its face: click where it goes or type a distance. Ctrl = copy. To take it off, choose Unglue in its menu.";
         if (isRunning_)
             return copies_ ? "Click where the copy goes or type a distance. Afterwards 5x makes a row of copies, 5/ divides the distance. Ctrl = move."
                            : "Click where it goes or type a distance. Ctrl = copy, Shift or arrow keys = keep the direction.";
@@ -302,6 +331,8 @@ namespace sketch
             if (!guides_ && !take("Rotate"))
                 return;
             center_ = snap_.point;
+            if (const auto on = guides_ ? std::nullopt : stickingTo(taken_))
+                normal_ = dot(*on, normal_) < 0 ? -*on : *on; // what sticks to a face turns on it
             angle_ = 0;
             return;
         }

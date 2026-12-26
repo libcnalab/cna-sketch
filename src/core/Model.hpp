@@ -49,6 +49,7 @@ namespace sketch
         Id material = NONE; ///< for faces inside without one of their own
         Id layer = 0;
         bool hidden = false, locked = false;
+        bool glued = false; ///< sticks to the face on which it lies, if its definition can; see Openings.hpp
     };
 
     /// A line without ends, or a point, to measure and to snap to.
@@ -98,6 +99,10 @@ namespace sketch
         Slots<Dimension> dimensions;
         Slots<Section> sections;
         bool facesCamera = false; ///< always turned to the viewer, about the vertical axis
+        /// The faces to which a component sticks with the plane of its red and green axes.
+        enum class Glue : std::uint8_t { None, Any, Horizontal, Vertical, Sloped };
+        Glue glue = Glue::None;
+        bool cutsOpening = false; ///< in the face to which it sticks
         /// Two definitions with one stamp have the same content, so that what was computed from it can be kept.
         /// Whoever changes a copy calls touch(); Document::edit does.
         std::uint64_t stamp = freshStamp();
@@ -183,7 +188,8 @@ namespace sketch
         Fog fog;
         std::vector<Id> hiddenLayers;
         Id activeSection = NONE; ///< of the model itself
-        bool keepsCamera = true, keepsStyle = true, keepsShadows = true, keepsLayers = true, keepsSections = true;
+        bool keepsCamera = true, keepsStyle = true, keepsShadows = true, keepsLayers = true, keepsSections = true, keepsAxes = true;
+        Transform axes;
         bool inAnimation = true;
     };
 
@@ -207,6 +213,7 @@ namespace sketch
         Shadows shadows;
         Fog fog;
         Units units;
+        Transform axes; ///< where red, green and blue are; turned and moved only
         std::string title, description;
         double sceneSeconds = 2, sceneDelay = 1; ///< of the animation
 

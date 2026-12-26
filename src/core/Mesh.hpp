@@ -201,7 +201,17 @@ namespace sketch
         /// Whether the faces close a volume: every edge has exactly two faces and there are no loose edges.
         [[nodiscard]] bool isSolid() const;
         /// Of a solid; 0 for anything else.
+        /// Hollows are not counted.
         [[nodiscard]] double volume() const;
+        /// What hangs together.
+        struct Part
+        {
+            std::set<Id> faces;
+            double volume; ///< of what the faces enclose, never negative
+            int depth;     ///< how many other parts it lies in
+        };
+        /// For solid bodies only.
+        [[nodiscard]] std::vector<Part> parts() const;
 
         /// What a change made or touched.
         struct Change

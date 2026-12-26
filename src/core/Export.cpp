@@ -1,0 +1,588 @@
+// SPDX-License-Identifier: MIT
+#include "core/Export.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstring>
+#include <format>
+#include <map>
+#include <set>
+#include <tuple>
+
+#include <nlohmann/json.hpp>
+
+#include "core/Colors.hpp"
+#include "core/Image.hpp"
+#include "core/Openings.hpp"
+#include "core/Smooth.hpp"
+
+namespace sketch::exports
+{
+    namespace
+    {
+        constexpr int DEEPEST = 60;
+
+        struct Corner
+        {
+            Vec3 at, normal;
+            Vec2 texture; ///< in tiles of the texture, upwards
+        };
+        struct Polygon
+        {
+            Id material = NONE;
+            bool twoSided = true; ///< whether it stands for the other side, too
+            std::vector<Corner> corners; ///< counter-clockwise from the side that is meant
+        };
+
+        bool isConvex(const std::vector<Vec3>& loop, Vec3 normal)
+        {
+            const std::size_t n = loop.size();
+            for (std::size_t i = 0; i < n; ++i)
+            {
+                const Vec3 a = loop[(i + 1) % n] - loop[i], b = loop[(i + 2) % n] - loop[(i + 1) % n];
+                if (dot(cross(a, b), normal) < -1e-9 * length(a) * length(b))
+                    return false;
+            }
+            return true;
+        }
+
+        /// What a definition itself shows, in its own coordinates.
+        /// @param around the material of the instances around it, for faces without their own
+        std::vector<Polygon> polygonsOf(const Model& model, const Definition& d, Id around, bool triangles, bool bothSides)
+        {
+            std::vector<Polygon> all;
+            const Mesh& mesh = d.mesh;
+            const auto cut = cutFaces(model, d);
+            SmoothNormals smooth(mesh);
+            for (const Id f : mesh.faces.ids())
+            {
+                const Face& face = mesh.faces[f];
+                if (face.look.hidden || !model.isLayerVisible(face.look.layer))
+                    continue;
+                // The shape first, as pieces of corners with their normals.
+                std::vector<std::vector<std::pair<Vec3, Vec3>>> pieces;
+                if (const auto open = cut.find(f); open != cut.end())
+                {
+                    const auto corners = trianglesOf(open->second, face.plane);
+                    for (std::size_t i = 0; i + 2 < corners.size(); i += 3)
+                        pieces.push_back({{corners[i], face.plane.normal}, {corners[i + 1], face.plane.normal}, {corners[i + 2], face.plane.normal}});
+                }
+                else if (!triangles && face.holes.empty() && isConvex(mesh.points(face.outer), face.plane.normal))
+                {
+                    auto& piece = pieces.emplace_back();
+                    for (const Id v : face.outer)
+                        piece.emplace_back(mesh.position(v), smooth.at(f, v));
+                }
+                else
+                {
+                    const auto corners = mesh.triangleVertices(f);
+                    for (std::size_t i = 0; i + 2 < corners.size(); i += 3)
+                    {
+                        auto& piece = pieces.emplace_back();
+                        for (std::size_t k = 0; k < 3; ++k)
+                            piece.emplace_back(mesh.position(corners[i + k]), smooth.at(f, corners[i + k]));
+                    }
+                }
+
+                const Id front = face.look.front != NONE ? face.look.front : around, back = face.look.back != NONE ? face.look.back : around;
+                const PlaneFrame frame(face.plane);
+                const auto write = [&](bool isBack, bool twoSided) {
+                    const Id material = isBack ? back : front;
+                    const auto& placement = isBack ? face.look.backPlacement : face.look.frontPlacement;
+                    const double width = model.materials.has(material) ? model.materials[material].width : 1000, height = model.materials.has(material) ? model.materials[material].height : 1000;
+                    for (const auto& piece : pieces)
+                    {
+                        Polygon& one = all.emplace_back(Polygon{material, twoSided, {}});
+                        for (const auto& [p, n] : piece)
+                        {
+                            Vec2 at{dot(p, frame.u), dot(p, frame.v)}; // from the origin, as it is shown
+                            if (placement)
+                                at = {(*placement)[0] * at.x + (*placement)[1] * at.y + (*placement)[2], (*placement)[3] * at.x + (*placement)[4] * at.y + (*placement)[5]};
+                            one.corners.push_back({p, isBack ? -n : n, {(isBack ? -at.x : at.x) / width, at.y / height}});
+                        }
+                        if (isBack)
+                            std::ranges::reverse(one.corners);
+                    }
+                };
+                // Painted on one side only, a face shows that side.
+                if (front == back || back == NONE)
+                    write(false, true);
+                else if (front == NONE)
+                    write(true, true);
+                else
+                {
+                    write(false, !bothSides);
+                    if (bothSides)
+                        write(true, false);
+                }
+            }
+            return all;
+        }
+
+        std::vector<std::pair<Vec3, Vec3>> linesOf(const Model& model, const Mesh& mesh)
+        {
+            std::vector<std::pair<Vec3, Vec3>> all;
+            for (const Id e : mesh.edges.ids())
+                if (const Edge& edge = mesh.edges[e]; !edge.hidden && !edge.soft && model.isLayerVisible(edge.layer))
+                    all.push_back(mesh.ends(e));
+            return all;
+        }
+
+        /// A name that every file system and every reader of files takes.
+        std::string plain(const std::string& name, const std::string& otherwise)
+        {
+            std::string result;
+            for (const char c : name)
+                if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '-' || c == '.' || c == '_')
+                    result += c;
+                else if (!result.ends_with('_'))
+                    result += '_';
+            while (result.starts_with('.'))
+                result.erase(0, 1);
+            return result.empty() || result == "_" ? otherwise : result;
+        }
+        std::string unused(std::set<std::string>& taken, const std::string& name)
+        {
+            std::string one = name;
+            for (int i = 2; !taken.insert(one).second; ++i)
+                one = name + "_" + std::to_string(i);
+            return one;
+        }
+
+        /// The textures of the materials that are used, as files that every program reads.
+        class Textures
+        {
+        public:
+            struct Sheet
+            {
+                std::string name, type; ///< with its ending; MIME type
+                Bytes data;
+                enum class See : std::uint8_t { Solid, Holes, Pale } see = See::Solid;
+            };
+            explicit Textures(const Model& model) : model_(model) {}
+            /// The index of the texture of a material, or nothing.
+            std::optional<std::size_t> of(Id material)
+            {
+                if (!model_.materials.has(material))
+                    return std::nullopt;
+                const Material& one = model_.materials[material];
+                const auto source = model_.textures.find(one.texture);
+                if (one.texture.empty() || source == model_.textures.end())
+                    return std::nullopt;
+                const auto key = std::pair{one.texture, one.isTinted() ? material : NONE};
+                if (const auto known = known_.find(key); known != known_.end())
+                    return known->second;
+                auto image = decodeImage(*source->second);
+                if (!image)
+                    return known_[key] = std::nullopt;
+                Sheet sheet;
+                std::size_t clear = 0, half = 0;
+                for (std::size_t i = 3; i < image->rgba.size(); i += 4)
+                    (image->rgba[i] < 26 ? clear : half) += image->rgba[i] < 230 ? 1 : 0;
+                const std::size_t all = image->rgba.size() / 4;
+                sheet.see = half * 5 > all ? Sheet::See::Pale : clear + half > all / 1000 ? Sheet::See::Holes : Sheet::See::Solid;
+                const Bytes& raw = *source->second;
+                const bool png = raw.size() > 4 && raw[0] == 0x89 && raw[1] == 'P', jpeg = raw.size() > 3 && raw[0] == 0xff && raw[1] == 0xd8;
+                std::string name = plain(one.isTinted() ? one.name : one.texture, "texture");
+                if (const auto point = name.rfind('.'); point != std::string::npos && point > 0 && name.size() - point <= 5)
+                    name.erase(point);
+                if (!one.isTinted() && (png || jpeg))
+                    sheet.data = raw;
+                else
+                {
+                    tint(*image, one);
+                    sheet.data = encodePng(*image);
+                }
+                const bool asJpeg = jpeg && !one.isTinted();
+                sheet.type = asJpeg ? "image/jpeg" : "image/png";
+                sheet.name = unused(taken_, name) + (asJpeg ? ".jpg" : ".png");
+                sheets.push_back(std::move(sheet));
+                return known_[key] = sheets.size() - 1;
+            }
+            std::vector<Sheet> sheets;
+
+        private:
+            const Model& model_;
+            std::map<std::pair<std::string, Id>, std::optional<std::size_t>> known_;
+            std::set<std::string> taken_;
+        };
+
+        Bytes bytesOf(const std::string& text) { return {text.begin(), text.end()}; }
+
+        std::string number(double value, int digits)
+        {
+            std::string text = std::format("{:.{}f}", value, digits);
+            text.erase(text.find_last_not_of('0') + 1);
+            if (text.ends_with('.'))
+                text.pop_back();
+            return text == "-0" ? "0" : text;
+        }
+
+        // ---- OBJ ---------------------------------------------------------------------------------------
+
+        class ObjWriter
+        {
+        public:
+            ObjWriter(const Model& model, const ObjOptions& options) : model_(model), options_(options), textures_(model) {}
+
+            std::vector<File> write(const std::string& name)
+            {
+                const std::string beside = plain(name, "model");
+                visit(Model::ROOT, {}, NONE, model_.title.empty() ? "Model" : model_.title, 0);
+                std::string head = "# CNA Sketch\n# one unit is " + number(options_.unit, 3) + " mm\n";
+                std::vector<File> files;
+                files.push_back({name + ".obj", {}});
+                if (!materials_.empty())
+                {
+                    head += "mtllib " + beside + ".mtl\n";
+                    std::string list = "# CNA Sketch\n";
+                    for (const auto& [material, called] : materials_)
+                    {
+                        const Color color = model_.materials.has(material) ? model_.materials[material].color : model_.style.front;
+                        const auto sheet = textures_.of(material);
+                        const auto part = [&](std::uint8_t v) { return sheet ? std::string("1") : number(v / 255.0, 4); };
+                        list += "\nnewmtl " + called + "\nKa 0 0 0\nKd " + part(color.r) + " " + part(color.g) + " " + part(color.b) + "\nKs 0 0 0\nd " + number(color.a / 255.0, 4) + "\nillum 1\n";
+                        if (sheet)
+                        {
+                            const std::string file = beside + "/" + textures_.sheets[*sheet].name;
+                            list += "map_Kd " + file + "\n";
+                            if (textures_.sheets[*sheet].see != Textures::Sheet::See::Solid)
+                                list += "map_d " + file + "\n";
+                        }
+                    }
+                    files.push_back({beside + ".mtl", bytesOf(list)});
+                    for (auto& sheet : textures_.sheets)
+                        files.push_back({beside + "/" + sheet.name, std::move(sheet.data)});
+                }
+                files.front().data = bytesOf(head + text_);
+                return files;
+            }
+
+        private:
+            [[nodiscard]] Vec3 turned(Vec3 v) const { return options_.yUp ? Vec3{v.x, v.z, -v.y} : v; }
+            int index(std::map<std::string, int>& known, const char* kind, const std::string& value)
+            {
+                const auto [at, fresh] = known.try_emplace(value, static_cast<int>(known.size()) + 1);
+                if (fresh)
+                    text_ += std::string(kind) + " " + value + "\n";
+                return at->second;
+            }
+            static std::string three(Vec3 v, int digits) { return number(v.x, digits) + " " + number(v.y, digits) + " " + number(v.z, digits); }
+            int place(Vec3 p) { return index(places_, "v", three(turned(p) / options_.unit, 6)); }
+            const std::string& nameOf(Id material)
+            {
+                const auto [at, fresh] = materials_.try_emplace(material);
+                if (fresh)
+                    at->second = unused(taken_, model_.materials.has(material) ? plain(model_.materials[material].name, "Material") : "Default");
+                return at->second;
+            }
+
+            void visit(Id definition, const Transform& at, Id around, const std::string& name, int deep)
+            {
+                const Definition& d = model_.definition(definition);
+                auto polygons = polygonsOf(model_, d, around, options_.triangles, options_.bothSides);
+                std::ranges::stable_sort(polygons, {}, &Polygon::material);
+                const auto lines = options_.edges ? linesOf(model_, d.mesh) : std::vector<std::pair<Vec3, Vec3>>{};
+                if (!polygons.empty() || !lines.empty())
+                    text_ += "o " + unused(objects_, plain(name, "Group")) + "\n";
+                const std::string* used = nullptr;
+                for (Polygon& one : polygons)
+                {
+                    if (at.isMirrored())
+                        std::ranges::reverse(one.corners);
+                    std::string face = "f";
+                    for (const Corner& corner : one.corners)
+                    {
+                        const int v = place(at.point(corner.at)), vt = index(textured_, "vt", number(corner.texture.x, 6) + " " + number(corner.texture.y, 6)),
+                                  vn = index(normals_, "vn", three(turned(at.normal(corner.normal)), 5));
+                        face += " " + std::to_string(v) + "/" + std::to_string(vt) + "/" + std::to_string(vn);
+                    }
+                    if (const std::string& called = nameOf(one.material); used != &called)
+                    {
+                        used = &called;
+                        text_ += "usemtl " + called + "\n";
+                    }
+                    text_ += face + "\n";
+                }
+                for (const auto& [a, b] : lines)
+                {
+                    const int from = place(at.point(a)), to = place(at.point(b));
+                    text_ += "l " + std::to_string(from) + " " + std::to_string(to) + "\n";
+                }
+                if (deep < DEEPEST)
+                    for (const Id i : d.instances.ids())
+                        if (const Instance& one = d.instances[i]; !one.hidden && model_.isLayerVisible(one.layer))
+                            visit(one.definition, at * one.at, one.material != NONE ? one.material : around, one.name.empty() ? model_.definition(one.definition).name : one.name, deep + 1);
+            }
+
+            const Model& model_;
+            ObjOptions options_;
+            Textures textures_;
+            std::string text_;
+            std::map<std::string, int> places_, textured_, normals_;
+            std::map<Id, std::string> materials_;
+            std::set<std::string> taken_, objects_;
+        };
+
+        // ---- glTF --------------------------------------------------------------------------------------
+
+        using Json = nlohmann::json;
+
+        class GltfWriter
+        {
+        public:
+            GltfWriter(const Model& model, const GltfOptions& options) : model_(model), options_(options), textures_(model) {}
+
+            std::vector<File> write(const std::string& name)
+            {
+                json_ = {{"asset", {{"version", "2.0"}, {"generator", "CNA Sketch"}}}, {"scene", 0}};
+                const int root = visit(Model::ROOT, {}, NONE, model_.title.empty() ? name : model_.title, 0);
+                Json scene = {{"name", model_.title.empty() ? name : model_.title}};
+                if (root >= 0)
+                {
+                    // The blue axis is up here, the second one is there.
+                    json_["nodes"][static_cast<std::size_t>(root)]["rotation"] = {-std::sqrt(0.5), 0, 0, std::sqrt(0.5)};
+                    scene["nodes"] = {root};
+                }
+                json_["scenes"] = Json::array({scene});
+
+                const std::string beside = plain(name, "model");
+                std::vector<File> files;
+                files.push_back({name + (options_.binary ? ".glb" : ".gltf"), {}});
+                for (auto& sheet : textures_.sheets)
+                {
+                    Json image = {{"name", sheet.name.substr(0, sheet.name.rfind('.'))}};
+                    if (options_.binary)
+                    {
+                        image["bufferView"] = view(sheet.data.data(), sheet.data.size(), 0);
+                        image["mimeType"] = sheet.type;
+                    }
+                    else
+                    {
+                        image["uri"] = beside + "/" + sheet.name;
+                        files.push_back({beside + "/" + sheet.name, std::move(sheet.data)});
+                    }
+                    json_["textures"].push_back({{"source", json_.contains("images") ? json_["images"].size() : 0}, {"sampler", 0}});
+                    json_["images"].push_back(std::move(image));
+                }
+                if (!textures_.sheets.empty())
+                    json_["samplers"] = Json::array({{{"magFilter", 9729}, {"minFilter", 9987}, {"wrapS", 10497}, {"wrapT", 10497}}});
+                while (bin_.size() % 4 != 0)
+                    bin_.push_back(0);
+                if (!bin_.empty())
+                {
+                    json_["buffers"] = Json::array({{{"byteLength", bin_.size()}}});
+                    if (!options_.binary)
+                    {
+                        json_["buffers"][0]["uri"] = beside + ".bin";
+                        files.insert(files.begin() + 1, {beside + ".bin", bin_});
+                    }
+                }
+                std::string text = json_.dump(options_.binary ? -1 : 1, ' ', false, Json::error_handler_t::replace);
+                if (!options_.binary)
+                {
+                    files.front().data = bytesOf(text + "\n");
+                    return files;
+                }
+                while (text.size() % 4 != 0)
+                    text += ' ';
+                Bytes& out = files.front().data;
+                const auto word = [&](std::size_t value) {
+                    for (int i = 0; i < 4; ++i)
+                        out.push_back(static_cast<std::uint8_t>(value >> (8 * i)));
+                };
+                word(0x46546C67); // "glTF"
+                word(2);
+                word(12 + 8 + text.size() + (bin_.empty() ? 0 : 8 + bin_.size()));
+                word(text.size());
+                word(0x4E4F534A); // "JSON"
+                out.insert(out.end(), text.begin(), text.end());
+                if (!bin_.empty())
+                {
+                    word(bin_.size());
+                    word(0x004E4942); // "BIN"
+                    out.insert(out.end(), bin_.begin(), bin_.end());
+                }
+                return files;
+            }
+
+        private:
+            static constexpr double METRE = 1000;
+
+            int view(const void* data, std::size_t size, int target)
+            {
+                while (bin_.size() % 4 != 0)
+                    bin_.push_back(0);
+                Json one = {{"buffer", 0}, {"byteOffset", bin_.size()}, {"byteLength", size}};
+                if (target != 0)
+                    one["target"] = target;
+                const auto* from = static_cast<const std::uint8_t*>(data);
+                bin_.insert(bin_.end(), from, from + size);
+                json_["bufferViews"].push_back(std::move(one));
+                return static_cast<int>(json_["bufferViews"].size()) - 1;
+            }
+            template <typename T>
+            int accessor(const std::vector<T>& values, int parts, const char* type, int component, int target, bool range = false)
+            {
+                Json one = {{"bufferView", view(values.data(), values.size() * sizeof(T), target)}, {"componentType", component}, {"count", values.size() / static_cast<std::size_t>(parts)}, {"type", type}};
+                if (range)
+                {
+                    std::vector<T> low(values.begin(), values.begin() + parts), high = low;
+                    for (std::size_t i = 0; i < values.size(); ++i)
+                    {
+                        T& l = low[i % static_cast<std::size_t>(parts)];
+                        T& h = high[i % static_cast<std::size_t>(parts)];
+                        l = std::min(l, values[i]);
+                        h = std::max(h, values[i]);
+                    }
+                    one["min"] = low;
+                    one["max"] = high;
+                }
+                json_["accessors"].push_back(std::move(one));
+                return static_cast<int>(json_["accessors"].size()) - 1;
+            }
+
+            int addMaterial(Json one)
+            {
+                json_["materials"].push_back(std::move(one));
+                return static_cast<int>(json_["materials"].size()) - 1;
+            }
+            static Json linear(Color c)
+            {
+                const auto part = [](std::uint8_t v) {
+                    const double s = v / 255.0;
+                    return s <= 0.04045 ? s / 12.92 : std::pow((s + 0.055) / 1.055, 2.4);
+                };
+                return Json::array({part(c.r), part(c.g), part(c.b), c.a / 255.0});
+            }
+            int material(Id id, bool twoSided)
+            {
+                const auto [at, fresh] = materials_.try_emplace({id, twoSided}, 0);
+                if (!fresh)
+                    return at->second;
+                const Material one = model_.materials.has(id) ? model_.materials[id] : Material{"Default", model_.style.front, "", 1000, 1000};
+                Json surface = {{"metallicFactor", 0}, {"roughnessFactor", 0.9}};
+                Json result = {{"name", one.name}, {"doubleSided", twoSided}};
+                bool clear = one.color.a < 255;
+                if (const auto sheet = textures_.of(id))
+                {
+                    surface["baseColorTexture"] = {{"index", *sheet}};
+                    surface["baseColorFactor"] = {1, 1, 1, one.color.a / 255.0};
+                    const auto see = textures_.sheets[*sheet].see;
+                    clear = clear || see == Textures::Sheet::See::Pale;
+                    if (!clear && see == Textures::Sheet::See::Holes)
+                        result["alphaMode"] = "MASK";
+                }
+                else
+                    surface["baseColorFactor"] = linear(one.color);
+                if (clear)
+                    result["alphaMode"] = "BLEND";
+                result["pbrMetallicRoughness"] = std::move(surface);
+                return at->second = addMaterial(std::move(result));
+            }
+
+            /// The content of a definition as a mesh, or -1 if there is nothing to see. @param bake what a node cannot say
+            int mesh(Id definition, Id around, const Transform& bake)
+            {
+                const auto key = std::tuple{definition, around, std::array{bake.x.x, bake.x.y, bake.x.z, bake.y.x, bake.y.y, bake.y.z, bake.z.x, bake.z.y, bake.z.z, bake.t.x, bake.t.y, bake.t.z}};
+                if (const auto known = meshes_.find(key); known != meshes_.end())
+                    return known->second;
+                const Definition& d = model_.definition(definition);
+                std::map<int, std::vector<Polygon>> groups;
+                for (Polygon& one : polygonsOf(model_, d, around, true, true))
+                    groups[material(one.material, one.twoSided)].push_back(std::move(one));
+                Json parts = Json::array();
+                for (const auto& [used, polygons] : groups)
+                {
+                    std::vector<float> places, normals, textures;
+                    std::vector<std::uint32_t> indices;
+                    std::map<std::array<float, 8>, std::uint32_t> known;
+                    for (const Polygon& one : polygons)
+                    {
+                        std::array<std::uint32_t, 3> three{};
+                        for (std::size_t i = 0; i < 3; ++i)
+                        {
+                            const Vec3 p = bake.point(one.corners[i].at) / METRE, n = bake.normal(one.corners[i].normal);
+                            const std::array<float, 8> all{static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z), static_cast<float>(n.x), static_cast<float>(n.y), static_cast<float>(n.z),
+                                                           static_cast<float>(one.corners[i].texture.x), static_cast<float>(-one.corners[i].texture.y)}; // rows of a picture go down
+                            const auto [at, fresh] = known.try_emplace(all, static_cast<std::uint32_t>(known.size()));
+                            if (fresh)
+                            {
+                                places.insert(places.end(), all.begin(), all.begin() + 3);
+                                normals.insert(normals.end(), all.begin() + 3, all.begin() + 6);
+                                textures.insert(textures.end(), all.begin() + 6, all.end());
+                            }
+                            three[i] = at->second;
+                        }
+                        if (bake.isMirrored())
+                            std::swap(three[1], three[2]);
+                        if (three[0] != three[1] && three[1] != three[2] && three[0] != three[2])
+                            indices.insert(indices.end(), three.begin(), three.end());
+                    }
+                    if (indices.empty())
+                        continue;
+                    Json attributes = {{"POSITION", accessor(places, 3, "VEC3", 5126, 34962, true)}, {"NORMAL", accessor(normals, 3, "VEC3", 5126, 34962)}};
+                    if (json_["materials"][static_cast<std::size_t>(used)]["pbrMetallicRoughness"].contains("baseColorTexture"))
+                        attributes["TEXCOORD_0"] = accessor(textures, 2, "VEC2", 5126, 34962);
+                    parts.push_back({{"attributes", std::move(attributes)}, {"indices", accessor(indices, 1, "SCALAR", 5125, 34963)}, {"material", used}});
+                }
+                if (options_.edges)
+                    if (const auto lines = linesOf(model_, d.mesh); !lines.empty())
+                    {
+                        std::vector<float> places;
+                        for (const auto& [a, b] : lines)
+                            for (const Vec3 end : {a, b})
+                            {
+                                const Vec3 p = bake.point(end) / METRE;
+                                places.insert(places.end(), {static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z)});
+                            }
+                        if (ink_ < 0)
+                            ink_ = addMaterial({{"name", "Edges"}, {"pbrMetallicRoughness", {{"baseColorFactor", linear(model_.style.edge)}, {"metallicFactor", 0}, {"roughnessFactor", 1}}}});
+                        parts.push_back({{"attributes", {{"POSITION", accessor(places, 3, "VEC3", 5126, 34962, true)}}}, {"mode", 1}, {"material", ink_}});
+                    }
+                if (parts.empty())
+                    return meshes_[key] = -1;
+                json_["meshes"].push_back({{"name", d.name.empty() ? "Model" : d.name}, {"primitives", std::move(parts)}});
+                return meshes_[key] = static_cast<int>(json_["meshes"].size()) - 1;
+            }
+
+            /// Makes a node with everything in it. @return its index, or -1 if there is nothing to see
+            /// @param at in the node above
+            int visit(Id definition, const Transform& at, Id around, const std::string& name, int deep)
+            {
+                // A node can turn, move and stretch along its own axes. What is skewed goes into the corners.
+                const auto across = [](Vec3 a, Vec3 b) { return std::abs(dot(a, b)) <= 1e-9 * length(a) * length(b); };
+                const bool straight = across(at.x, at.y) && across(at.y, at.z) && across(at.z, at.x);
+                const Transform bake = straight ? Transform{} : at;
+                const Definition& d = model_.definition(definition);
+                Json node = {{"name", name}};
+                if (const int shape = mesh(definition, around, bake); shape >= 0)
+                    node["mesh"] = shape;
+                if (straight && !at.isIdentity())
+                    node["matrix"] = {at.x.x, at.x.y, at.x.z, 0, at.y.x, at.y.y, at.y.z, 0, at.z.x, at.z.y, at.z.z, 0, at.t.x / METRE, at.t.y / METRE, at.t.z / METRE, 1};
+                if (deep < DEEPEST)
+                    for (const Id i : d.instances.ids())
+                        if (const Instance& one = d.instances[i]; !one.hidden && model_.isLayerVisible(one.layer))
+                            if (const int child = visit(one.definition, bake * one.at, one.material != NONE ? one.material : around, one.name.empty() ? model_.definition(one.definition).name : one.name, deep + 1); child >= 0)
+                                node["children"].push_back(child);
+                if (!node.contains("mesh") && !node.contains("children"))
+                    return -1;
+                json_["nodes"].push_back(std::move(node));
+                return static_cast<int>(json_["nodes"].size()) - 1;
+            }
+
+            const Model& model_;
+            GltfOptions options_;
+            Textures textures_;
+            Json json_;
+            Bytes bin_;
+            int ink_ = -1;
+            std::map<std::pair<Id, bool>, int> materials_;
+            std::map<std::tuple<Id, Id, std::array<double, 12>>, int> meshes_;
+        };
+    }
+
+    std::vector<File> toObj(const Model& model, const std::string& name, const ObjOptions& options) { return ObjWriter(model, options).write(name); }
+    std::vector<File> toGltf(const Model& model, const std::string& name, const GltfOptions& options) { return GltfWriter(model, options).write(name); }
+}

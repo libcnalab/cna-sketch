@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "app/Ui.hpp"
+
+/// Asking the user for files. For every kind of file the program knows where the last one was, also the next time it runs.
+namespace sketch::app::files
+{
+    struct Kind
+    {
+        std::string name;                    ///< for the user, as "Pictures"
+        std::vector<std::string> extensions; ///< with the point; the first one is given to what is saved without one of them
+        std::string place;                   ///< under what the directory is remembered
+    };
+    [[nodiscard]] const Kind& models();
+    [[nodiscard]] const Kind& pictures();
+    /// @param beside where to begin instead of where the last one was
+    [[nodiscard]] std::optional<std::filesystem::path> askOpen(stage::Window& owner, const std::string& title, const Kind& kind, const std::filesystem::path& beside = {});
+    [[nodiscard]] std::optional<std::filesystem::path> askSave(stage::Window& owner, const std::string& title, const Kind& kind, const std::string& name, const std::filesystem::path& beside = {});
+    [[nodiscard]] std::optional<std::filesystem::path> askDirectory(stage::Window& owner, const std::string& title, const std::string& place);
+}

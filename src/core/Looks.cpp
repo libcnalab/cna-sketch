@@ -7,6 +7,7 @@
 #include "core/Colors.hpp"
 #include "core/Commands.hpp"
 #include "core/Import.hpp"
+#include "core/Openings.hpp"
 
 namespace sketch::commands
 {
@@ -148,13 +149,15 @@ namespace sketch::commands
         double sum = 0;
         const auto visit = [&](const auto& self, Id definition, const Transform& at, Id around) -> void {
             const Definition& d = model.definition(definition);
+            const auto cut = cutFaces(model, d);
             for (const Id f : d.mesh.faces.ids())
             {
                 const FaceLook& look = d.mesh.faces[f].look;
                 const int sides = ((look.front != NONE ? look.front : around) == material ? 1 : 0) + ((look.back != NONE ? look.back : around) == material ? 1 : 0);
                 if (sides == 0)
                     continue;
-                const auto corners = d.mesh.triangles(f);
+                const auto open = cut.find(f);
+                const auto corners = open == cut.end() ? d.mesh.triangles(f) : trianglesOf(open->second, d.mesh.faces[f].plane);
                 for (std::size_t i = 0; i + 2 < corners.size(); i += 3)
                     sum += sides * 0.5 * length(cross(at.vector(corners[i + 1] - corners[i]), at.vector(corners[i + 2] - corners[i])));
             }
@@ -336,8 +339,14 @@ namespace sketch::commands
                 return;
             Definition& d = document.active();
             for (const Id i : chosen)
-                if (!d.instances[i].locked)
-                    d.instances[i].definition = with;
+                if (Instance& one = d.instances[i]; !one.locked)
+                {
+                    // Upright stays upright, whichever way the two are drawn.
+                    const auto was = document.model().definition(one.definition).glue, now = document.model().definition(with).glue;
+                    one.at = one.at * standing(was).inverse() * standing(now);
+                    one.definition = with;
+                    one.glued = one.glued && now != Definition::Glue::None;
+                }
         });
     }
 

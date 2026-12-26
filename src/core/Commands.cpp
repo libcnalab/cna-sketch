@@ -6,6 +6,8 @@
 
 #include "core/Edit.hpp"
 #include "core/Import.hpp"
+#include "core/Openings.hpp"
+#include "core/Solids.hpp"
 
 namespace sketch::commands
 {
@@ -123,7 +125,54 @@ namespace sketch::commands
 
     // ---- groups and components ---------------------------------------------------------------------
 
-    Id makeInstance(Document& document, Definition::Kind kind, const std::string& name, const std::string& description, bool facesCamera)
+    namespace
+    {
+        /// The face on which most of the selection lies, without being a part of it.
+        Id faceBehind(const Mesh& mesh, const Selection& selection)
+        {
+            std::set<Id> corners;
+            const auto add = [&](Id edge) { corners.insert({mesh.edges[edge].a, mesh.edges[edge].b}); };
+            for (const Entity& e : selection)
+                if (e.kind == Entity::Kind::Edge)
+                    add(e.id);
+                else if (e.kind == Entity::Kind::Face)
+                    std::ranges::for_each(mesh.faceEdges(e.id), add);
+            Id best = NONE;
+            std::size_t most = 2; // a line is not enough
+            for (const Id f : mesh.faces.ids())
+            {
+                if (selection.contains({Entity::Kind::Face, f}))
+                    continue;
+                const auto count = static_cast<std::size_t>(std::ranges::count_if(corners, [&](Id v) { return mesh.faces[f].plane.contains(mesh.position(v)) && mesh.faceContains(f, mesh.position(v)); }));
+                if (count > most)
+                {
+                    most = count;
+                    best = f;
+                }
+            }
+            return best;
+        }
+
+        /// Closes the holes of a face that only the selection bounds: the component opens them from now on.
+        void closeHoles(Mesh& mesh, Id face, const Selection& selection)
+        {
+            std::set<Id> chosen;
+            for (const Entity& e : selection)
+                if (e.kind == Entity::Kind::Edge)
+                    chosen.insert(e.id);
+                else if (e.kind == Entity::Kind::Face && mesh.faces.has(e.id))
+                    for (const Id side : mesh.faceEdges(e.id))
+                        chosen.insert(side);
+            Face whole = mesh.faces[face];
+            const auto gone = std::erase_if(whole.holes, [&](const Loop& hole) { return std::ranges::all_of(mesh.loopEdges(hole), [&](Id e) { return chosen.contains(e); }); });
+            if (gone == 0)
+                return;
+            mesh.removeFace(face);
+            (void)mesh.addFace(whole.outer, whole.holes, whole.look);
+        }
+    }
+
+    Id makeInstance(Document& document, Definition::Kind kind, const std::string& name, const std::string& description, bool facesCamera, Definition::Glue glue, bool cutsOpening)
     {
         const Selection selection = document.selection();
         if (selection.empty())
@@ -139,10 +188,31 @@ namespace sketch::commands
             content.name = kind == Definition::Kind::Group ? "Group" : document.model().freeDefinitionName(name.empty() ? "Component" : name);
             content.description = description;
             content.facesCamera = facesCamera;
+            content.glue = glue;
+            content.cutsOpening = cutsOpening && glue != Definition::Glue::None;
             addTo(content, d, selection);
             // Its origin is the corner that is nearest to the axes' beginning, below, as things stand on the ground.
-            const Vec3 origin = facesCamera ? Vec3{box.center().x, box.center().y, box.low.z} : box.low;
-            moveContent(content, Transform::translation(-origin));
+            // It lies along the axes of the model.
+            Transform turn = document.path().empty() && !facesCamera ? document.model().axes : Transform{};
+            turn.t = {};
+            Transform frame = facesCamera ? Transform::translation({box.center().x, box.center().y, box.low.z}) : turn * Transform::translation(boundsOf(document, selection, turn).low);
+            Id host = NONE;
+            if (glue != Definition::Glue::None)
+            {
+                host = faceBehind(d.mesh, selection);
+                if (host != NONE && !sticksTo(glue, document.activeTransform().normal(d.mesh.faces[host].plane.normal)))
+                    host = NONE;
+                if (host != NONE)
+                {
+                    const Plane plane = d.mesh.faces[host].plane;
+                    frame = frameOn(plane.project(box.center()), plane.normal);
+                    const Box on = boundsOf(document, selection, frame);
+                    frame.t = frame.point({on.low.x, on.low.y, 0});
+                }
+                else
+                    frame = frame * standing(glue);
+            }
+            moveContent(content, frame.inverse());
             for (const Entity& e : selection)
                 switch (e.kind)
                 {
@@ -154,12 +224,15 @@ namespace sketch::commands
                 case Entity::Kind::Face: d.mesh.removeFace(e.id); break;
                 case Entity::Kind::Edge: break;
                 }
+            if (host != NONE && content.cutsOpening)
+                closeHoles(d.mesh, host, selection);
             for (const Entity& e : selection) // an edge stays where a face outside still needs it
                 if (e.kind == Entity::Kind::Edge && d.mesh.edges.has(e.id) && d.mesh.edges[e.id].faces.empty())
                     d.mesh.removeEdge(e.id);
             Instance instance;
             instance.definition = document.change().definitions.add(std::make_shared<const Definition>(std::move(content)));
-            instance.at = Transform::translation(origin);
+            instance.at = frame;
+            instance.glued = host != NONE;
             instance.layer = document.model().activeLayer;
             made = document.active().instances.add(instance);
             document.select({{Entity::Kind::Instance, made}});
@@ -167,10 +240,102 @@ namespace sketch::commands
         return made;
     }
 
+    void setGluing(Document& document, Definition::Glue glue, bool cutsOpening, Id definition)
+    {
+        const bool cuts = cutsOpening && glue != Definition::Glue::None;
+        if (const Definition& now = document.model().definition(definition); now.glue == glue && now.cutsOpening == cuts)
+            return;
+        run(document, "Edit Component", [&] {
+            Definition& d = document.edit(definition);
+            const bool fresh = d.glue == Definition::Glue::None;
+            d.glue = glue;
+            d.cutsOpening = cuts;
+            if (glue != Definition::Glue::None)
+                d.facesCamera = false;
+            if (!fresh || glue == Definition::Glue::None)
+                return;
+            for (const Id around : document.model().definitions.ids().list())
+            {
+                const Definition& one = document.model().definition(around);
+                std::vector<Id> lying;
+                for (const Id i : one.instances.ids())
+                    if (one.instances[i].definition == definition && faceUnder(document.model(), one, one.instances[i]) != NONE)
+                        lying.push_back(i);
+                if (!lying.empty())
+                    for (Definition& edited = document.edit(around); const Id i : lying)
+                        edited.instances[i].glued = true;
+            }
+        });
+    }
+
+    namespace
+    {
+        std::vector<Id> gluable(const Document& document, bool glued)
+        {
+            std::vector<Id> some;
+            const Definition& d = document.activeContent();
+            for (const Id i : document.selected(Entity::Kind::Instance))
+                if (const Instance& one = d.instances[i];
+                    one.glued == !glued && !one.locked && document.model().definition(one.definition).glue != Definition::Glue::None && faceUnder(document.model(), d, one) != NONE)
+                    some.push_back(i);
+            return some;
+        }
+    }
+
+    bool canUnglue(const Document& document) { return !gluable(document, false).empty(); }
+    bool canGlue(const Document& document) { return !gluable(document, true).empty(); }
+    void setGlued(Document& document, bool glued)
+    {
+        if (const auto some = gluable(document, glued); !some.empty())
+            run(document, glued ? "Glue" : "Unglue", [&] {
+                for (const Id i : some)
+                    document.active().instances[i].glued = glued;
+            });
+    }
+
     bool canExplode(const Document& document)
     {
         const auto& instances = document.activeContent().instances;
         return std::ranges::any_of(document.selected(Entity::Kind::Instance), [&](Id i) { return instances.has(i) && !instances[i].locked; });
+    }
+
+    namespace
+    {
+        /// Where a component has opened a face, the face keeps the opening: what the edges of the component have cut out of it goes.
+        void keepOpen(Mesh& mesh, const Mesh& component, const Transform& at, const std::vector<std::vector<Vec3>>& outline)
+        {
+            const Transform back = at.inverse();
+            const Plane plane = Plane::through(at.t, at.normal(Z_AXIS));
+            for (const Id f : mesh.faces.ids().list())
+            {
+                const Face& face = mesh.faces[f];
+                if (!face.plane.coincides(plane, at.t))
+                    continue;
+                const PlaneFrame frame(face.plane);
+                const auto flat = [&](const Loop& loop) {
+                    std::vector<Vec2> all;
+                    for (const Vec3 p : mesh.points(loop))
+                        all.push_back(frame.to2D(p));
+                    return all;
+                };
+                std::vector<std::vector<Vec2>> holes;
+                for (const Loop& hole : face.holes)
+                    holes.push_back(flat(hole));
+                const auto inner = pointInside(flat(face.outer), holes);
+                if (!inner)
+                    continue;
+                const Vec3 p = back.point(frame.to3D(*inner));
+                const auto around = [&](const std::vector<Vec3>& loop) {
+                    std::vector<Vec2> all;
+                    for (const Vec3 q : loop)
+                        all.push_back({q.x, q.y});
+                    return isInside(all, {p.x, p.y});
+                };
+                const auto own = [&](Id g) { return component.faces[g].plane.contains(p) && component.faceContains(g, p); };
+                if (std::ranges::any_of(outline, around) && std::ranges::none_of(component.faces.ids().list(), own))
+                    mesh.removeFace(f);
+            }
+        }
     }
 
     void explode(Document& document)
@@ -198,9 +363,13 @@ namespace sketch::commands
                         if (content.instances[n].material == NONE)
                             content.instances[n].material = instance.material;
                 }
+                const bool opens = content.cutsOpening && hostOf(document.model(), d, instance) != NONE;
+                const auto outline = opens ? outlineOf(document.model(), instance.definition) : std::vector<std::vector<Vec3>>{};
                 d.instances.remove(i);
                 all.erase({Entity::Kind::Instance, i});
                 all.merge(pour(d, content, instance.at));
+                if (opens)
+                    keepOpen(d.mesh, content.mesh, instance.at, outline);
             }
             std::erase_if(all, [&](const Entity& e) { return !document.exists(e); });
             document.select(std::move(all));
@@ -247,6 +416,44 @@ namespace sketch::commands
             });
     }
 
+    void changeAxes(Document& document, Id definition, const Transform& to)
+    {
+        if (to.isIdentity() || definition == Model::ROOT)
+            return;
+        run(document, "Change Axes", [&] {
+            Definition& d = document.edit(definition);
+            moveContent(d, to.inverse());
+            for (const Id around : document.model().definitions.ids().list())
+            {
+                const auto& instances = document.model().definition(around).instances;
+                std::vector<Id> some;
+                for (const Id i : instances.ids())
+                    if (instances[i].definition == definition)
+                        some.push_back(i);
+                if (!some.empty())
+                    for (Definition& edited = document.edit(around); const Id i : some)
+                        edited.instances[i].at = edited.instances[i].at * to;
+            }
+        });
+    }
+
+    void setAxes(Document& document, const Transform& axes, Id instance)
+    {
+        if (instance == NONE && document.path().empty())
+        {
+            if (!(document.model().axes == axes))
+                run(document, "Place Axes", [&] { document.change().axes = axes; });
+            return;
+        }
+        const Definition& active = document.activeContent();
+        if (instance != NONE && !active.instances.has(instance))
+            return;
+        const Transform at = instance == NONE ? document.activeTransform() : document.activeTransform() * active.instances[instance].at;
+        Transform to = rigid(at.inverse() * axes);
+        to.z = cross(to.x, to.y); // what is mirrored stays so
+        changeAxes(document, instance == NONE ? document.activeDefinition() : active.instances[instance].definition, to);
+    }
+
     void rename(Document& document, Id definition, const std::string& name, const std::string& description)
     {
         const Definition& d = document.model().definition(definition);
@@ -281,8 +488,11 @@ namespace sketch::commands
         whole.name = name;
         Instance instance;
         instance.definition = clip.model.definitions.add(std::make_shared<const Definition>(std::move(whole)));
+        instance.at = standing(clip.model.definition(instance.definition).glue);
         clip.content.instances.add(instance);
-        clip.box = model.bounds();
+        if (const Box inner = model.bounds(); !inner.isEmpty())
+            for (const Vec3 corner : inner.corners())
+                clip.box.add(instance.at.point(corner));
         // What was made to be put somewhere has its origin where it stands; what was drawn far from it has not.
         Box around = clip.box;
         const Vec3 room = clip.box.isEmpty() ? Vec3{} : Vec3{1, 1, 1} * (clip.box.diagonal() * 0.1);
@@ -670,6 +880,7 @@ namespace sketch::commands
         scene.style = model.style;
         scene.shadows = model.shadows;
         scene.fog = model.fog;
+        scene.axes = model.axes;
         for (const Id l : model.layers.ids())
             if (!model.layers[l].visible)
                 scene.hiddenLayers.push_back(l);
@@ -692,6 +903,8 @@ namespace sketch::commands
             if (scene.keepsLayers)
                 for (const Id l : model.layers.ids())
                     model.layers[l].visible = std::ranges::find(scene.hiddenLayers, l) == scene.hiddenLayers.end();
+            if (scene.keepsAxes)
+                model.axes = scene.axes;
             if (!scene.keepsSections)
                 return;
             const auto& now = model.root().sections;

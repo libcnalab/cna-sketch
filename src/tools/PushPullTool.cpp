@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "tools/PushPullTool.hpp"
 
+#include "core/Edit.hpp"
+
 namespace sketch
 {
     void PushPullTool::prepare(Inference::Request& request) const
@@ -40,7 +42,7 @@ namespace sketch
     void PushPullTool::preview()
     {
         if (std::abs(by_ / scale_) > TOLERANCE)
-            editor_.document.mesh().pushPull(face_, by_ / scale_, keepStart_);
+            (void)pushPull(editor_.document, face_, by_ / scale_, keepStart_);
     }
 
     bool PushPullTool::take(Id face, Vec3 at)
@@ -181,7 +183,7 @@ namespace sketch
         const Mesh& mesh = editor_.document.activeContent().mesh;
         if (hovered_ == NONE || !mesh.faces.has(hovered_))
             return;
-        std::vector<Vec3> triangles = mesh.triangles(hovered_);
+        std::vector<Vec3> triangles = editor_.shapes().corners(editor_.document.model(), editor_.document.activeContent(), hovered_);
         const Transform world = editor_.document.activeTransform();
         for (Vec3& p : triangles)
             p = world.point(p);

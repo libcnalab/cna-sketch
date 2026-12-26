@@ -6,6 +6,7 @@
 #include "tools/PushPullTool.hpp"
 #include "tools/SelectTools.hpp"
 #include "tools/ShapeTools.hpp"
+#include "tools/SolidTools.hpp"
 #include "tools/TransformTools.hpp"
 #include "tools/ViewTools.hpp"
 
@@ -42,6 +43,13 @@ namespace sketch
         case ToolKind::Dimension: return std::make_unique<DimensionTool>(editor);
         case ToolKind::Text: return std::make_unique<TextTool>(editor);
         case ToolKind::SectionPlane: return std::make_unique<SectionTool>(editor);
+        case ToolKind::Axes: return std::make_unique<AxesTool>(editor);
+        case ToolKind::OuterShell:
+        case ToolKind::Intersect:
+        case ToolKind::Union:
+        case ToolKind::Subtract:
+        case ToolKind::Trim:
+        case ToolKind::Split: return std::make_unique<SolidTool>(editor, *operationOf(kind));
         }
         throw std::logic_error("There is no such tool");
     }

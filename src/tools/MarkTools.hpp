@@ -103,7 +103,7 @@ namespace sketch
         PlaceTool(Editor& editor, commands::Clip clip, std::string name);
         void cancel() override;
         bool key(Key key, bool pressed, Modifiers modifiers) override;
-        [[nodiscard]] std::string status() const override { return "Click where it goes. Esc = put it away."; }
+        [[nodiscard]] std::string status() const override { return sticky() != nullptr ? "Click the face on which it goes. Esc = put it away." : "Click where it goes. Esc = put it away."; }
         [[nodiscard]] Cursor cursor() const override { return Cursor::Move; }
 
     protected:
@@ -112,8 +112,13 @@ namespace sketch
         void beforeSnap() override;
 
     private:
+        /// The component that is held, if it is one that sticks to faces.
+        [[nodiscard]] const Instance* sticky() const;
+        /// Where the face under the mouse looks to, if something of that kind sticks to it.
+        [[nodiscard]] std::optional<Vec3> normalUnder(Definition::Glue glue);
         commands::Clip clip_;
         std::string name_;
+        std::optional<Plane> on_;
         Vec3 grip_;          ///< the point of the content that is at the mouse
         bool isRunning_ = false, isDone_ = false;
         Selection put_;

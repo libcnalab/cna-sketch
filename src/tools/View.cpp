@@ -8,16 +8,20 @@ namespace sketch
 {
     // ---- shapes ------------------------------------------------------------------------------------
 
-    const Shape& Shapes::of(const Definition& definition)
+    const Shape& Shapes::of(const Model& model, const Definition& definition)
     {
-        auto& kept = shapes_[definition.stamp];
+        auto& kept = shapes_[stampWithOpenings(model, definition)];
         if (kept)
             return *kept;
         kept = std::make_unique<Shape>();
         const Mesh& mesh = definition.mesh;
+        const auto cut = cutFaces(model, definition);
         for (const Id f : mesh.faces.ids())
         {
-            auto& face = kept->faces.emplace_back(Shape::FaceShape{f, mesh.faces[f].plane, mesh.faceBounds(f), mesh.triangles(f)});
+            const auto pieces = cut.find(f);
+            const bool isCut = pieces != cut.end();
+            const Plane& plane = mesh.faces[f].plane;
+            auto& face = kept->faces.emplace_back(Shape::FaceShape{f, plane, mesh.faceBounds(f), isCut ? trianglesOf(pieces->second, plane) : mesh.triangles(f), isCut});
             kept->box.add(face.box);
         }
         for (const Id e : mesh.edges.ids())
@@ -36,11 +40,13 @@ namespace sketch
         return *kept;
     }
 
+    const std::vector<Vec3>& Shapes::corners(const Model& model, const Definition& definition, Id face) { return of(model, definition).face(face).corners; }
+
     void Shapes::sweep(const Model& model)
     {
         std::unordered_set<std::uint64_t> used;
         for (const Id d : model.definitions.ids())
-            used.insert(model.definition(d).stamp);
+            used.insert(stampWithOpenings(model, model.definition(d)));
         std::erase_if(shapes_, [&](const auto& item) { return !used.contains(item.first); });
     }
 

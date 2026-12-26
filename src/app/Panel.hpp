@@ -89,6 +89,9 @@ namespace sketch::app
         std::shared_ptr<int> alive_ = std::make_shared<int>(0);
     };
 
+    /// The faces to which a component sticks, as Definition::Glue counts them.
+    inline const std::vector<std::string> GLUE_NAMES{"None", "Any face", "Horizontal faces", "Vertical faces", "Sloped faces"};
+
     enum class PanelKind { EntityInfo, Materials, Components, Layers, Outliner, Scenes, Styles, Shadows, Fog, SoftenEdges, ModelInfo };
     [[nodiscard]] std::unique_ptr<Panel> makePanel(PanelKind kind, Context& context);
     [[nodiscard]] std::unique_ptr<Panel> makeMaterials(Context& context);

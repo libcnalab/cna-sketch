@@ -20,7 +20,7 @@ namespace sketch::app
     [[nodiscard]] std::shared_ptr<HBox> line(std::vector<std::shared_ptr<Node>> parts);
     [[nodiscard]] std::shared_ptr<Label> note(const std::string& text);
     /// Asks for a picture. @return its name and bytes; nothing if the user does not want to or it cannot be read
-    [[nodiscard]] std::optional<std::pair<std::string, Bytes>> choosePicture(Context& context, stage::Window* owner);
+    [[nodiscard]] std::optional<std::pair<std::string, Bytes>> choosePicture(Context& context);
 
     /// A panel with collections to choose from: what is in the model, what comes with the program, and directories of the
     /// user. Above is what is chosen, below are pages, of which the first shows a collection.

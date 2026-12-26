@@ -13,14 +13,17 @@ a trademark of its owner, who has nothing to do with this program.
 - **Changing**: push/pull, follow me, offset, move, rotate, scale, eraser, copies in rows (`5x`, `/5`), 100 steps of undo.
 - **Exact dimensions**: type a number at any time; it stands in the box at the lower right and Enter takes it. Units per number (`2.5m`,
   `6'4 1/2"`), absolute (`[1,2,3]`) and relative (`<1,2,3>`) points.
+- **Solids**: outer shell, union, intersect, subtract, trim and split of solid groups; edges where faces meet; volumes.
 - **Organising**: groups, components, layers, outliner, hidden and locked parts, entity info.
 - **Materials**: more than 500 colors and textures in 19 collections and one's own collections, a color wheel and HLS, HSB, RGB, textures in other colors,
   opacity, taking colors from the model or the view; textures are moved, turned, stretched and fitted on a face.
-- **Components**: doors, windows, furniture, plants and more to place, one's own collections, statistics, replacing one by another.
+- **Components**: doors, windows, furniture, plants and more to place, one's own collections, statistics, replacing one by another. Doors and windows
+  stick to the wall, slide along it and cut their opening into it.
 - **Styles**: 40 and more to choose from, all their parts to edit, watermarks, mixing one style out of several.
 - **Looking**: shadows of the sun at any place and time, fog,
   section planes, scenes with animated transitions, walking and looking around.
-- **Measuring**: tape measure, protractor, guides, dimensions, texts.
+- **Exporting**: pictures (PNG, in any size, also with a transparent background), Wavefront OBJ, glTF.
+- **Measuring**: axes that can be placed anywhere, tape measure, protractor, guides, dimensions, texts.
 
 What is missing compared with SketchUp 8 is listed in [docs/STATUS.md](docs/STATUS.md).
 

@@ -18,6 +18,7 @@
 #include "core/File.hpp"
 #include "core/Image.hpp"
 #include "core/Library.hpp"
+#include "core/Openings.hpp"
 #include "core/Sun.hpp"
 
 namespace sketch::app
@@ -168,7 +169,7 @@ namespace sketch::app
                 {
                     double area = 0;
                     for (const Id f : faces)
-                        area += d.mesh.area(f);
+                        area += areaOf(model(), d, f);
                     box->getChildren().add(row("Area", std::make_shared<Label>(formatArea(area, units))));
                     const auto side = [&](const char* label, bool back) {
                         const FaceLook& look = d.mesh.faces[*faces.begin()].look;
@@ -385,7 +386,7 @@ namespace sketch::app
                 std::ostringstream text;
                 text << chosen_ << ' ' << model().sceneSeconds << ' ' << model().sceneDelay;
                 for (const auto& s : model().scenes)
-                    text << '|' << s.name << '/' << s.description << s.inAnimation << s.keepsCamera << s.keepsStyle << s.keepsShadows << s.keepsLayers << s.keepsSections;
+                    text << '|' << s.name << '/' << s.description << s.inAnimation << s.keepsCamera << s.keepsStyle << s.keepsShadows << s.keepsLayers << s.keepsSections << s.keepsAxes;
                 return text.str();
             }
             std::shared_ptr<Node> build() override
@@ -446,6 +447,7 @@ namespace sketch::app
                     flag("Shadows", &Scene::keepsShadows);
                     flag("Visible layers", &Scene::keepsLayers);
                     flag("Active section plane", &Scene::keepsSections);
+                    flag("Axes", &Scene::keepsAxes);
                 }
                 box->getChildren().add(heading("Animation"));
                 const auto seconds = [&](const char* label, double Model::*member) {
