@@ -47,7 +47,25 @@ namespace sketch::app
         [[nodiscard]] std::shared_ptr<Node> textButton();
         [[nodiscard]] std::shared_ptr<Node> extentsButton();
         [[nodiscard]] std::shared_ptr<Menu> barsMenu();
-        static void showBar(const std::shared_ptr<Node>& bar, bool shown);
+        enum class Dock { Top, Left, Right };
+        struct Bar
+        {
+            std::string name;
+            std::vector<std::shared_ptr<Node>> items; ///< an empty one is a line between two groups
+            std::shared_ptr<Pane> box;
+            Dock dock = Dock::Top;
+            double rank = 0; ///< orders the bars of one dock
+            bool isColumn = false; ///< stands at the left or right only
+            bool isShown = false;
+        };
+        /// Puts every bar where it belongs.
+        void arrangeBars();
+        [[nodiscard]] std::shared_ptr<Pane> dockOf(Dock dock) const { return dock == Dock::Top ? topDock_ : dock == Dock::Left ? leftDock_ : rightDock_; }
+        /// What is dragged at the handle of a bar.
+        [[nodiscard]] std::shared_ptr<Node> handleOf(std::size_t bar, bool upright);
+        void dragBar(std::size_t bar, double sceneX, double sceneY);
+        void dropBar(std::size_t bar);
+        void keepBars() const;
         void showLayers();
         /// @}
         [[nodiscard]] std::shared_ptr<Node> buildStatus();
@@ -125,7 +143,10 @@ namespace sketch::app
         std::shared_ptr<Viewport> viewport_;
         std::unique_ptr<Exports> exports_;
         std::shared_ptr<VBox> top_;
-        std::vector<std::pair<std::string, std::shared_ptr<Node>>> bars_;
+        std::vector<Bar> bars_; ///< in the order of the menu
+        std::shared_ptr<Pane> topDock_, leftDock_, rightDock_;
+        std::shared_ptr<Region> mark_; ///< where the bar will be that is dragged
+        std::optional<std::pair<Dock, double>> target_;
         std::shared_ptr<ComboBox<std::string>> layerBox_;
         std::vector<std::string> layerNames_;
         std::vector<Id> layerIds_;

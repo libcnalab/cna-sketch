@@ -28,7 +28,7 @@ SketchUp 8; the lists below say what is missing.
   click offers for faces, edges and curves; two-point perspective, areas, templates, section planes on a face,
   the pages of Model Info, choosing shortcuts.
 - By eye: writing and changing texts in the view, dimensions of edges and circles, their following a push/pull, places of their numbers,
-  Entity Info of a circle, turning a group with the crosses of Move.
+  Entity Info of a circle, turning a group with the crosses of Move, moving tool bars.
 - Only by tests: Create Group from Slice, dividing edges, Reset Scale, Reset Skew, another radius or number of segments for a curve,
   dimensions of arcs, changing a dimension from radius to diameter,
   hiding texts, dimensions, guides and section planes; From Contours, Drape, Add Detail, Flip Edge; OBJ files from other programs than this one were not tried but for small ones
@@ -43,7 +43,7 @@ Left out of 1.0 although it belongs to its subjects:
 
 - textures that are projected, the pins that bend a texture into perspective, and editing a picture in another program
 - shadows of components that face the camera as if they faced the sun
-- tool bars that can be moved to another place; printing; what a menu entry does as a sentence in the status line
+- what a menu entry does as a sentence in the status line
 
 Known limits of what is new:
 

@@ -31,7 +31,8 @@ a trademark of its owner, who has nothing to do with this program.
 - **Measuring**: axes that can be placed anywhere, tape measure, protractor, guides, dimensions that follow what they measure, radius and
   diameter, texts.
 
-A new window has one tool bar with what one needs first; the others are in View > Toolbars.
+A new window has one tool bar with what one needs first; the others are in View > Toolbars. At its handle a bar is
+dragged to another place at the top, at the left or at the right.
 
 What is missing compared with SketchUp 8 is listed in [docs/STATUS.md](docs/STATUS.md).
 
