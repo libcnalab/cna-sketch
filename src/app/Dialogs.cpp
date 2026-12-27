@@ -161,10 +161,10 @@ namespace sketch::app::dialogs
         }
     }
 
-    std::optional<imports::ObjOptions> askObj(stage::Window& owner)
+    std::optional<imports::ObjOptions> askObj(stage::Window& owner, const std::string& title, bool& up)
     {
         static int unit = 2;
-        static bool up = true, merge = true;
+        static bool merge = true;
         std::vector<std::string> names;
         for (const auto& one : units())
             names.push_back(one.first);
@@ -172,7 +172,7 @@ namespace sketch::app::dialogs
         auto yUp = option("Y is up", up), merged = option("Join the pieces of flat surfaces", merge);
         auto box = std::make_shared<VBox>(8);
         box->getChildren().addAll(std::make_shared<Label>("The file does not say in what it is measured."), line("Units", units_), yUp, merged);
-        if (!ask(owner, "Import Wavefront OBJ", box))
+        if (!ask(owner, title, box))
             return std::nullopt;
         unit = chosenIn(*units_);
         up = yUp->isSelected();

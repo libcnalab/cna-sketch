@@ -71,29 +71,7 @@ namespace sketch::imports
             {
                 parts_.emplace_back();
                 eachLine(data, [&](std::string_view line) { take(line); });
-                std::erase_if(parts_, [](const Part& part) { return part.mesh.empty(); });
-                if (parts_.empty())
-                    throw std::runtime_error("There are no faces and no lines in this file.");
-                Definition root;
-                root.kind = Definition::Kind::Model;
-                for (Part& part : parts_)
-                {
-                    finish(part);
-                    result_.faces += part.mesh.faces.size();
-                    if (parts_.size() == 1)
-                    {
-                        root.mesh = std::move(part.mesh);
-                        break;
-                    }
-                    Definition group;
-                    group.kind = Definition::Kind::Group;
-                    group.name = part.name.empty() ? "Group" : part.name;
-                    group.mesh = std::move(part.mesh);
-                    Instance one;
-                    one.definition = result_.model.definitions.add(std::make_shared<const Definition>(std::move(group)));
-                    root.instances.add(one);
-                }
-                result_.model.definitions[Model::ROOT] = std::make_shared<const Definition>(std::move(root));
+                groups();
                 return std::move(result_);
             }
 

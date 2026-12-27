@@ -223,7 +223,7 @@ namespace sketch::app
                 return;
             }
             const Bytes data = file::readBytes(*path);
-            if (extension != ".obj" && extension != ".dae")
+            if (extension != ".obj" && extension != ".3ds" && extension != ".dae")
             {
                 if (!decodeImage(data))
                     throw std::runtime_error("It is no picture that can be read.");
@@ -237,7 +237,8 @@ namespace sketch::app
                 return;
             }
             // COLLADA says itself in what it is measured.
-            const auto options = extension == ".dae" ? imports::ObjOptions{} : dialogs::askObj(stage_);
+            static bool objUp = true, threeUp = false;
+            const auto options = extension == ".dae" ? imports::ObjOptions{} : extension == ".3ds" ? dialogs::askObj(stage_, "Import 3DS", threeUp) : dialogs::askObj(stage_, "Import Wavefront OBJ", objUp);
             viewport_->requestFocus();
             if (!options)
                 return;
@@ -255,7 +256,7 @@ namespace sketch::app
                     return std::nullopt;
                 }
             };
-            const imports::Imported read = extension == ".dae" ? imports::fromCollada(data, options->merge, fileBeside) : imports::fromObj(data, *options, fileBeside);
+            const imports::Imported read = extension == ".dae" ? imports::fromCollada(data, options->merge, fileBeside) : extension == ".3ds" ? imports::from3ds(data, *options, fileBeside) : imports::fromObj(data, *options, fileBeside);
             Document& document = editor_.document;
             const commands::Clip clip = commands::clipOf(read.model, name);
             document.begin("Import");

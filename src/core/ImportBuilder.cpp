@@ -191,6 +191,33 @@ namespace sketch::imports
         return materials_[name] = result_.model.materials.add(std::move(made));
     }
 
+    void Builder::groups()
+    {
+        std::erase_if(parts_, [](const Part& part) { return part.mesh.empty(); });
+        if (parts_.empty())
+            throw std::runtime_error("There are no faces and no lines in this file.");
+        Definition root;
+        root.kind = Definition::Kind::Model;
+        for (Part& part : parts_)
+        {
+            finish(part);
+            result_.faces += part.mesh.faces.size();
+            if (parts_.size() == 1)
+            {
+                root.mesh = std::move(part.mesh);
+                break;
+            }
+            Definition group;
+            group.kind = Definition::Kind::Group;
+            group.name = part.name.empty() ? "Group" : part.name;
+            group.mesh = std::move(part.mesh);
+            Instance one;
+            one.definition = result_.model.definitions.add(std::make_shared<const Definition>(std::move(group)));
+            root.instances.add(one);
+        }
+        result_.model.definitions[Model::ROOT] = std::make_shared<const Definition>(std::move(root));
+    }
+
     std::optional<Bytes> Builder::file(const std::string& name)
     {
         auto data = beside_ ? beside_(name) : std::nullopt;
@@ -275,7 +302,7 @@ namespace sketch::imports
                 const auto x = at(m, v), y = at(n, v);
                 return x && y && dot(*x, *y) > 0.9999;
             };
-            const bool round = m.normals.empty() || n.normals.empty() ? m.smoothing != 0 && m.smoothing == n.smoothing && turn > 0.5 : alike(edge.a) && alike(edge.b);
+            const bool round = m.normals.empty() || n.normals.empty() ? (manySmoothings_ ? (m.smoothing & n.smoothing) != 0 : m.smoothing != 0 && m.smoothing == n.smoothing) && turn > 0.5 : alike(edge.a) && alike(edge.b);
             edge.soft = edge.smooth = round;
         }
         join(mesh, inside);

@@ -2,6 +2,7 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <cstring>
 
 #include "Hand.hpp"
 #include "core/Commands.hpp"
@@ -382,6 +383,84 @@ TEST(Collada, DamagedFilesAreRefused)
             const auto all = readCollada(broken);
             for (const Id d : all.model.definitions.ids())
                 EXPECT_TRUE(all.model.definition(d).mesh.problems().empty());
+        }
+        catch (const std::runtime_error&)
+        {
+        }
+    }
+}
+
+namespace
+{
+    /// Pieces of a 3DS file.
+    std::string word(unsigned v) { return {static_cast<char>(v & 255), static_cast<char>(v >> 8 & 255)}; }
+    std::string real(float v)
+    {
+        std::string all(4, '\0');
+        std::memcpy(all.data(), &v, 4);
+        return all;
+    }
+    std::string chunk(unsigned kind, const std::string& content) { return word(kind) + word(static_cast<unsigned>(content.size() + 6)) + word(static_cast<unsigned>((content.size() + 6) >> 16)) + content; }
+    const std::string ZERO(1, '\0');
+    std::string threeDs()
+    {
+        // A tent: two slopes that are smooth to each other, a front that is not; the first slope is painted.
+        std::string places = word(6), faces = word(5), smoothing;
+        for (const auto& p : {Vec3{0, 0, 0}, {4, 0, 0}, {2, 0, 0.5}, {0, 3, 0}, {4, 3, 0}, {2, 3, 0.5}})
+            places += real(static_cast<float>(p.x)) + real(static_cast<float>(p.y)) + real(static_cast<float>(p.z));
+        for (const auto& f : {std::array{0U, 2U, 5U}, {0U, 5U, 3U}, {1U, 4U, 5U}, {1U, 5U, 2U}, {0U, 1U, 2U}})
+            faces += word(f[0]) + word(f[1]) + word(f[2]) + word(7);
+        for (const unsigned s : {1U, 1U, 3U, 3U, 4U})
+            smoothing += word(s) + word(0);
+        const std::string mesh = chunk(0x4110, places) + chunk(0x4120, faces + chunk(0x4130, "Paint" + ZERO + word(2) + word(0) + word(1)) + chunk(0x4150, smoothing));
+        const std::string paint = chunk(0xAFFF, chunk(0xA000, "Paint" + ZERO) + chunk(0xA020, chunk(0x0011, "\x10\x20\x30")) + chunk(0xA050, chunk(0x0030, word(25))));
+        return chunk(0x4D4D, chunk(0x0002, word(3) + word(0)) + chunk(0x3D3D, chunk(0x4000, "Tent" + ZERO + chunk(0x4100, mesh)) + paint));
+    }
+    imports::Imported read3ds(const std::string& file)
+    {
+        return imports::from3ds(bytes(file), {1000, false, true}, [](const std::string&) -> std::optional<Bytes> { return std::nullopt; });
+    }
+}
+
+TEST(Import3ds, ATent)
+{
+    const auto all = read3ds(threeDs());
+    const Mesh& mesh = all.model.root().mesh;
+    EXPECT_TRUE(mesh.problems().empty());
+    ASSERT_EQ(mesh.faces.size(), 3U);
+    const Box box = extentOf(all.model);
+    EXPECT_NEAR(length(box.high - Vec3{4000, 3000, 500}), 0, 1e-3);
+    ASSERT_EQ(all.model.materials.size(), 1U);
+    const Id paint = all.model.findMaterial("Paint");
+    ASSERT_NE(paint, NONE);
+    EXPECT_EQ(all.model.materials[paint].color, (Color{16, 32, 48, 191}));
+    std::size_t soft = 0, painted = 0;
+    for (const Id e : mesh.edges.ids())
+        soft += mesh.edges[e].soft ? 1U : 0U;
+    for (const Id f : mesh.faces.ids())
+        painted += mesh.faces[f].look.front == paint ? 1U : 0U;
+    EXPECT_EQ(soft, 1U) << "the ridge";
+    EXPECT_EQ(painted, 1U);
+}
+
+TEST(Import3ds, DamagedFilesAreRefused)
+{
+    EXPECT_THROW((void)read3ds(""), std::runtime_error);
+    EXPECT_THROW((void)read3ds("solid cube"), std::runtime_error);
+    EXPECT_THROW((void)read3ds(chunk(0x4D4D, "")), std::runtime_error);
+    const std::string whole = threeDs();
+    unsigned seed = 3;
+    for (std::size_t i = 0; i < 2000; ++i)
+    {
+        std::string broken = i < whole.size() ? whole.substr(0, i) : whole;
+        for (int k = 0; i >= whole.size() && k < 3; ++k)
+        {
+            seed = seed * 1103515245U + 12345U;
+            broken[(seed >> 8) % broken.size()] = static_cast<char>(seed >> 20);
+        }
+        try
+        {
+            EXPECT_TRUE(read3ds(broken).model.root().mesh.problems().empty());
         }
         catch (const std::runtime_error&)
         {

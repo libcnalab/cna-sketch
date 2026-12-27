@@ -25,6 +25,9 @@ namespace sketch::imports
     /// @param beside reads a file that the first one names: the materials, a texture
     [[nodiscard]] Imported fromObj(const Bytes& data, const ObjOptions& options, const std::function<std::optional<Bytes>(const std::string& name)>& beside);
 
+    /// 3D Studio (.3ds), in which the third axis usually points up. Its objects stand where the file has their corners; cameras, lights and movement
+    /// are left out.
+    [[nodiscard]] Imported from3ds(const Bytes& data, const ObjOptions& options, const std::function<std::optional<Bytes>(const std::string& name)>& beside);
     /// COLLADA (.dae), which says itself in what it is measured and which axis points up. What is used several times becomes a component.
     /// Cameras, lights, animation, skins and shapes other than polygons are left out.
     /// @param merge pieces of one flat surface become one face

@@ -14,7 +14,7 @@ SketchUp 8; the lists below say what is missing.
 
 ## How it was tested
 
-- 298 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
+- 300 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
 - By eye, in a private X server with software OpenGL (`tools/run_in_window.sh`): drawing and typed dimensions, most tools, all panels, styles,
   shadows, fog, sections, scenes and their animation, components, opening and saving.
 - By eye, for Materials, Components and Styles: choosing and applying from the library, the color wheel, tinted textures, opacity, both ways of
@@ -56,13 +56,14 @@ SketchUp 8; the lists below say what is missing.
 - By eye and by tests: Soften Edges shows at once what it does, as one step for Undo, also inside of groups; Undo leaves selected what is still there.
 - By tests: Scale Definition. By eye: Save As and Reload in the menu of a component.
 - By eye and by tests: Layers: several at once with Ctrl or Shift, shown, hidden and deleted together; a new one is given its name at once.
-- By eye and by tests: Scenes: several at once with Ctrl or Shift, changed, updated and deleted together; what they take over is asked for. By eye: Rename Scene is not tried yet.
+- By eye and by tests: Scenes: several at once with Ctrl or Shift, changed, updated and deleted together; what they take over is asked for.
 - By eye: the Outliner: several entries at once with Ctrl or Shift, its menu, Rename.
 - By tests and by eye: texts and dimensions can each have their own font, size, color and ends; by tests only: dimensions too short or too flat to be read are hidden.
 - By eye: Preferences > Files, folders where the choosing of files begins (tried with Models only).
 - By tests and by eye: radius and diameter dimensions go with a circle or an arc that gets another shape; freehand, polygons, arcs and their ends moved in the window.
 - By tests and by eye: COLLADA is written and read. SketchUp 8 takes a file of this program without complaint and shows the same model with the same textures, and its own export comes in as one group with
   its component; the files are valid by the schema of COLLADA 1.4.1. Not tried: files of other programs, more than a small model.
+- By tests and by eye: 3DS is read. A house written by Assimp looks the same here and in SketchUp 8, where its colors are missing. Not tried: textures of a 3DS file, files of other programs.
 - By tests and by eye: while a menu is open, also one of a window, the status line tells what the entry under the mouse does.
 - By eye: renaming a scene from its menu, deleting two at once, a dimension that changes from radius to diameter.
 - By tests and by eye: File > Import takes pictures, as a picture that lies on a face or the ground and goes with it, or as the texture of a face; by eye alone: as a photograph, the menu of a picture, exporting and reloading it, Ctrl while placing; not tried in the window: the arrow keys while placing.
@@ -95,7 +96,7 @@ SketchUp 8; the lists below say what is missing.
 
 ## Missing compared with SketchUp 8
 
-- import of 3DS and terrain (DEM); DXF, DWG and the other formats of SketchUp Pro
+- import of terrain (DEM); DXF, DWG and the other formats of SketchUp Pro
 - Generate Report
 
 Left out on purpose: `.skp`, Google Earth, 3D Warehouse, Building Maker, places on a map and Photo Textures, LayOut, Ruby, dynamic components,
@@ -115,6 +116,7 @@ Known limits of what is new:
 - Two-point perspective ends when the view is turned.
 - 3D text uses the fonts that are installed. Fonts are not kept in the file: the letters are faces like others.
 - Import reads faces, lines, materials, textures, groups and smooth edges of OBJ. Curved surfaces (`curv`, `surf`) are left out.
+- Of 3DS files the meshes and materials are read; no cameras, lights, movement or hierarchy.
 - COLLADA says nothing of layers, guides, texts and scenes, so they are not written. Read are polygons, lines, places, materials and textures; no cameras, lights, animation, skins or splines.
 - Ground is worked on along the blue axis. Smoove, Add Detail and Flip Edge work in the group that is open, Stamp and Drape also from outside.
 - A stamp has to lie wholly over the ground. Holes in what is stamped are filled.

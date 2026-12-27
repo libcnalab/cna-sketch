@@ -54,6 +54,8 @@ namespace sketch::imports
         Id materialOf(const std::string& name);
         std::optional<Bytes> file(const std::string& name);
         void texture(Material& material, const std::string& name);
+        /// Finishes all parts and makes the model of them: each is a group, a single one is the model itself.
+        void groups();
         /// When everything is in it: joins the pieces of flat surfaces and finds the soft edges.
         void finish(Part& part) const;
 
@@ -66,6 +68,7 @@ namespace sketch::imports
         std::map<std::string, Id> materials_;
         Id material_ = NONE;
         int smoothing_ = 0;
+        bool manySmoothings_ = false; ///< each bit is a group of its own, and a face may be in several
 
     private:
         void add(const std::vector<Corner>& corners, const std::vector<Id>& loop);
