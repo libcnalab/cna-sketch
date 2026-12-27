@@ -2,6 +2,7 @@
 #include <set>
 
 #include "Hand.hpp"
+#include "core/Commands.hpp"
 #include "core/File.hpp"
 #include "core/Image.hpp"
 #include "core/Library.hpp"
@@ -98,5 +99,6 @@ TEST(Library, ANewDrawingBeginsWithSomebody)
     EXPECT_NEAR(model.bounds().low.z, 0, 1);
     EXPECT_GT(model.bounds().high.z, 1600);
     EXPECT_TRUE(model.style.showGround && model.style.showSky);
+    EXPECT_FALSE(commands::isStyleChanged(model)) << "nobody has changed anything yet";
     EXPECT_TRUE(model.root().mesh.empty()) << "nothing is in the way of what is drawn";
 }

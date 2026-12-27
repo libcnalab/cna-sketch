@@ -84,6 +84,8 @@ namespace sketch::app
         [[nodiscard]] std::shared_ptr<CheckBox> check(const std::string& text, bool value, std::function<void(bool)> change);
         /// A line of text that takes effect with Enter or when the user goes elsewhere.
         [[nodiscard]] std::shared_ptr<TextField> field(const std::string& value, std::function<void(const std::string&)> change);
+        /// The same for a text of several lines, which is taken over when the field is left.
+        [[nodiscard]] std::shared_ptr<TextArea> about(const std::string& value, std::function<void(const std::string&)> change);
         [[nodiscard]] std::shared_ptr<Node> slider(double least, double most, double value, std::function<void(double)> change);
         [[nodiscard]] std::shared_ptr<Node> color(Color value, std::function<void(Color)> change);
         [[nodiscard]] std::shared_ptr<Node> choice(const std::vector<std::string>& names, int chosen, std::function<void(int)> change);

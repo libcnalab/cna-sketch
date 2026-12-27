@@ -151,10 +151,18 @@ namespace sketch::library
 
             const Style base;
             add(usual, "Default", "White faces, light gray backs and a sky", base);
+            Style s = base;
+            s.sky = {118, 192, 244, 255};
+            s.background = {222, 236, 247, 255};
+            s.ground = {155, 188, 146, 255};
+            s.showGround = true;
+            s.profiles = false;
+            s.back = {172, 178, 208, 255};
+            add(usual, "Outdoors", "White faces with bluish backs, thin edges, a sky and a green ground", s);
             Style plain = base;
             plain.showSky = false;
             add(usual, "Plain White", "Like Default, on white", plain);
-            Style s = base;
+            s = base;
             s.showGround = true;
             s.sky = {142, 184, 226, 255};
             s.ground = {168, 176, 148, 255};

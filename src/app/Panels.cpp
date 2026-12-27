@@ -559,7 +559,7 @@ namespace sketch::app
                                                    if (!text.empty())
                                                        edit([&](Scene& s) { s.name = text; });
                                                })));
-                    box->getChildren().add(row("Description", field(scene.description, [edit](const std::string& text) { edit([&](Scene& s) { s.description = text; }); })));
+                    box->getChildren().add(row("Description", about(scene.description, [edit](const std::string& text) { edit([&](Scene& s) { s.description = text; }); })));
                     const auto flag = [&](const char* text, bool Scene::*member) { box->getChildren().add(check(text, scene.*member, [edit, member](bool on) { edit([&](Scene& s) { s.*member = on; }); })); };
                     flag("Include in animation", &Scene::inAnimation);
                     box->getChildren().add(heading("Properties to keep"));
@@ -968,7 +968,7 @@ namespace sketch::app
             {
                 box.getChildren().add(heading("General"));
                 box.getChildren().add(row("Title", field(model().title, [this](const std::string& text) { change("Title", [&](Model& m) { m.title = text; }); })));
-                box.getChildren().add(row("Description", field(model().description, [this](const std::string& text) { change("Description", [&](Model& m) { m.description = text; }); })));
+                box.getChildren().add(row("Description", about(model().description, [this](const std::string& text) { change("Description", [&](Model& m) { m.description = text; }); })));
                 const auto path = context_.file();
                 std::error_code none;
                 const auto size = path.empty() ? 0 : std::filesystem::file_size(path, none);

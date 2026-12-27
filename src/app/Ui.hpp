@@ -25,6 +25,7 @@
 #include "CNAUI/scene/control/MenuItem.hpp"
 #include "CNAUI/scene/control/Separator.hpp"
 #include "CNAUI/scene/control/SeparatorMenuItem.hpp"
+#include "CNAUI/scene/control/TextArea.hpp"
 #include "CNAUI/scene/control/TextField.hpp"
 #include "CNAUI/scene/control/ToggleButton.hpp"
 #include "CNAUI/scene/control/ToolBar.hpp"

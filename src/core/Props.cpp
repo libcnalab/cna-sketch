@@ -584,13 +584,10 @@ namespace sketch::library
     {
         Document document;
         document.begin("Start");
-        Style& style = document.change().style;
-        style.sky = {118, 192, 244, 255};
-        style.background = {222, 236, 247, 255};
-        style.ground = {155, 188, 146, 255};
-        style.showGround = true;
-        style.profiles = false;
-        style.back = {172, 178, 208, 255};
+        const auto outdoors = std::ranges::find(styles(), "Outdoors", [](const StyleEntry& entry) { return std::string(entry.name); });
+        Model& model = document.change();
+        model.style = outdoors->style;
+        model.styles = {{outdoors->name, outdoors->description, outdoors->style}};
         (void)commands::insert(document, commands::clipOf(person(), "Standing Person"), Transform::translation({420, 420, 0}));
         document.commit();
         return document.model();

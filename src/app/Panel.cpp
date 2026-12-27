@@ -266,6 +266,24 @@ namespace sketch::app
         return line;
     }
 
+    std::shared_ptr<TextArea> Panel::about(const std::string& value, std::function<void(const std::string&)> change)
+    {
+        auto text = std::make_shared<TextArea>(value);
+        text->setPromptText("Description");
+        text->setWrapText(true);
+        text->setPrefColumnCount(8);
+        text->setPrefRowCount(2);
+        text->setMinHeight(50);
+        text->setPrefHeight(50);
+        text->focusedProperty().addListener([text = text.get(), last = value, change = std::move(change)](const auto&, const bool&, const bool& focused) mutable {
+            if (focused || text->getText() == last)
+                return;
+            last = text->getText();
+            change(last);
+        });
+        return text;
+    }
+
     std::shared_ptr<Node> Panel::slider(double least, double most, double value, std::function<void(double)> change)
     {
         auto line = std::make_shared<Slider>(least, most, std::clamp(value, least, most));

@@ -60,9 +60,7 @@ namespace sketch::app
                 const NamedStyle now = active();
                 auto right = std::make_shared<VBox>(6);
                 right->getChildren().add(field(now.name, [this](const std::string& text) { run([&] { commands::renameStyle(document(), model().activeStyle, text, active().description); }); }));
-                auto about = field(now.description, [this](const std::string& text) { run([&] { commands::renameStyle(document(), model().activeStyle, active().name, text); }); });
-                about->setPromptText("Description");
-                right->getChildren().add(about);
+                right->getChildren().add(about(now.description, [this](const std::string& text) { run([&] { commands::renameStyle(document(), model().activeStyle, active().name, text); }); }));
                 auto update = tool(Icon::Update, "Update the style with the changes", [this] { run([&] { commands::updateStyle(document()); }); }, changed);
                 auto create = tool(Icon::Create, "Create a new style from what is shown", [this] { run([&] { commands::createStyle(document()); }); });
                 auto state = std::make_shared<Label>(changed ? "Changed" : "");

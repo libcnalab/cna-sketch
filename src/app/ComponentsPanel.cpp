@@ -44,21 +44,25 @@ namespace sketch::app
             std::shared_ptr<Node> header() override
             {
                 const bool inModel = isInModel();
-                const std::string name = inModel ? model().definition(chosen_).name : title_, about = inModel ? model().definition(chosen_).description : description_;
+                const std::string name = inModel ? model().definition(chosen_).name : title_, description = inModel ? model().definition(chosen_).description : description_;
                 PicturePtr picture = inModel ? pictureOf(chosen_, 76) : picture_ ? picture_ : kept("none", [] { return Image{1, 1, {255, 255, 255, 255}}; });
                 auto right = std::make_shared<VBox>(6);
-                const auto text = [&](const std::string& value, const char* prompt, bool first) {
-                    auto line = field(value, [this, first](const std::string& typed) {
-                        run([&] {
-                            if (isInModel())
-                                commands::rename(document(), chosen_, first ? typed : model().definition(chosen_).name, first ? model().definition(chosen_).description : typed);
-                        });
+                auto title = field(name, [this](const std::string& typed) {
+                    run([&] {
+                        if (isInModel())
+                            commands::rename(document(), chosen_, typed, model().definition(chosen_).description);
                     });
-                    line->setEditable(inModel);
-                    line->setPromptText(prompt);
-                    return line;
-                };
-                right->getChildren().addAll(text(name, "Name", true), text(about, "Description", false));
+                });
+                title->setPromptText("Name");
+                title->setEditable(inModel);
+                auto lines = about(description, [this](const std::string& typed) {
+                    run([&] {
+                        if (isInModel())
+                            commands::rename(document(), chosen_, model().definition(chosen_).name, typed);
+                    });
+                });
+                lines->setEditable(inModel);
+                right->getChildren().addAll(title, lines);
                 auto place = button("Place", [this] { place_(); });
                 place->setDisable(!inModel && !again_);
                 right->getChildren().add(place);
