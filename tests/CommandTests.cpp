@@ -576,6 +576,37 @@ TEST(MarkTools, PaintsBothSides)
     EXPECT_EQ(hand.editor.paint, blue);
 }
 
+TEST(MarkTools, PaintsMoreAtOnce)
+{
+    Hand hand;
+    hand.box(100, 100, 50);
+    Document& document = hand.editor.document;
+    document.begin("Beside");
+    const Mesh::Drawing drawing = hand.editor.drawing();
+    (void)document.mesh().addPath(std::vector<Vec3>{{150, 0, 0}, {200, 0, 0}, {200, 50, 0}, {150, 50, 0}}, true, drawing);
+    document.commit();
+    ASSERT_EQ(hand.mesh().faces.size(), 7U);
+    const Id red = commands::addMaterial(document, {"Red", {200, 0, 0, 255}, "", 1000, 1000}), blue = commands::addMaterial(document, {"Blue", {0, 0, 200, 255}, "", 1000, 1000});
+    hand.use(ToolKind::PaintBucket);
+    const auto count = [&](Id material) { return std::ranges::count_if(hand.mesh().faces.ids().list(), [&](Id f) { return hand.mesh().faces[f].look.front == material; }); };
+    // A red belt around the box parts its top from its bottom.
+    hand.editor.paint = red;
+    document.begin("Belt");
+    for (const Id f : document.mesh().faces.ids().list())
+        if (std::abs(document.mesh().faces[f].plane.normal.z) < 0.5)
+            document.mesh().faces[f].look.front = red;
+    document.commit();
+    hand.editor.paint = blue;
+    hand.click({50, 50, 50}, {.ctrl = true});
+    EXPECT_EQ(count(blue), 1) << "the top alone";
+    hand.editor.undo();
+    hand.click({50, 50, 50}, {.shift = true, .ctrl = true});
+    EXPECT_EQ(count(blue), 2) << "top and bottom";
+    hand.editor.undo();
+    hand.click({50, 50, 50}, {.shift = true});
+    EXPECT_EQ(count(blue), 3) << "and what lies beside it";
+}
+
 TEST(MarkTools, PaintingTellsWhyNothingIsSeen)
 {
     Hand hand;

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 #include <utility>
 
 namespace sketch
@@ -15,7 +16,7 @@ namespace sketch
     {
         if (!editor_.hasPaint())
             return "Choose a material in the window Materials, then click what to paint. Alt = take a material from the model.";
-        return "Click what to paint. Ctrl = everything connected with the same material, Shift = everything with it, Alt = take a material from the model.";
+        return "Click what to paint. Ctrl = all around with the same material, Shift = everything with it, both = all of this body with it, Alt = take a material from the model.";
     }
 
     std::optional<PaintTool::Aim> PaintTool::aim(Vec2 pixel)
@@ -61,7 +62,24 @@ namespace sketch
             some = editor_.document.selection();
         if (target->entity.kind == Entity::Kind::Face)
         {
-            if (modifiers.shift)
+            if (modifiers.shift && modifiers.ctrl)
+            {
+                // Across faces of other materials, too, but not beyond the body.
+                std::set<Id> body{target->entity.id};
+                std::vector<Id> open{target->entity.id};
+                while (!open.empty())
+                {
+                    const Id f = open.back();
+                    open.pop_back();
+                    if (materialOf(f) == target->material)
+                        some.insert({Entity::Kind::Face, f});
+                    for (const Id e : mesh.faceEdges(f))
+                        for (const Id other : mesh.edges[e].faces)
+                            if (body.insert(other).second)
+                                open.push_back(other);
+                }
+            }
+            else if (modifiers.shift)
             {
                 for (const Id f : mesh.faces.ids())
                     if (materialOf(f) == target->material)
