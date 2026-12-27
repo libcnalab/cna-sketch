@@ -511,7 +511,12 @@ TEST(Tools, WhatWasPastedCanBeMovedAtOnce)
     hand.editor.copySelection();
     hand.use(ToolKind::PushPull);
     hand.editor.paste();
+    const Selection before = hand.editor.document.selection();
+    hand.move({900, 0, 0});
+    EXPECT_EQ(hand.mesh().faces.size(), 7U);
+    EXPECT_EQ(hand.editor.document.selection(), before) << "what is still in the hand is not selected";
     hand.click({900, 0, 0});
+    EXPECT_NE(hand.editor.document.selection(), before);
     EXPECT_EQ(hand.editor.toolKind(), ToolKind::Move);
     EXPECT_EQ(hand.editor.document.selected(Entity::Kind::Face).size(), 1U);
     EXPECT_EQ(hand.mesh().faces.size(), 7U);

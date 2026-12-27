@@ -634,7 +634,6 @@ namespace sketch
         if (one != nullptr)
             for (const Entity& e : put_)
                 editor_.document.active().instances[e.id].glued = sticks;
-        editor_.document.select(put_);
     }
 
     const Instance* PlaceTool::sticky() const
@@ -677,6 +676,7 @@ namespace sketch
             return;
         isRunning_ = false;
         isDone_ = true;
+        editor_.document.select(put_); // only now: until then its own colors are seen
         editor_.document.commit();
         editor_.use(ToolKind::Move); // it is selected, and often not yet where it belongs
     }
