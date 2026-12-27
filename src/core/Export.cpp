@@ -938,8 +938,106 @@ namespace sketch::exports
             std::set<std::string> layerNames_{"0"}, blockNames_;
             int groups_ = 0;
         };
+
+        // ---- a list ------------------------------------------------------------------------------------
+
+        class ReportWriter
+        {
+        public:
+            explicit ReportWriter(const Model& model) : model_(model) {}
+
+            std::vector<File> write(const std::string& name)
+            {
+                (void)visit(Model::ROOT, {}, NONE, 0);
+                std::string text = "\xef\xbb\xbfKind,Name,Layer,Material,Quantity,Width (mm),Depth (mm),Height (mm),Area (m2),Volume (m3)\r\n";
+                for (const auto& [row, count] : rows_)
+                    text += line({row.component ? "Component" : "Group", row.name, row.layer, row.material, std::to_string(count), row.size[0], row.size[1], row.size[2], row.area, row.volume});
+                std::map<std::string, double> painted;
+                for (const auto& [material, area] : areas_)
+                    painted[nameOf(material)] += area;
+                for (const auto& [material, area] : painted)
+                    text += line({"Material", material, "", "", "", "", "", "", number(area / 1e6, 4), ""});
+                std::vector<File> files;
+                files.push_back({name + ".csv", bytesOf(text)});
+                return files;
+            }
+
+        private:
+            struct Row
+            {
+                bool component = false;
+                std::string name, layer, material;
+                std::array<std::string, 3> size;
+                std::string area, volume;
+                auto operator<=>(const Row&) const = default;
+            };
+            /// Quoted where it needs to be. What begins like a formula would be reckoned by a spreadsheet.
+            static std::string cell(const std::string& text)
+            {
+                std::string plain = !text.empty() && std::string_view("=+-@").contains(text.front()) && text.find_first_not_of("+-.0123456789") != std::string::npos ? "'" + text : text;
+                if (plain.find_first_of(",\"\r\n") == std::string::npos)
+                    return plain;
+                std::string quoted = "\"";
+                for (const char c : plain)
+                    quoted += c == '"' ? std::string("\"\"") : std::string(1, c);
+                return quoted + "\"";
+            }
+            static std::string line(const std::vector<std::string>& cells)
+            {
+                std::string text;
+                for (const std::string& one : cells)
+                    text += (&one == &cells.front() ? "" : ",") + cell(one);
+                return text + "\r\n";
+            }
+            [[nodiscard]] std::string nameOf(Id material) const { return model_.materials.has(material) ? model_.materials[material].name : "Default"; }
+
+            /// @return the area of the faces in it
+            double visit(Id definition, const Transform& at, Id around, int deep)
+            {
+                const Definition& d = model_.definition(definition);
+                double area = 0;
+                for (const Polygon& one : polygonsOf(model_, d, around, false, false))
+                {
+                    Vec3 twice;
+                    const Vec3 first = at.point(one.corners[0].at);
+                    for (std::size_t i = 1; i + 1 < one.corners.size(); ++i)
+                        twice += cross(at.point(one.corners[i].at) - first, at.point(one.corners[i + 1].at) - first);
+                    areas_[one.material] += length(twice) / 2;
+                    area += length(twice) / 2;
+                }
+                if (deep >= DEEPEST)
+                    return area;
+                for (const Id i : d.instances.ids())
+                {
+                    const Instance& one = d.instances[i];
+                    if (one.hidden || !model_.isLayerVisible(one.layer))
+                        continue;
+                    const Transform there = at * one.at;
+                    const double within = visit(one.definition, there, one.material != NONE ? one.material : around, deep + 1);
+                    area += within;
+                    const Definition& what = model_.definition(one.definition);
+                    Row row;
+                    row.component = what.kind == Definition::Kind::Component;
+                    row.name = row.component || one.name.empty() ? what.name : one.name;
+                    row.layer = model_.layers.has(one.layer) ? model_.layers[one.layer].name : "";
+                    row.material = model_.materials.has(one.material) ? nameOf(one.material) : "";
+                    if (const Box box = model_.bounds(one.definition, true); !box.isEmpty())
+                        row.size = {number((box.high.x - box.low.x) * length(there.x), 1), number((box.high.y - box.low.y) * length(there.y), 1), number((box.high.z - box.low.z) * length(there.z), 1)};
+                    row.area = number(within / 1e6, 4);
+                    if (what.instances.empty() && what.mesh.isSolid())
+                        row.volume = number(what.mesh.volume() * std::abs(there.determinant()) / 1e9, 6);
+                    ++rows_[row];
+                }
+                return area;
+            }
+
+            const Model& model_;
+            std::map<Row, int> rows_;
+            std::map<Id, double> areas_;
+        };
     }
 
+    std::vector<File> toReport(const Model& model, const std::string& name) { return ReportWriter(model).write(name); }
     std::vector<File> toDxf(const Model& model, const std::string& name, const DxfOptions& options) { return DxfWriter(model, options).write(name); }
     std::vector<File> toObj(const Model& model, const std::string& name, const ObjOptions& options) { return ObjWriter(model, options).write(name); }
     std::vector<File> toCollada(const Model& model, const std::string& name, const ColladaOptions& options) { return ColladaWriter(model, options).write(name); }

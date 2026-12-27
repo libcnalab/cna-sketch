@@ -454,3 +454,37 @@ TEST(Pdf, HasAPageAndAPicture)
     }
     EXPECT_THROW((void)pdf::write({}, {}, ""), std::runtime_error);
 }
+
+TEST(ExportReport, CountsAndMeasures)
+{
+    Hand hand;
+    hand.box(1000, 2000, 500);
+    Model model = hand.editor.document.model();
+    Definition part = model.root();
+    part.kind = Definition::Kind::Component;
+    part.name = "=Shelf, \"oak\"";
+    Material oak;
+    oak.name = "Oak";
+    const Id paint = model.materials.add(oak), made = model.definitions.add(std::make_shared<const Definition>(std::move(part)));
+    Definition root;
+    Instance one;
+    one.definition = made;
+    root.instances.add(one);
+    one.at = Transform::translation({5000, 0, 0});
+    root.instances.add(one);
+    one.at = Transform::translation({9000, 0, 0}) * Transform::scaling({}, {2, 1, 1});
+    one.material = paint;
+    root.instances.add(one);
+    one.hidden = true;
+    root.instances.add(one);
+    model.definitions[Model::ROOT] = std::make_shared<const Definition>(std::move(root));
+    const auto files = exports::toReport(model, "list");
+    ASSERT_EQ(files.size(), 1U);
+    EXPECT_EQ(files[0].name, "list.csv");
+    const std::string text(files[0].data.begin() + 3, files[0].data.end());
+    EXPECT_EQ(text, "Kind,Name,Layer,Material,Quantity,Width (mm),Depth (mm),Height (mm),Area (m2),Volume (m3)\r\n"
+                    "Component,\"'=Shelf, \"\"oak\"\"\",Layer0,,2,1000,2000,500,7,1\r\n"
+                    "Component,\"'=Shelf, \"\"oak\"\"\",Layer0,Oak,1,2000,2000,500,12,2\r\n"
+                    "Material,Default,,,,,,,14,\r\n"
+                    "Material,Oak,,,,,,,12,\r\n");
+}

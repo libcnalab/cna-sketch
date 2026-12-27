@@ -14,7 +14,7 @@ SketchUp 8; the lists below say what is missing.
 
 ## How it was tested
 
-- 320 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
+- 321 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
 - By eye, in a private X server with software OpenGL (`tools/run_in_window.sh`): drawing and typed dimensions, most tools, all panels, styles,
   shadows, fog, sections, scenes and their animation, components, opening and saving.
 - By eye, for Materials, Components and Styles: choosing and applying from the library, the color wheel, tinted textures, opacity, both ways of
@@ -64,6 +64,7 @@ SketchUp 8; the lists below say what is missing.
 - By tests and by eye: COLLADA is written and read. SketchUp 8 takes a file of this program without complaint and shows the same model with the same textures, and its own export comes in as one group with
   its component; the files are valid by the schema of COLLADA 1.4.1. Not tried: files of other programs, more than a small model.
 - By tests and by eye: 3DS is read. A house written by Assimp looks the same here and in SketchUp 8, where its colors are missing. Not tried: textures of a 3DS file, files of other programs.
+- By tests and by eye: Generate Report, a table of components, groups and materials with sizes, areas and volumes. Its columns are fixed.
 - By tests and by eye: DXF. The example house comes back whole, and Assimp reads the same size out of it. Not tried: files of CAD programs, AutoCAD itself.
 - By tests and by eye: ground from heights. A hill written for the test has the same shape here and in SketchUp 8; 1201 x 1201 heights take a few seconds. Not tried: files of a surveying office.
 - By tests and by eye: while a menu is open, also one of a window, the status line tells what the entry under the mouse does.
@@ -100,7 +101,6 @@ SketchUp 8; the lists below say what is missing.
 ## Missing compared with SketchUp 8
 
 - DWG and the other formats of SketchUp Pro but for DXF
-- Generate Report
 
 Left out on purpose: `.skp`, Google Earth, 3D Warehouse, Building Maker, places on a map and Photo Textures, LayOut, Ruby, dynamic components,
 the pages Credits, Rendering, Compatibility and OpenGL.

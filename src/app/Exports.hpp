@@ -27,6 +27,7 @@ namespace sketch::app
         void gltf(const std::filesystem::path& model);
         void collada(const std::filesystem::path& model);
         void dxf(const std::filesystem::path& model);
+        void report(const std::filesystem::path& model);
         /// A page of paper with the view, as a file or for a printer.
         void pdf(const std::filesystem::path& model);
         void print(const std::filesystem::path& model);

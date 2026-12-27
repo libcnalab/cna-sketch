@@ -25,6 +25,10 @@ namespace sketch::exports
     /// @param name of the model's file, without its ending
     [[nodiscard]] std::vector<File> toObj(const Model& model, const std::string& name, const ObjOptions& options = {});
 
+    /// A list for a spreadsheet (CSV): how often each component and group is there, how large it is, its area and, of a solid, its
+    /// volume; then the area that each material covers. Things that differ in size, layer or material are counted apart.
+    [[nodiscard]] std::vector<File> toReport(const Model& model, const std::string& name);
+
     struct GltfOptions
     {
         bool edges = false;

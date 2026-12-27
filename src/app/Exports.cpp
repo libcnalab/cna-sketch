@@ -509,6 +509,18 @@ namespace sketch::app
         });
     }
 
+    void Exports::report(const std::filesystem::path& model)
+    {
+        editor_.tool().cancel();
+        const bool only = !editor_.document.selection().empty();
+        write(only ? "Generate Report of What Is Selected" : "Generate Report", "Table", {".csv"}, model, [&](const std::filesystem::path& path) {
+            std::vector<std::pair<std::string, Bytes>> all;
+            for (auto& one : exports::toReport(content(only), utf8(path.stem())))
+                all.emplace_back(std::move(one.name), std::move(one.data));
+            return all;
+        });
+    }
+
     void Exports::dxf(const std::filesystem::path& model)
     {
         const auto& units = dialogs::units();
