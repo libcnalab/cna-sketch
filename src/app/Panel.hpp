@@ -21,6 +21,10 @@ namespace sketch::app
         std::function<void(Vec2 pixel, std::function<void(Color)>)> colorAt;
         /// The model as a picture, for a component or a thumbnail; may be empty.
         std::function<Bytes()> thumbnail;
+        /// The file of the model; empty before it has been saved.
+        std::function<std::filesystem::path()> file;
+        /// Shows the menu for what is selected, at a place on the screen.
+        std::function<void(Node& at, double x, double y)> showMenu;
     };
 
     /// A small window beside the model that shows a part of it. It is built anew when that part has changed from elsewhere.

@@ -60,6 +60,9 @@ namespace sketch::commands
     /// @name The selection
     /// @{
     void setHidden(Document& document, bool hidden);
+    /// Whether the selected faces and instances cast shadows, and whether shadows fall on them.
+    void setCastsShadows(Document& document, bool casts);
+    void setReceivesShadows(Document& document, bool receives);
     void showAll(Document& document);
     /// One section plane of the open group cuts at a time, or none.
     void activateSection(Document& document, Id section);

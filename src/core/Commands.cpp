@@ -552,6 +552,26 @@ namespace sketch::commands
         });
     }
 
+    namespace
+    {
+        void setShadows(Document& document, const char* name, bool FaceLook::*ofFace, bool Instance::*ofInstance, bool on)
+        {
+            const auto faces = document.selected(Entity::Kind::Face), instances = document.selected(Entity::Kind::Instance);
+            if (faces.empty() && instances.empty())
+                return;
+            run(document, name, [&] {
+                Definition& d = document.active();
+                for (const Id f : faces)
+                    d.mesh.faces[f].look.*ofFace = on;
+                for (const Id i : instances)
+                    d.instances[i].*ofInstance = on;
+            });
+        }
+    }
+
+    void setCastsShadows(Document& document, bool casts) { setShadows(document, "Cast Shadows", &FaceLook::castsShadows, &Instance::castsShadows, casts); }
+    void setReceivesShadows(Document& document, bool receives) { setShadows(document, "Receive Shadows", &FaceLook::receivesShadows, &Instance::receivesShadows, receives); }
+
     void showAll(Document& document)
     {
         run(document, "Unhide All", [&] {

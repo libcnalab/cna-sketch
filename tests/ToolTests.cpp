@@ -520,3 +520,34 @@ TEST(View, TurnsShadowsToTheSun)
     EXPECT_EQ(seen().shadow.y, seen().world.y);
     EXPECT_FALSE(file::read(file::write({document.model(), {}, {}})).model.definition(tree).shadowsFaceSun);
 }
+
+TEST(View, KnowsWhatCastsAndReceivesShadows)
+{
+    Hand hand;
+    hand.box(200, 100, 80);
+    Document& document = hand.editor.document;
+    const Id top = faceTowards(hand.mesh(), Z_AXIS);
+    document.select({{Entity::Kind::Face, top}});
+    commands::setReceivesShadows(document, false);
+    EXPECT_FALSE(hand.mesh().faces[top].look.receivesShadows);
+    EXPECT_TRUE(hand.mesh().faces[top].look.castsShadows);
+    hand.editor.selectAll();
+    commands::makeInstance(document, Definition::Kind::Group);
+    commands::setCastsShadows(document, false);
+    // What is in it does not cast shadows either.
+    hand.editor.selectAll();
+    commands::makeInstance(document, Definition::Kind::Group);
+    const Model read = file::read(file::write({document.model(), {}, {}})).model;
+    document.replace(read);
+    int seen = 0;
+    walk(document, hand.editor.camera(), {}, [&](const Place& place) {
+        if (document.model().definition(place.definition).mesh.empty())
+            return;
+        ++seen;
+        EXPECT_FALSE(place.castsShadows);
+        EXPECT_TRUE(place.receivesShadows);
+        const Mesh& mesh = document.model().definition(place.definition).mesh;
+        EXPECT_FALSE(mesh.faces[faceTowards(mesh, Z_AXIS)].look.receivesShadows);
+    });
+    EXPECT_EQ(seen, 1);
+}

@@ -120,6 +120,8 @@ namespace sketch
                     const bool turns = sun && !next && content.facesCamera && content.shadowsFaceSun;
                     inner.turnedToSun = place.turnedToSun || turns;
                     inner.shadow = !inner.turnedToSun ? inner.world : turns ? placeOf(instance, content, place.shadow, *sun) : place.shadow * instance.at;
+                    inner.castsShadows = place.castsShadows && instance.castsShadows;
+                    inner.receivesShadows = place.receivesShadows && instance.receivesShadows;
                     inner.where = place.where;
                     inner.instance = place.instance;
                     if (place.where == Place::Where::Active)

@@ -69,7 +69,12 @@ namespace sketch::app
     MainWindow::MainWindow(stage::Stage& stage)
         : stage_(stage), root_(std::make_shared<BorderPane>()),
           panelContext_{stage_, editor_, [this](const std::string& header, const std::string& text) { showError(header, text); }, [this](std::size_t scene) { goToScene(scene); }, [this] { addScene(); },
-                        [this](std::size_t scene) { updateScene(scene); }, [this](Vec2 pixel, std::function<void(sketch::Color)> done) { viewport_->askColor(pixel, std::move(done)); }, [this] { return viewport_->thumbnail(); }}
+                        [this](std::size_t scene) { updateScene(scene); }, [this](Vec2 pixel, std::function<void(sketch::Color)> done) { viewport_->askColor(pixel, std::move(done)); }, [this] { return viewport_->thumbnail(); }, [this] { return path_; },
+                        [this](Node& at, double x, double y) {
+                            context_ = buildContextMenu(true);
+                            if (!context_->getItems().isEmpty())
+                                context_->show(at, x, y);
+                        }}
     {
         std::ifstream recent(configurationFile("recent"));
         for (std::string name; std::getline(recent, name);)

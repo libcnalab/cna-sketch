@@ -41,10 +41,10 @@ mesh with the face stays whole; whoever shows it computes the opening. A definit
   - `vertices`: points
   - `edges`: `[a, b]` or `[a, b, {...}]` with `soft`, `smooth`, `hidden`, `curve`, `material`, `layer`
   - `faces`: `loops` (lists of vertices; the first is the outer one, counter-clockwise seen from the front, the others are holes), `front` and
-    `back` (materials), `layer`, `hidden`, `frontPlacement` and `backPlacement`. Between neighbouring vertices of a loop there is an edge in `edges`.
+    `back` (materials), `layer`, `hidden`, `castsShadows` and `receivesShadows` (usually `true`), `frontPlacement` and `backPlacement`. Between neighbouring vertices of a loop there is an edge in `edges`.
   - `curves`: edges that are one thing to the user: `kind` (`"freehand"`, `"arc"`, `"circle"`, `"polygon"`), and but for the first `center`, `normal`,
     `radius`, `segments`
-- `instances`: `definition`, `at`, `name`, `material` (for faces without one), `layer`, `hidden`, `locked`, `glued` (it sticks to the face it lies on). `at` has 12 numbers: the images of the
+- `instances`: `definition`, `at`, `name`, `material` (for faces without one), `layer`, `hidden`, `locked`, `castsShadows`, `receivesShadows`, `glued` (it sticks to the face it lies on). `at` has 12 numbers: the images of the
   x, y and z axes and of the origin.
 - `guides`: `point`, and for a line `direction`; guides, texts, dimensions and sections can be `hidden`, too
 - `texts`: `text` with `anchor` and `offset`, or with `place` on the screen, from 0 to 1; `layer`
@@ -67,7 +67,7 @@ the edges).
 `watermarks` of a style, the farthest first: `name`, `texture` (a name in `textures/`), `inFront` of the model, `opacity` (0 to 100), `fit` (`"stretch"`, `"whole"`,
 `"tile"`, `"place"`), for the last two `scale` (part of the height of the view), and for the last one `place`: `[x, y]`, from `[0, 0]` left and top to `[1, 1]`.
 
-`shadows`: `shown`, `onFaces`, `onGround`, `useSunForShading`, `month`, `day`, `minute` (after midnight), `latitude`, `longitude`, `zone` (hours to the east of
+`shadows`: `shown`, `onFaces`, `onGround`, `fromEdges` (from lines without faces, too), `useSunForShading`, `month`, `day`, `minute` (after midnight), `latitude`, `longitude`, `zone` (hours to the east of
 UTC), `north` (degrees from the y axis, clockwise), `light`, `dark` (0 to 100).
 
 `fog`: `shown`, `from` and `to` (parts of the depth of the model), `useBackground`, `color`.

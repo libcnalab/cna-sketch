@@ -49,6 +49,7 @@ namespace sketch
         Id material = NONE; ///< for faces inside without one of their own
         Id layer = 0;
         bool hidden = false, locked = false;
+        bool castsShadows = true, receivesShadows = true; ///< with everything in it
         bool glued = false; ///< sticks to the face on which it lies, if its definition can; see Openings.hpp
     };
 
@@ -184,6 +185,7 @@ namespace sketch
     struct Shadows
     {
         bool shown = false, onFaces = true, onGround = true, useSunForShading = false;
+        bool fromEdges = false; ///< also from lines that belong to no face
         int month = 11, day = 8, minute = 13 * 60 + 30; ///< minutes after midnight, local time
         double latitude = 50.08, longitude = 14.43, zone = 1; ///< degrees; hours to the east of UTC
         double north = 0;                                     ///< degrees from the green axis, clockwise

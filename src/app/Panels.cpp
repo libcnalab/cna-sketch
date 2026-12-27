@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 #include <algorithm>
+#include <filesystem>
 #include <map>
+#include <set>
+#include <tuple>
 #include <numbers>
 #include <sstream>
 
@@ -59,7 +62,7 @@ namespace sketch::app
         class EntityInfo final : public Panel
         {
         public:
-            explicit EntityInfo(Context& context) : Panel(context, "Entity Info", 270, 260) {}
+            explicit EntityInfo(Context& context) : Panel(context, "Entity Info", 270, 320) {}
 
         protected:
             std::string state() const override { return std::to_string(document().revision()) + "/" + std::to_string(document().selectionRevision()); }
@@ -220,6 +223,13 @@ namespace sketch::app
                     box->getChildren().add(row("Text", button(note || !d.dimensions[first.id].text.empty() ? "Edit" : "Write Instead", [this, first] { context_.editor.writeAgain(first); })));
                 }
                 flag("Hidden", isHidden(first), [this](bool on) { commands::setHidden(document(), on); });
+                if (!instances.empty() || !faces.empty())
+                {
+                    const bool ofFace = instances.empty();
+                    const FaceLook look = ofFace ? d.mesh.faces[*faces.begin()].look : FaceLook{};
+                    flag("Casts shadows", ofFace ? look.castsShadows : d.instances[*instances.begin()].castsShadows, [this](bool on) { commands::setCastsShadows(document(), on); });
+                    flag("Receives shadows", ofFace ? look.receivesShadows : d.instances[*instances.begin()].receivesShadows, [this](bool on) { commands::setReceivesShadows(document(), on); });
+                }
                 if (!instances.empty())
                     flag("Locked", d.instances[*instances.begin()].locked, [this](bool on) { commands::setLocked(document(), on); });
                 if (!edges.empty())
@@ -266,6 +276,17 @@ namespace sketch::app
                 auto box = column();
                 box->getChildren().add(line({button("Add Layer", [this] { run([&] { commands::addLayer(document()); }); }), check("Color by layer", model().style.colorByLayer, [this](bool on) {
                                                  own([&] { document().adjust([on](Model& m) { m.style.colorByLayer = on; }, true); });
+                                             }),
+                                             button("Purge", [this] {
+                                                 run([&] {
+                                                     document().begin("Purge Layers");
+                                                     const int gone = document().change().purge(false, false, true);
+                                                     if (gone > 0)
+                                                         document().commit();
+                                                     else
+                                                         document().abort();
+                                                     context_.editor.tell(gone == 0 ? "Something is on every layer." : gone == 1 ? "One empty layer was removed." : std::to_string(gone) + " empty layers were removed.");
+                                                 });
                                              })}));
                 auto group = std::make_shared<ToggleGroup>();
                 for (const Id l : model().layers.ids())
@@ -326,16 +347,27 @@ namespace sketch::app
             explicit Outliner(Context& context) : Panel(context, "Outliner", 270, 380) {}
 
         protected:
-            std::string state() const override { return std::to_string(document().revision()) + "/" + std::to_string(document().selectionRevision()) + filter_; }
+            std::string state() const override { return std::to_string(document().revision()) + "/" + std::to_string(document().selectionRevision()) + filter_ + "/" + nameOfFile() + (expandAll_ ? "+" : ""); }
             std::shared_ptr<Node> build() override
             {
                 auto box = std::make_shared<BorderPane>();
                 auto search = field(filter_, [this](const std::string& text) { run([&] { filter_ = text; }); });
                 search->setPromptText("Filter");
-                BorderPane::setMargin(search, Insets(6));
-                box->setTop(search);
+                HBox::setHgrow(search, Priority::ALWAYS);
+                auto expand = button("Expand All", [this] {
+                    expandAll_ = true;
+                    rebuildLater();
+                });
+                auto collapse = button("Collapse", [this] {
+                    expandAll_ = false;
+                    expanded_.clear();
+                    rebuildLater();
+                });
+                auto top = line({search, expand, collapse});
+                BorderPane::setMargin(top, Insets(6));
+                box->setTop(top);
                 places_.clear();
-                auto root = std::make_shared<TreeItem<std::string>>("Model");
+                auto root = std::make_shared<TreeItem<std::string>>(nameOfFile());
                 root->setExpanded(true);
                 places_[root.get()] = {};
                 std::shared_ptr<TreeItem<std::string>> selected;
@@ -354,11 +386,40 @@ namespace sketch::app
                     if (event.getClickCount() == 2 && at != places_.end())
                         run([&] { go(std::vector<Id>(at->second), true); });
                 });
+                tree->setOnContextMenuRequested([this, tree = tree.get()](ContextMenuEvent& event) {
+                    const auto item = tree->getSelectionModel()->getSelectedItem();
+                    const auto at = item ? places_.find(item.get()) : places_.end();
+                    if (at == places_.end() || at->second.empty())
+                        return;
+                    own([&] { go(at->second, false); });
+                    context_.showMenu(*tree, event.getScreenX(), event.getScreenY());
+                    event.consume();
+                });
+                // Entries stay open when the list is made anew.
+                for (const auto& [item, place] : places_)
+                    if (!place.empty())
+                        const_cast<TreeItem<std::string>*>(item)->expandedProperty().addListener([this, place](const auto&, const bool&, const bool& open) {
+                            if (open)
+                                expanded_.insert(place);
+                            else
+                                expanded_.erase(place);
+                        });
                 box->setCenter(tree);
                 return box;
             }
 
         private:
+            [[nodiscard]] std::string nameOfFile() const
+            {
+                const auto name = context_.file().stem().u8string();
+                return name.empty() ? "Untitled" : std::string(name.begin(), name.end());
+            }
+            static std::string small(std::string text)
+            {
+                for (char& c : text)
+                    c = c >= 'A' && c <= 'Z' ? static_cast<char>(c | 0x20) : c;
+                return text;
+            }
             bool fill(TreeItem<std::string>& parent, Id definition, const std::vector<Id>& path, int depth, std::shared_ptr<TreeItem<std::string>>& selected)
             {
                 bool any = false;
@@ -378,10 +439,10 @@ namespace sketch::app
                     auto place = path;
                     place.push_back(i);
                     const bool inside = fill(*item, instance.definition, place, depth + 1, selected);
-                    if (!filter_.empty() && !inside && name.find(filter_) == std::string::npos)
+                    if (!filter_.empty() && !inside && small(name).find(small(filter_)) == std::string::npos)
                         continue;
                     const auto& open = document().path();
-                    item->setExpanded(!filter_.empty() || (place.size() <= open.size() && std::equal(place.begin(), place.end(), open.begin())));
+                    item->setExpanded(!filter_.empty() || expandAll_ || expanded_.contains(place) || (place.size() <= open.size() && std::equal(place.begin(), place.end(), open.begin())));
                     places_[item.get()] = place;
                     if (path == open && document().isSelected({Entity::Kind::Instance, i}))
                         selected = item;
@@ -402,6 +463,8 @@ namespace sketch::app
             }
             std::map<const TreeItem<std::string>*, std::vector<Id>> places_;
             std::string filter_;
+            std::set<std::vector<Id>> expanded_;
+            bool expandAll_ = false;
         };
 
         // ---- Scenes --------------------------------------------------------------------------------
@@ -513,14 +576,14 @@ namespace sketch::app
         class ShadowPanel final : public Panel
         {
         public:
-            explicit ShadowPanel(Context& context) : Panel(context, "Shadows", 320, 420) {}
+            explicit ShadowPanel(Context& context) : Panel(context, "Shadows", 340, 450) {}
 
         protected:
             std::string state() const override
             {
                 const Shadows& s = model().shadows;
                 std::ostringstream text;
-                text << s.shown << s.onFaces << s.onGround << s.useSunForShading << ' ' << s.month << ' ' << s.day << ' ' << s.minute << ' ' << s.latitude << ' ' << s.longitude << ' ' << s.zone << ' ' << s.north << ' ' << s.light << ' ' << s.dark;
+                text << s.shown << s.onFaces << s.onGround << s.fromEdges << s.useSunForShading << ' ' << s.month << ' ' << s.day << ' ' << s.minute << ' ' << s.latitude << ' ' << s.longitude << ' ' << s.zone << ' ' << s.north << ' ' << s.light << ' ' << s.dark;
                 return text.str();
             }
             std::shared_ptr<Node> build() override
@@ -533,20 +596,31 @@ namespace sketch::app
                 box->getChildren().add(flag("Show shadows", &Shadows::shown));
 
                 static constexpr int days[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-                static constexpr const char* months[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
-                const auto clock = [](int minute) { return std::to_string(minute / 60) + (minute % 60 < 10 ? ":0" : ":") + std::to_string(minute % 60); };
-                auto time = std::make_shared<Label>(clock(s.minute)), date = std::make_shared<Label>(std::string(months[std::clamp(s.month, 1, 12) - 1]) + " " + std::to_string(s.day)), sun = std::make_shared<Label>();
-                time->setMinWidth(48);
-                date->setMinWidth(48);
+                const auto change2 = [this](const std::function<void(Shadows&)>& how) { run([&] { document().adjust([&](Model& m) { how(m.shadows); }, true); }); };
+                const auto small = [](const std::shared_ptr<TextField>& text, double width) {
+                    text->setMinWidth(width);
+                    text->setPrefWidth(width);
+                    return text;
+                };
+                auto time = small(field(formatClock(s.minute), [change2](const std::string& text) {
+                                      const auto to = parseClock(text);
+                                      change2([&](Shadows& all) { all.minute = to.value_or(all.minute); });
+                                      }), 58);
+                auto date = small(field(formatDay(s.month, s.day), [change2](const std::string& text) {
+                                      const auto to = parseDay(text);
+                                      change2([&](Shadows& all) { std::tie(all.month, all.day) = to.value_or(std::pair{all.month, all.day}); });
+                                      }), 58);
+                time->setTooltip(std::make_shared<Tooltip>("For instance 13:30 or 1:30 pm"));
+                date->setTooltip(std::make_shared<Tooltip>("For instance Nov 8 or 11/8"));
+                auto sun = std::make_shared<Label>();
                 const auto sunny = [this, sun = sun.get()] {
                     const auto rise = sunriseAndSunset(model().shadows);
-                    const auto shown = [](int minute) { return std::to_string(minute / 60) + (minute % 60 < 10 ? ":0" : ":") + std::to_string(minute % 60); };
-                    sun->setText(rise ? "Sunrise " + shown(rise->first) + ", sunset " + shown(rise->second) : "The sun does not rise or set on this day.");
+                    sun->setText(rise ? "Sunrise " + formatClock(rise->first) + ", sunset " + formatClock(rise->second) : "The sun does not rise or set on this day.");
                 };
                 sunny();
-                auto hours = slider(0, 1439, s.minute, [change, clock, time = time.get()](double v) {
+                auto hours = slider(0, 1439, s.minute, [change, time = time.get()](double v) {
                     change([&](Shadows& to) { to.minute = static_cast<int>(v); });
-                    time->setText(clock(static_cast<int>(v)));
+                    time->setText(formatClock(static_cast<int>(v)));
                 });
                 int dayOfYear = s.day;
                 for (int m = 1; m < s.month; ++m)
@@ -559,7 +633,7 @@ namespace sketch::app
                         to.month = month;
                         to.day = day;
                     });
-                    date->setText(std::string(months[month - 1]) + " " + std::to_string(day));
+                    date->setText(formatDay(month, day));
                     sunny();
                 });
                 const auto wide = [](const std::shared_ptr<Node>& slider, const std::shared_ptr<Node>& label) {
@@ -567,11 +641,20 @@ namespace sketch::app
                     return line({slider, label});
                 };
                 box->getChildren().addAll(row("Time", wide(hours, time)), row("Date", wide(year, date)), sun);
-                box->getChildren().add(row("Light", slider(0, 100, s.light, [change](double v) { change([&](Shadows& to) { to.light = static_cast<int>(v); }); })));
-                box->getChildren().add(row("Dark", slider(0, 100, s.dark, [change](double v) { change([&](Shadows& to) { to.dark = static_cast<int>(v); }); })));
+                for (const auto& [label, member] : {std::pair{"Light", &Shadows::light}, {"Dark", &Shadows::dark}})
+                {
+                    auto number = small(field(std::to_string(s.*member), [change2, member](const std::string& text) {
+                                            const auto to = parseNumber(text);
+                                            change2([&](Shadows& all) { all.*member = to ? static_cast<int>(std::clamp(*to, 0.0, 100.0)) : all.*member; });
+                                            }), 58);
+                    box->getChildren().add(row(label, wide(slider(0, 100, s.*member, [change, member, number = number.get()](double v) {
+                                                               change([&](Shadows& to) { to.*member = static_cast<int>(v); });
+                                                               number->setText(std::to_string(static_cast<int>(v)));
+                                                           }), number)));
+                }
                 box->getChildren().add(flag("Use the sun for shading without shadows", &Shadows::useSunForShading));
                 box->getChildren().add(heading("Show on"));
-                box->getChildren().addAll(flag("Faces", &Shadows::onFaces), flag("Ground", &Shadows::onGround));
+                box->getChildren().addAll(flag("Faces", &Shadows::onFaces), flag("Ground", &Shadows::onGround), flag("Also from edges without faces", &Shadows::fromEdges));
                 box->getChildren().add(heading("Place"));
                 const auto number = [&](const char* label, double Shadows::*member, double least, double most) {
                     box->getChildren().add(row(label, field(formatNumber(s.*member, 4), [this, change, member, least, most](const std::string& text) {
@@ -661,7 +744,7 @@ namespace sketch::app
             explicit ModelInfo(Context& context) : Panel(context, "Model Info", 520, 400) {}
 
         protected:
-            std::string state() const override { return std::to_string(document().revision()) + ' ' + std::to_string(static_cast<int>(page_)) + (nested_ ? " all" : ""); }
+            std::string state() const override { return std::to_string(document().revision()) + ' ' + std::to_string(static_cast<int>(page_)) + (nested_ ? " all" : "") + context_.file().string() + (document().isModified() ? "*" : ""); }
             std::shared_ptr<Node> build() override
             {
                 auto list = std::make_shared<VBox>(1);
@@ -737,6 +820,22 @@ namespace sketch::app
                 box.getChildren().add(heading("General"));
                 box.getChildren().add(row("Title", field(model().title, [this](const std::string& text) { change("Title", [&](Model& m) { m.title = text; }); })));
                 box.getChildren().add(row("Description", field(model().description, [this](const std::string& text) { change("Description", [&](Model& m) { m.description = text; }); })));
+                const auto path = context_.file();
+                std::error_code none;
+                const auto size = path.empty() ? 0 : std::filesystem::file_size(path, none);
+                const auto place = path.parent_path().u8string(), name = path.filename().u8string();
+                const auto say = [&](const char* label, const std::string& text) {
+                    auto shown = std::make_shared<Label>(text);
+                    shown->setWrapText(true);
+                    box.getChildren().add(row(label, shown));
+                };
+                box.getChildren().add(heading("File"));
+                say("Name", path.empty() ? "Not saved yet" : std::string(name.begin(), name.end()));
+                if (path.empty())
+                    return;
+                say("Folder", std::string(place.begin(), place.end()));
+                if (!none)
+                    say("Size", size < 1024 * 1024 ? formatNumber(static_cast<double>(size) / 1024, 1) + " KB" : formatNumber(static_cast<double>(size) / 1024 / 1024, 1) + " MB");
             }
             /// The size and the color of some writing.
             void writing(VBox& box, int Notation::* size, std::optional<Color> Notation::* ink)

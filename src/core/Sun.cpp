@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MIT
 #include "core/Sun.hpp"
 
+#include <array>
+#include <string>
+#include <vector>
+
 namespace sketch
 {
     namespace
@@ -46,5 +50,72 @@ namespace sketch
             return std::nullopt;
         const double half = std::acos(c) / DEGREE * 4, noon = 720 - day.equation - 4 * shadows.longitude + 60 * shadows.zone;
         return std::pair{static_cast<int>(std::lround(noon - half)), static_cast<int>(std::lround(noon + half))};
+    }
+
+    namespace
+    {
+        constexpr std::array<const char*, 12> MONTHS{"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+        constexpr std::array<int, 12> DAYS{31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+
+        /// The numbers in a text, and its letters in small ones.
+        std::pair<std::vector<int>, std::string> partsOf(std::string_view text)
+        {
+            std::vector<int> numbers;
+            std::string letters;
+            bool inside = false;
+            for (const char c : text)
+            {
+                const bool digit = c >= '0' && c <= '9';
+                if (digit && !inside)
+                    numbers.push_back(0);
+                if (digit)
+                    numbers.back() = std::min(numbers.back() * 10 + (c - '0'), 100000);
+                if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))
+                    letters += static_cast<char>(c | 0x20);
+                inside = digit;
+            }
+            return {numbers, letters};
+        }
+    }
+
+    std::string formatClock(int minute) { return std::to_string(minute / 60) + (minute % 60 < 10 ? ":0" : ":") + std::to_string(minute % 60); }
+
+    std::optional<int> parseClock(std::string_view text)
+    {
+        auto [numbers, letters] = partsOf(text);
+        const bool am = letters == "am" || letters == "a", pm = letters == "pm" || letters == "p";
+        if (numbers.empty() || numbers.size() > 2 || (!letters.empty() && !am && !pm))
+            return std::nullopt;
+        if (numbers.size() == 1)
+            numbers = numbers[0] >= 100 ? std::vector{numbers[0] / 100, numbers[0] % 100} : std::vector{numbers[0], 0};
+        if (am || pm)
+        {
+            if (numbers[0] < 1 || numbers[0] > 12)
+                return std::nullopt;
+            numbers[0] = numbers[0] % 12 + (pm ? 12 : 0);
+        }
+        return numbers[0] < 24 && numbers[1] < 60 ? std::optional(numbers[0] * 60 + numbers[1]) : std::nullopt;
+    }
+
+    std::string formatDay(int month, int day) { return std::string(MONTHS[static_cast<std::size_t>(std::clamp(month, 1, 12) - 1)]) + " " + std::to_string(day); }
+
+    std::optional<std::pair<int, int>> parseDay(std::string_view text)
+    {
+        const auto [numbers, letters] = partsOf(text);
+        int month = 0, day = 0;
+        if (letters.empty() && numbers.size() == 2)
+        {
+            const bool dayFirst = text.find('.') != std::string_view::npos;
+            month = numbers[dayFirst ? 1 : 0];
+            day = numbers[dayFirst ? 0 : 1];
+        }
+        else if (letters.size() >= 3 && numbers.size() == 1)
+        {
+            day = numbers[0];
+            for (std::size_t m = 0; m < MONTHS.size(); ++m)
+                if (letters[0] == (MONTHS[m][0] | 0x20) && letters[1] == MONTHS[m][1] && letters[2] == MONTHS[m][2])
+                    month = static_cast<int>(m) + 1;
+        }
+        return month >= 1 && month <= 12 && day >= 1 && day <= DAYS[static_cast<std::size_t>(month - 1)] ? std::optional(std::pair{month, day}) : std::nullopt;
     }
 }

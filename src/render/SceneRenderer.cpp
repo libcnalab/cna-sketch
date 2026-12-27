@@ -2,6 +2,7 @@
 #include "render/SceneRenderer.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <functional>
 #include <map>
@@ -128,11 +129,13 @@ namespace sketch
             struct Batch
             {
                 Id front, back, layer;
+                bool casts, receives; ///< shadows
                 int first, triangles;
             };
             std::vector<Batch> batches;
             std::unique_ptr<gfx::VertexBuffer> faces, edges;
-            int edgeCount = 0;
+            std::unique_ptr<gfx::VertexBuffer> strays; ///< lines that belong to no face, for their shadows
+            int edgeCount = 0, strayCount = 0;
             std::uint64_t visibility = 0;
         };
         struct Texture
@@ -325,15 +328,18 @@ namespace sketch
         const Mesh& mesh = definition.mesh;
 
         // Faces with one look together.
-        std::map<std::tuple<Id, Id, Id>, std::vector<Id>> groups;
+        std::map<std::tuple<Id, Id, Id, bool, bool>, std::vector<Id>> groups;
         for (const Id f : mesh.faces.ids())
             if (isShown(model, mesh.faces[f]))
-                groups[{mesh.faces[f].look.front, mesh.faces[f].look.back, mesh.faces[f].look.layer}].push_back(f);
+            {
+                const FaceLook& look = mesh.faces[f].look;
+                groups[{look.front, look.back, look.layer, look.castsShadows, look.receivesShadows}].push_back(f);
+            }
         SmoothNormals smooth(mesh);
         std::vector<FaceVertex> corners;
         for (const auto& [look, some] : groups)
         {
-            Solid::Batch batch{std::get<0>(look), std::get<1>(look), std::get<2>(look), static_cast<int>(corners.size()), 0};
+            Solid::Batch batch{std::get<0>(look), std::get<1>(look), std::get<2>(look), std::get<3>(look), std::get<4>(look), static_cast<int>(corners.size()), 0};
             for (const Id f : some)
             {
                 const Face& face = mesh.faces[f];
@@ -371,12 +377,16 @@ namespace sketch
         }
 
         std::vector<EdgeVertex> lines;
+        std::vector<FaceVertex> strays;
         for (const Id e : mesh.edges.ids())
         {
             const Edge& edge = mesh.edges[e];
             if (!isShown(model, edge))
                 continue;
             const auto [a, b] = mesh.ends(e);
+            if (edge.faces.empty() && !edge.hidden)
+                for (const Vec3 p : {a, b})
+                    put(strays.emplace_back().position, p);
             Vec3 into[2];
             for (std::size_t i = 0; i < std::min<std::size_t>(2, edge.faces.size()); ++i)
             {
@@ -410,6 +420,12 @@ namespace sketch
                 v.info[3] = ghost ? -1.0F : 0.0F;
                 put(v.color, color);
             }
+        }
+        solid.strayCount = static_cast<int>(strays.size()) / 2;
+        if (!strays.empty())
+        {
+            solid.strays = std::make_unique<gfx::VertexBuffer>(device, faceLayout(), static_cast<int>(strays.size()), gfx::BufferUsage::WriteOnly);
+            solid.strays->SetData(strays.data(), static_cast<int>(strays.size()));
         }
         solid.edgeCount = static_cast<int>(lines.size()) / 4;
         if (!lines.empty())
@@ -564,6 +580,24 @@ namespace sketch
             if (const Shape& shape = picture.shapes.of(model, model.definition(place.definition)); !shape.box.isEmpty())
                 for (const Vec3 corner : shape.box.corners())
                     casters.add(place.shadow.point(corner));
+        const Vec3 sun = sunDirection(model.shadows);
+        const bool shadows = model.shadows.shown && sun.z > 0.02 && !extent.isEmpty() && style.faces != Style::Faces::Wireframe;
+        // The ground on which shadows can fall. It may go on far behind everything else.
+        std::array<Vec3, 4> ground{};
+        const bool onGround = shadows && model.shadows.onGround && eye.z > 0;
+        if (onGround)
+        {
+            const Vec3 fall = sun * (-std::max(0.0, casters.high.z) / sun.z);
+            Box all;
+            for (const Vec3 c : casters.corners())
+            {
+                all.add(Vec3{c.x, c.y, 0});
+                all.add(Vec3{c.x + fall.x, c.y + fall.y, 0});
+            }
+            ground = {all.low, Vec3{all.high.x, all.low.y, 0}, all.high, Vec3{all.low.x, all.high.y, 0}};
+            for (const Vec3 corner : ground)
+                reach(corner);
+        }
         if (picture.overlay != nullptr)
         {
             for (const auto& line : picture.overlay->lines)
@@ -607,8 +641,6 @@ namespace sketch
         };
 
         // ---- the shadows first: they are drawn into a target of their own ----
-        const Vec3 sun = sunDirection(model.shadows);
-        const bool shadows = model.shadows.shown && sun.z > 0.02 && !extent.isEmpty() && style.faces != Style::Faces::Wireframe;
         Matrix toShadow{};
         if (shadows)
         {
@@ -642,13 +674,32 @@ namespace sketch
             for (const Place& place : places)
             {
                 const auto& solid = d.solid(model, model.definition(place.definition), picture.shapes.of(model, model.definition(place.definition)), visibility);
-                if (!solid.faces)
+                const bool strays = model.shadows.fromEdges && solid.strays;
+                if (!place.castsShadows || (!solid.faces && !strays))
                     continue;
                 Device::set(*d.depth, "ToEye", matrixOf(fromEye(place.shadow)));
                 cutBy(*d.depth, place.cuts);
+                if (strays)
+                {
+                    graphics.SetVertexBuffer(solid.strays.get());
+                    // As thick as the soft border of a shadow, or only dots of it would be left.
+                    for (int i = 0; i < 9; ++i)
+                    {
+                        Matrix moved = toShadow;
+                        moved[12] += (i % 3 - 1) * 2.0 / Device::SHADOW_SIZE;
+                        moved[13] += (i / 3 - 1) * 2.0 / Device::SHADOW_SIZE;
+                        Device::set(*d.depth, "ToShadow", moved);
+                        graphics.DrawPrimitives(gfx::PrimitiveType::LineList, 0, solid.strayCount);
+                    }
+                    Device::set(*d.depth, "ToShadow", toShadow);
+                }
+                if (!solid.faces)
+                    continue;
                 graphics.SetVertexBuffer(solid.faces.get());
                 for (const auto& batch : solid.batches)
                 {
+                    if (!batch.casts)
+                        continue;
                     const Id m = batch.front != NONE ? batch.front : place.material;
                     if (model.materials.has(m) && model.materials[m].color.a < 128)
                         continue; // glass
@@ -883,11 +934,11 @@ namespace sketch
                     // Normals go by the transposed inverse.
                     Device::set(effect, "ToNormal", matrixOf({{back.x.x, back.y.x, back.z.x}, {back.x.y, back.y.y, back.z.y}, {back.x.z, back.y.z, back.z.z}, {}}));
                     cutBy(effect, place.cuts);
-                    // What casts its shadow in another position than it is seen in would lie half in a shadow of its own.
-                    Device::set(effect, "ShadowOn", shadows && model.shadows.onFaces && !place.turnedToSun ? 1 : 0);
                     Device::set(effect, "Fade", place.where == Place::Where::Outside && !document.path().empty() ? 0.55 : place.hiddenShown ? 0.4 : 0.0);
                     graphics.SetVertexBuffer(one.solid->faces.get());
                 }
+                // What casts its shadow in another position than it is seen in would lie half in a shadow of its own.
+                Device::set(effect, "ShadowOn", shadows && model.shadows.onFaces && !place.turnedToSun && place.receivesShadows && one.batch->receives ? 1 : 0);
                 const auto side = [&](Id own, Color usual, const char* color, const char* textured, const char* holes, const char* tile, int unit) {
                     const Id m = own != NONE ? own : place.material;
                     Color shade = usual;
@@ -926,21 +977,13 @@ namespace sketch
         gfx::DepthStencilState reading;
         reading.setDepthBufferWriteEnableProperty(false);
 
-        if (shadows && model.shadows.onGround && eye.z > 0)
+        if (onGround)
         {
             // Under the model, as far as the shadows go.
             graphics.setBlendStateProperty(d.over);
             graphics.setDepthStencilStateProperty(gfx::DepthStencilState::None);
             graphics.setRasterizerStateProperty(gfx::RasterizerState::CullNone);
-            const Vec3 fall = sun * (-std::max(0.0, casters.high.z) / sun.z);
-            Box ground;
-            for (const Vec3 c : casters.corners())
-            {
-                ground.add(Vec3{c.x, c.y, 0});
-                ground.add(Vec3{c.x + fall.x, c.y + fall.y, 0});
-            }
-            const Vec3 a = ground.low, c = ground.high;
-            const Vec3 corners[] = {{a.x, a.y, 0}, {c.x, a.y, 0}, {c.x, c.y, 0}, {a.x, a.y, 0}, {c.x, c.y, 0}, {a.x, c.y, 0}};
+            const Vec3 corners[] = {ground[0], ground[1], ground[2], ground[0], ground[2], ground[3]};
             FaceVertex vertices[6]{};
             for (int i = 0; i < 6; ++i)
                 put(vertices[i].position, corners[i] - eye);

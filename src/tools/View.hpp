@@ -63,6 +63,7 @@ namespace sketch
         Id definition = Model::ROOT;
         Transform world;
         Transform shadow;         ///< the same as the sun sees it
+        bool castsShadows = true, receivesShadows = true;
         bool turnedToSun = false; ///< whether that is something else
         Where where = Where::Active;
         Id instance = NONE;       ///< for Inside: the instance in the open group

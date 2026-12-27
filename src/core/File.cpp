@@ -175,6 +175,8 @@ namespace sketch::file
                 putId(one, "back", face.look.back, numbers.materials);
                 putLayer(one, face.look.layer, numbers);
                 put(one, "hidden", face.look.hidden);
+                put(one, "castsShadows", face.look.castsShadows, true);
+                put(one, "receivesShadows", face.look.receivesShadows, true);
                 if (face.look.frontPlacement)
                     one["frontPlacement"] = *face.look.frontPlacement;
                 if (face.look.backPlacement)
@@ -216,6 +218,8 @@ namespace sketch::file
                 putLayer(one, instance.layer, numbers);
                 put(one, "hidden", instance.hidden);
                 put(one, "locked", instance.locked);
+                put(one, "castsShadows", instance.castsShadows, true);
+                put(one, "receivesShadows", instance.receivesShadows, true);
                 put(one, "glued", instance.glued);
                 j["instances"].push_back(std::move(one));
             }
@@ -334,7 +338,7 @@ namespace sketch::file
         }
         Json out(const Shadows& s)
         {
-            return {{"shown", s.shown}, {"onFaces", s.onFaces}, {"onGround", s.onGround}, {"useSunForShading", s.useSunForShading}, {"month", s.month}, {"day", s.day}, {"minute", s.minute},
+            return {{"shown", s.shown}, {"onFaces", s.onFaces}, {"onGround", s.onGround}, {"useSunForShading", s.useSunForShading}, {"fromEdges", s.fromEdges}, {"month", s.month}, {"day", s.day}, {"minute", s.minute},
                     {"latitude", s.latitude}, {"longitude", s.longitude}, {"zone", s.zone}, {"north", s.north}, {"light", s.light}, {"dark", s.dark}};
         }
         Json out(const Fog& f) { return {{"shown", f.shown}, {"from", f.from}, {"to", f.to}, {"useBackground", f.useBackground}, {"color", out(f.color)}}; }
@@ -495,6 +499,7 @@ namespace sketch::file
             get(j, "onFaces", s.onFaces);
             get(j, "onGround", s.onGround);
             get(j, "useSunForShading", s.useSunForShading);
+            get(j, "fromEdges", s.fromEdges);
             get(j, "month", s.month);
             get(j, "day", s.day);
             get(j, "minute", s.minute);
@@ -586,6 +591,8 @@ namespace sketch::file
                 look.back = optionalIndex(f, "back", counts.materials, NONE);
                 look.layer = optionalIndex(f, "layer", counts.layers, 0);
                 get(f, "hidden", look.hidden);
+                get(f, "castsShadows", look.castsShadows);
+                get(f, "receivesShadows", look.receivesShadows);
                 if (f.contains("frontPlacement"))
                     look.frontPlacement = f["frontPlacement"].get<std::array<double, 6>>();
                 if (f.contains("backPlacement"))
@@ -625,6 +632,8 @@ namespace sketch::file
                 instance.layer = optionalIndex(one, "layer", counts.layers, 0);
                 get(one, "hidden", instance.hidden);
                 get(one, "locked", instance.locked);
+                get(one, "castsShadows", instance.castsShadows);
+                get(one, "receivesShadows", instance.receivesShadows);
                 get(one, "glued", instance.glued);
                 d.instances.add(std::move(instance));
             });

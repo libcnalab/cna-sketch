@@ -92,7 +92,8 @@ float lit(vec3 p, float slope)
     vec4 s = ToShadow * vec4(p, 1.0);
     vec2 at = s.xy * 0.5 + 0.5;
     if (at.x <= 0.0 || at.y <= 0.0 || at.x >= 1.0 || at.y >= 1.0) return 1.0;
-    float z = s.z - 0.0004 - ShadowTexel * 1.5 * slope;
+    // Behind everything that casts a shadow the empty places of the map still have to let the light through.
+    float z = min(s.z, 1.0) - 0.0004 - ShadowTexel * 1.5 * slope;
     float sum = 0.0;
     for (int y = -1; y <= 1; ++y)
         for (int x = -1; x <= 1; ++x)

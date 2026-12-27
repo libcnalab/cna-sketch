@@ -129,6 +129,7 @@ namespace sketch
         Id front = NONE, back = NONE; ///< materials; none is the default one
         Id layer = 0;
         bool hidden = false;
+        bool castsShadows = true, receivesShadows = true;
         /// Where the texture lies: from the coordinates in the plane's frame, in millimetres. Empty: the texture begins at
         /// the origin.
         std::optional<std::array<double, 6>> frontPlacement, backPlacement;
