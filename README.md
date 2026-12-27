@@ -6,10 +6,19 @@ dimensions. Written in C++23 on [CNA](https://github.com/libcna/cna) (the 3D vie
 It is an independent work: no code, icons, textures, components or texts come from SketchUp, and its files (`.skp`) are not read. SketchUp is
 a trademark of its owner, who has nothing to do with this program.
 
+![A house with a garden, dimensions, shadows and a section plane](docs/images/house.png)
+
+| | |
+|---|---|
+| ![A line that ends in line with the corner of a box, to which a dotted line leads](docs/images/line-from-point.png) | ![The windows Components and Materials beside the house](docs/images/library.png) |
+| A dotted line shows with which point the end of a line is in line | Components and materials to choose from |
+| ![The house cut open by a section plane](docs/images/section.png) | |
+| A scene with a section through the house | |
+
 ## What it does
 
 - **Drawing**: line, arc, freehand, rectangle, circle, polygon. Lines snap to ends, midpoints, edges, faces, intersections and the directions
-  of the axes; arrow keys and Shift hold a direction. Closed flat loops become faces, lines across faces divide them.
+  of the axes; a dotted line shows when one is in line or level with a point visited before. Arrow keys and Shift hold a direction. Closed flat loops become faces, lines across faces divide them.
 - **Changing**: push/pull, follow me, offset, move, rotate, scale, eraser, copies in rows (`5x`, `/5`), 100 steps of undo.
 - **Learning**: Window > Instructor tells how to work with the tool in hand.
 - **Keeping**: the file as it was before the last save, and a copy of what is not saved yet, offered after a crash.
