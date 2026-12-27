@@ -217,7 +217,7 @@ namespace sketch
             return;
         }
         commands::setAxes(editor_.document, axes, instance);
-        editor_.use(ToolKind::Select);
+        editor_.useAgain();
     }
 
     bool AxesTool::enter(const std::string& text)

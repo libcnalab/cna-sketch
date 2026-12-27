@@ -345,7 +345,7 @@ TEST(Axes, PlacedByThreeClicks)
     const Transform expected{{0, 1, 0}, {-1, 0, 0}, {0, 0, 1}, {1000, 0, 1000}};
     expectSame(document.model().axes, expected);
     expectSame(hand.editor.axes(), expected);
-    EXPECT_EQ(hand.editor.toolKind(), ToolKind::Select);
+    EXPECT_EQ(hand.editor.toolKind(), ToolKind::PushPull);
     document.undo();
     EXPECT_TRUE(document.model().axes.isIdentity());
     document.redo();

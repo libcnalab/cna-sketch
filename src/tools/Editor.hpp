@@ -76,6 +76,8 @@ namespace sketch
         void use(ToolKind kind);
         /// A tool that is in no menu, as one that puts something down. Finishing it returns to Select.
         void use(std::unique_ptr<Tool> tool, ToolKind lookingLike);
+        /// What was in the hand before a tool that does its work once, such as Section Plane.
+        void useAgain();
         /// Another tool for a moment; the present one keeps its state. finishTemporary() returns to it.
         void useTemporarily(ToolKind kind);
         void finishTemporary();
@@ -208,7 +210,7 @@ namespace sketch
         Shapes shapes_;
         Inference inference_;
         std::unique_ptr<Tool> tool_, base_, retired_; ///< retired: the last one, which may be what is asking for another
-        ToolKind kind_ = ToolKind::Select, baseKind_ = ToolKind::Select;
+        ToolKind kind_ = ToolKind::Select, baseKind_ = ToolKind::Select, earlier_ = ToolKind::Select;
         bool hasBase_ = false, ctrlMayBeShortcut_ = false;
         bool middle_ = false, middlePans_ = false;
         Vec2 middleAt_, mouse_;

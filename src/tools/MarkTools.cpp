@@ -536,7 +536,7 @@ namespace sketch
         editor_.document.commit();
         locked_.reset();
         lockedBy_ = -1;
-        editor_.use(ToolKind::Select);
+        editor_.useAgain();
     }
 
     bool SectionTool::key(Key key, bool pressed, Modifiers modifiers)
@@ -678,7 +678,7 @@ namespace sketch
         isRunning_ = false;
         isDone_ = true;
         editor_.document.commit();
-        editor_.use(ToolKind::Select);
+        editor_.use(ToolKind::Move); // it is selected, and often not yet where it belongs
     }
 
     bool PlaceTool::key(Key key, bool pressed, Modifiers modifiers)

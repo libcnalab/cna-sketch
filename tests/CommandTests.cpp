@@ -180,7 +180,7 @@ TEST(Commands, CopyAndPasteIntoAnotherModel)
     hand.click({30, 30, 0});
     EXPECT_EQ(document.activeContent().instances.size(), 1U);
     EXPECT_NE(document.model().findMaterial("Red"), NONE);
-    EXPECT_EQ(hand.editor.toolKind(), ToolKind::Select);
+    EXPECT_EQ(hand.editor.toolKind(), ToolKind::Move);
     EXPECT_NEAR(document.model().bounds().low.x, 30, 1.5);
     hand.editor.pasteInPlace();
     EXPECT_EQ(document.model().definitions.size(), 2U) << "the same component is there once";

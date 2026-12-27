@@ -531,8 +531,17 @@ namespace sketch
         });
     }
 
+    void Editor::useAgain()
+    {
+        // Not use(kind): some tools begin at once with what is selected.
+        const ToolKind kind = earlier_;
+        use(makeTool(kind, *this), kind);
+    }
+
     void Editor::use(std::unique_ptr<Tool> tool, ToolKind lookingLike)
     {
+        if (const ToolKind kind = baseToolKind(); kind != ToolKind::SectionPlane && kind != ToolKind::Axes && kind != ToolKind::Divide)
+            earlier_ = kind;
         if (hasBase_)
         {
             tool_ = std::move(base_);

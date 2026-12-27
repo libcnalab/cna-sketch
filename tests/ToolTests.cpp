@@ -484,6 +484,39 @@ TEST(Tools, Walking)
     EXPECT_NEAR(hand.editor.camera().forward().z, 0, 1e-9);
 }
 
+TEST(Tools, WhatIsDoneOnceGivesTheToolBeforeBack)
+{
+    Hand hand;
+    hand.box(400, 300, 200);
+    hand.use(ToolKind::PushPull);
+    hand.use(ToolKind::SectionPlane);
+    hand.click({200, 150, 200});
+    EXPECT_EQ(hand.editor.toolKind(), ToolKind::PushPull);
+    hand.editor.document.undo();
+    // From one such tool to the other: it is still the one before both.
+    hand.use(ToolKind::SectionPlane);
+    hand.use(ToolKind::Axes);
+    hand.click({400, 0, 200});
+    hand.click({400, 300, 200});
+    hand.click({0, 0, 200});
+    EXPECT_EQ(hand.editor.toolKind(), ToolKind::PushPull);
+}
+
+TEST(Tools, WhatWasPastedCanBeMovedAtOnce)
+{
+    Hand hand;
+    hand.box(400, 300, 200);
+    hand.use(ToolKind::Select);
+    hand.click({200, 150, 200});
+    hand.editor.copySelection();
+    hand.use(ToolKind::PushPull);
+    hand.editor.paste();
+    hand.click({900, 0, 0});
+    EXPECT_EQ(hand.editor.toolKind(), ToolKind::Move);
+    EXPECT_EQ(hand.editor.document.selected(Entity::Kind::Face).size(), 1U);
+    EXPECT_EQ(hand.mesh().faces.size(), 7U);
+}
+
 TEST(Tools, ADoubleClickBringsAPlaceToTheMiddle)
 {
     Hand hand;
