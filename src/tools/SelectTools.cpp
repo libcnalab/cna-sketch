@@ -167,41 +167,49 @@ namespace sketch
 
     // ---- Eraser ------------------------------------------------------------------------------------
 
-    void EraserTool::down(Vec2 pixel, Modifiers)
+    void EraserTool::down(Vec2 pixel, Modifiers modifiers)
     {
         before_ = editor_.document.selection();
         touched_.clear();
         at_ = pixel;
         isDown_ = true;
-        touch(pixel);
+        touch(pixel, modifiers);
     }
 
-    void EraserTool::touch(Vec2 pixel)
+    void EraserTool::touch(Vec2 pixel, Modifiers modifiers)
     {
         const View view = editor_.view();
         // A quick movement leaves gaps between the places that the mouse tells.
         const int steps = std::max(1, static_cast<int>(length(pixel - at_) / 5));
+        const auto take = [this](const Entity& entity) {
+            const Selection whole = wholeOf(editor_.document.activeContent().mesh, entity);
+            touched_.insert(whole.begin(), whole.end());
+        };
         for (int i = 1; i <= steps; ++i)
-            if (const auto entity = view.pick(at_ + (pixel - at_) * (static_cast<double>(i) / steps)); entity && entity->kind != Entity::Kind::Face)
-            {
-                const Selection whole = wholeOf(editor_.document.activeContent().mesh, *entity);
-                touched_.insert(whole.begin(), whole.end());
-            }
+        {
+            const Vec2 at = at_ + (pixel - at_) * (static_cast<double>(i) / steps);
+            if (const auto entity = view.pick(at); entity && entity->kind != Entity::Kind::Face)
+                take(*entity);
+            if (modifiers.shift && modifiers.ctrl) // what is to be seen again cannot be seen yet
+                for (const EdgeHit& hit : view.edgesNear(at, 5, true))
+                    if (hit.isActive() && editor_.document.activeContent().mesh.edges[hit.edge].soft && view.isVisible(hit.point))
+                        take({Entity::Kind::Edge, hit.edge});
+        }
         at_ = pixel;
         editor_.document.select(touched_); // shows what will go
     }
 
-    void EraserTool::move(Vec2 pixel, Modifiers)
+    void EraserTool::move(Vec2 pixel, Modifiers modifiers)
     {
         if (isDown_)
-            touch(pixel);
+            touch(pixel, modifiers);
     }
 
     void EraserTool::up(Vec2 pixel, Modifiers modifiers)
     {
         if (!isDown_)
             return;
-        touch(pixel);
+        touch(pixel, modifiers);
         isDown_ = false;
         const Selection touched = std::move(touched_);
         touched_.clear();

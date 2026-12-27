@@ -241,6 +241,13 @@ TEST(Tools, Erasing)
     hand.use(ToolKind::Select);
     hand.click({50, 40, 50});
     EXPECT_EQ(hand.editor.document.selected(Entity::Kind::Face).size(), 2U) << "a softened edge makes one surface of two faces";
+    // It cannot be seen, but the tool that shows it again finds it; one that nobody sees from here stays.
+    const auto soft = [&hand] { return std::ranges::count_if(hand.mesh().edges.ids().list(), [&](Id e) { return hand.mesh().edges[e].soft; }); };
+    hand.use(ToolKind::Eraser);
+    hand.click({50, 0, 50});
+    EXPECT_EQ(soft(), 1) << "erasing passes over it";
+    hand.click({50, 0, 50}, {.shift = true, .ctrl = true});
+    EXPECT_EQ(soft(), 0);
 }
 
 TEST(Tools, CirclesAndPolygons)

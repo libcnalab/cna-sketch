@@ -41,7 +41,7 @@ namespace sketch
         [[nodiscard]] Cursor cursor() const override { return Cursor::Eraser; }
 
     private:
-        void touch(Vec2 pixel);
+        void touch(Vec2 pixel, Modifiers modifiers);
         Selection touched_, before_;
         Vec2 at_;
         bool isDown_ = false;

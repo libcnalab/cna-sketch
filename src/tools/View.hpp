@@ -115,8 +115,8 @@ namespace sketch
         [[nodiscard]] std::optional<FaceHit> faceAt(Vec2 pixel) const { return faceAlong(projection_.ray(pixel)); }
         /// The nearest face of the open group, through everything else.
         [[nodiscard]] std::optional<FaceHit> activeFaceAt(Vec2 pixel) const;
-        /// Edges near a pixel, the nearest first, whether something hides them or not.
-        [[nodiscard]] std::vector<EdgeHit> edgesNear(Vec2 pixel, double radius) const;
+        /// Edges near a pixel, the nearest first, whether something hides them or not. @param soft those that are not seen, too
+        [[nodiscard]] std::vector<EdgeHit> edgesNear(Vec2 pixel, double radius, bool soft = false) const;
         /// Whether no face hides a point.
         [[nodiscard]] bool isVisible(Vec3 p) const;
         [[nodiscard]] const std::vector<Place>& places() const { return places_; }

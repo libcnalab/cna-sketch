@@ -43,6 +43,7 @@ SketchUp 8; the lists below say what is missing.
 - By eye: a dimension shows itself while its place is looked for, the edge under the mouse is marked; a click beside a text that is written only ends it.
 - By eye: export of the animation as a film, read with `ffprobe` (99 pictures of 640 x 352, 25 a second); giving it up leaves nothing behind.
 - By eye and by tests: the horizon stays level on the way from one level view to another.
+- By eye and by tests: Eraser with Ctrl+Shift finds soft edges and shows them again.
 - By eye: the grips of Scale, of which those behind the model are hidden.
 - By eye: Move takes a corner of a box by itself, an edge, and a circle at its quarter. Only by tests: the end and the middle of an arc. Not tried: the corners of a polygon.
 - Speed is measured with `tools/measure_speed.cpp` (target `measure_speed`). With 19600 loose boxes in one mesh a line takes 0.16 s, each movement of Push/Pull 0.06 s; drawing the view is not measured.

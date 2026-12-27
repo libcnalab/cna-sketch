@@ -230,7 +230,7 @@ namespace sketch
     std::optional<FaceHit> View::faceAlong(const Ray& ray) const { return hit(ray, false); }
     std::optional<FaceHit> View::activeFaceAt(Vec2 pixel) const { return hit(projection_.ray(pixel), true); }
 
-    std::vector<EdgeHit> View::edgesNear(Vec2 pixel, double radius) const
+    std::vector<EdgeHit> View::edgesNear(Vec2 pixel, double radius, bool soft) const
     {
         const Model& model = document_.model();
         const Ray ray = projection_.ray(pixel);
@@ -254,7 +254,7 @@ namespace sketch
                 if (length(*pa + (*pb - *pa) * s - pixel) > radius)
                     continue;
                 const Edge& one = mesh.edges[edge.id];
-                if (!isShown(model, one) || (one.soft && !model.style.showHidden))
+                if (!isShown(model, one) || (one.soft && !soft && !model.style.showHidden))
                     continue;
                 // The place on the edge itself, which perspective puts elsewhere than on its picture.
                 Vec3 point = s <= 0 ? from : to;
