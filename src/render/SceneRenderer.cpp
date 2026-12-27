@@ -1189,7 +1189,8 @@ namespace sketch
                 }
             const Notation& notation = model.notation;
             // The mark at the end of a line, which comes there in the given direction; nearer to the viewer by the lift.
-            const auto end = [&](Notation::End kind, Vec3 tip, Vec3 way, Color color, double lift) {
+            // A slash keeps away from the other line that ends there.
+            const auto end = [&](Notation::End kind, Vec3 tip, Vec3 way, Color color, double lift, Vec3 other = {}) {
                 const Vec3 toEye = normalized(camera.perspective ? eye - tip : -forward);
                 const double pixel = projection.pixelSize(tip) * scale;
                 const Vec3 side = normalized(cross(way, toEye));
@@ -1198,8 +1199,15 @@ namespace sketch
                 {
                 case Notation::End::None: break;
                 case Notation::End::Slash:
-                    loose.line(at(-5, -5), at(5, 5), color, 2 * scale);
+                {
+                    const auto seenFrom = [&](Vec3 v) { return normalized(v - toEye * dot(v, toEye)); };
+                    const Vec3 along = seenFrom(way);
+                    Vec3 slash = normalized(along - side);
+                    if (length(other) > 0 && std::abs(dot(slash, seenFrom(other))) > 0.9)
+                        slash = normalized(along + side);
+                    loose.line(tip - slash * (7 * pixel), tip + slash * (7 * pixel), color, 2 * scale);
                     break;
+                }
                 case Notation::End::Dot:
                     for (int k = 0; k < 10; ++k)
                     {
@@ -1307,8 +1315,8 @@ namespace sketch
                 }
                 else
                 {
-                    end(mark, p, -along, color, 0);
-                    end(mark, q, along, color, 0);
+                    end(mark, p, -along, color, 0, o);
+                    end(mark, q, along, color, 0, o);
                 }
             }
             if (style.showSections)
