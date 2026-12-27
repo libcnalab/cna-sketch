@@ -77,6 +77,12 @@ namespace sketch
         [[nodiscard]] Vec3 along(Vec3 by) const { return on_ ? by - *on_ * dot(by, *on_) : by; }
         Vec3 from_, by_;
         std::optional<Vec3> on_; ///< normal of the face on which it slides
+        /// The faces around stay flat, unless Alt says otherwise or an arrow key gives the direction. Where no movement leaves them flat
+        /// they fold at once, as they do when a corner is moved by itself.
+        [[nodiscard]] bool keepsFlat() const { return !folds_ && !copies_ && lockedAxis_ < 0 && !flat_.empty(); }
+        [[nodiscard]] Vec3 keptFlat(Vec3 by) const;
+        std::vector<Vec3> flat_; ///< where it must not go for that, at right angles to each other
+        bool folds_ = false;
 
         /// A group or component can be turned, too: around the middle of the side of its box that is under the mouse.
         struct Turn

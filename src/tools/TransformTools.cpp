@@ -366,10 +366,34 @@ namespace sketch
             request.edges = false;
             return;
         }
-        if (!isRunning_ || !on_)
+        if (!isRunning_)
             return;
-        request.plane = Plane::through(from_, *on_);
-        request.planeOnly = true;
+        if (on_)
+        {
+            request.plane = Plane::through(from_, *on_);
+            request.planeOnly = true;
+        }
+        else if (keepsFlat() && flat_.size() == 2)
+        {
+            if (request.lock)
+                return;
+            const Vec3 way = cross(flat_[0], flat_[1]);
+            const Color color = colorAlong(request.axes, way);
+            // Seen from its end a line says nothing about how far.
+            if (!parallel(way, editor_.projection().ray(pixel_).direction, 0.05))
+                request.lock = Lock{Lock::Kind::Line, from_, way, color, color == colors::RED ? "On Red Axis" : color == colors::GREEN ? "On Green Axis" : color == colors::BLUE ? "On Blue Axis" : ""};
+        }
+        // What is found is brought into the plane afterwards. Looking for it there would meet it far away where it is seen flat, so beside
+        // everything the mouse goes in the plane of the screen.
+        else if (keepsFlat())
+            request.plane = Plane::through(from_, -editor_.camera().forward());
+    }
+
+    Vec3 MoveTool::keptFlat(Vec3 by) const
+    {
+        for (const Vec3 n : flat_)
+            by = by - n * dot(by, n);
+        return by;
     }
 
     void MoveTool::moved()
@@ -403,6 +427,21 @@ namespace sketch
             return;
         }
         by_ = along(snap_.point - from_);
+        if (keepsFlat())
+        {
+            by_ = keptFlat(by_);
+            if (const Vec3 at = from_ + by_; !same(at, snap_.point))
+            {
+                // It is not at what was found, only beside or below it.
+                const bool refers = snap_.isPoint() || snap_.kind == Snap::Kind::Edge;
+                const std::string tip = refers && !snap_.tip.empty() ? "From " + snap_.tip : "";
+                snap_ = {};
+                snap_.kind = Snap::Kind::Plane;
+                snap_.point = at;
+                snap_.tip = tip;
+                snap_.refers = refers;
+            }
+        }
         apply();
     }
 
@@ -465,6 +504,18 @@ namespace sketch
             return;
         lastTurn_.reset();
         on_ = stickingTo(taken_);
+        folds_ = false;
+        flat_.clear();
+        if (!corner_)
+            for (Vec3 n : bendingDirections(editor_.document.activeContent().mesh, taken_))
+            {
+                n = editor_.document.activeTransform().normal(n);
+                for (const Vec3 other : flat_)
+                    n = n - other * dot(n, other);
+                flat_.push_back(normalized(n));
+            }
+        if (flat_.size() == 3)
+            flat_.clear();
         from_ = snap_.point;
         by_ = {};
         sheet_.reset();
@@ -494,6 +545,14 @@ namespace sketch
             if (pinned_)
                 return false;
             toggleCopy();
+            return true;
+        }
+        if (key == Key::Alt && pressed && isRunning_ && !turning_ && !flat_.empty())
+        {
+            modifiers_ = modifiers;
+            folds_ = !folds_;
+            if (hasSnap_)
+                find();
             return true;
         }
         if (turning_ && (key == Key::Left || key == Key::Right || key == Key::Up || key == Key::Down || key == Key::Shift))
@@ -581,6 +640,9 @@ namespace sketch
             return "Click to turn it around the middle of this side.";
         if (isRunning_ && on_ && !copies_)
             return "It slides on its face: click where it goes or type a distance. Ctrl = copy. To take it off, choose Unglue in its menu.";
+        if (isRunning_ && !copies_ && !flat_.empty())
+            return folds_ ? "Click where it goes or type a distance. The faces around it fold. Alt = keep them flat, Ctrl = copy."
+                          : "Click where it goes or type a distance. The faces around it stay flat. Alt = let them fold, Ctrl = copy.";
         if (isRunning_)
             return copies_ ? "Click where the copy goes or type a distance. Afterwards 5x makes a row of copies, 5/ divides the distance. Ctrl = move."
                            : "Click where it goes or type a distance. Ctrl = copy, Shift or arrow keys = keep the direction.";

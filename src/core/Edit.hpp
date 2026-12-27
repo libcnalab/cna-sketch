@@ -12,6 +12,10 @@ namespace sketch
     /// Of texts and dimensions that are moved by themselves only the text and the line go, not what they point at or measure.
     /// What sticks to a face that moves goes with it, and so do the ends of dimensions and texts that are on what moves.
     void transformEntities(Document& document, const Selection& entities, const Transform& by);
+    /// Moving entities stretches the faces around them; a face stays flat only as long as nothing leaves its plane.
+    /// @return the directions, at right angles to each other, in which no movement may go to keep all of them flat: none when every
+    /// movement does, three when none does
+    [[nodiscard]] std::vector<Vec3> bendingDirections(const Mesh& mesh, const Selection& entities);
     /// The vertices of a curve in their order, and whether it is closed; empty when it is not in one piece.
     [[nodiscard]] std::pair<std::vector<Id>, bool> verticesAlong(const Mesh& mesh, Id curve);
     /// Whether a vertex can be moved by itself. It cannot be within a curve, except where it gives a circle another size.

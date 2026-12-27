@@ -250,6 +250,53 @@ namespace sketch
         return box;
     }
 
+    std::vector<Vec3> bendingDirections(const Mesh& mesh, const Selection& entities)
+    {
+        const std::set<Id> moving = verticesOf(mesh, entities);
+        std::vector<Vec3> all;
+        if (moving.empty())
+            return all;
+        // Points that make up at most a line: its direction, or nothing for a single point. No value for more than a line.
+        const auto lineOf = [](const std::vector<Vec3>& points) -> std::optional<Vec3> {
+            Vec3 way;
+            for (const Vec3 p : points)
+                if (length(p - points.front()) > length(way))
+                    way = p - points.front();
+            if (length(way) <= TOLERANCE)
+                return Vec3{};
+            way = normalized(way);
+            const bool straight = std::ranges::all_of(points, [&](Vec3 p) { return length(cross(p - points.front(), way)) <= TOLERANCE; });
+            return straight ? std::optional(way) : std::nullopt;
+        };
+        std::vector<Vec3> goes, stays;
+        for (const Id f : mesh.faces.ids())
+        {
+            const Face& face = mesh.faces[f];
+            goes.clear();
+            stays.clear();
+            const auto sort = [&](const Loop& loop) {
+                for (const Id v : loop)
+                    (moving.contains(v) ? goes : stays).push_back(mesh.position(v));
+            };
+            sort(face.outer);
+            std::ranges::for_each(face.holes, sort);
+            if (goes.empty() || stays.empty())
+                continue;
+            // Through a line and a point, or through two parallel lines, there is always a plane.
+            if (const auto a = lineOf(goes), b = lineOf(stays); a && b && (*a == Vec3{} || *b == Vec3{} || parallel(*a, *b, 1e-6)))
+                continue;
+            Vec3 normal = face.plane.normal;
+            for (const Vec3 n : all)
+                normal = normal - n * dot(normal, n);
+            if (length(normal) < 1e-4)
+                continue;
+            all.push_back(normalized(normal));
+            if (all.size() == 3)
+                break;
+        }
+        return all;
+    }
+
     void transformEntities(Document& document, const Selection& entities, const Transform& by)
     {
         Definition& d = document.active();

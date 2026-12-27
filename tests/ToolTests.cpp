@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "tools/Instructions.hpp"
 #include "Hand.hpp"
+#include "core/Edit.hpp"
 #include "core/File.hpp"
 #include "core/Sun.hpp"
 
@@ -482,6 +483,81 @@ TEST(Tools, Walking)
     EXPECT_NEAR(hand.editor.camera().eye.z, 1680, 1);
     EXPECT_EQ(hand.editor.toolKind(), ToolKind::LookAround);
     EXPECT_NEAR(hand.editor.camera().forward().z, 0, 1e-9);
+}
+
+TEST(Move, TheFacesAroundStayFlatUnlessAltIsPressed)
+{
+    Hand hand;
+    hand.box(400, 300, 200);
+    hand.use(ToolKind::Rectangle);
+    hand.click({100, 100, 200});
+    hand.click({300, 200, 200});
+    ASSERT_EQ(hand.mesh().faces.size(), 7U);
+    hand.use(ToolKind::Select);
+    hand.click({200, 150, 200});
+    const auto highest = [&] { return hand.mesh().bounds().high.z; };
+
+    // Within the top it goes anywhere, but not out of it.
+    hand.use(ToolKind::Move);
+    hand.click({200, 150, 200});
+    hand.move({200, 150, 400});
+    EXPECT_NEAR(highest(), 200, 1e-6);
+    EXPECT_EQ(hand.mesh().faces.size(), 7U);
+    hand.press(Key::Alt);
+    EXPECT_GT(highest(), 300);
+    hand.press(Key::Alt);
+    EXPECT_NEAR(highest(), 200, 1e-6);
+    // An arrow key says where to: then they fold.
+    hand.press(Key::Up);
+    EXPECT_GT(highest(), 300);
+    hand.click({200, 150, 400});
+    EXPECT_GT(hand.mesh().faces.size(), 7U);
+    EXPECT_TRUE(hand.mesh().problems().empty());
+    hand.editor.document.undo();
+
+    // Alt was for one movement only.
+    hand.click({200, 150, 200});
+    hand.move({200, 150, 400});
+    EXPECT_NEAR(highest(), 200, 1e-6);
+    hand.press(Key::Escape);
+}
+
+TEST(Move, AnEdgeGoesWhereItsFacesStayFlat)
+{
+    Hand hand;
+    hand.box(400, 300, 200);
+    hand.use(ToolKind::Move);
+    // Up and sideways, but not along itself.
+    hand.click({400, 150, 200});
+    hand.click({450, 250, 260});
+    const Box box = hand.mesh().bounds();
+    EXPECT_EQ(hand.mesh().faces.size(), 6U);
+    EXPECT_NEAR(box.low.y, 0, 1e-6);
+    EXPECT_NEAR(box.high.y, 300, 1e-6);
+    EXPECT_GT(box.high.x, 401);
+    EXPECT_TRUE(hand.mesh().problems().empty());
+}
+
+TEST(Move, WhereNothingStaysFlatTheyFoldAtOnce)
+{
+    Hand hand;
+    hand.box(400, 300, 200);
+    hand.use(ToolKind::Line);
+    hand.click({400, 0, 200});
+    hand.click({250, 150, 200});
+    hand.press(Key::Escape);
+    hand.use(ToolKind::Select);
+    hand.click({325, 75, 200});
+    ASSERT_EQ(hand.editor.document.selected(Entity::Kind::Edge).size(), 1U);
+    EXPECT_EQ(bendingDirections(hand.mesh(), hand.editor.document.selection()).size(), 3U);
+    hand.use(ToolKind::Move);
+    hand.click({400, 0, 200});
+    hand.press(Key::Up);
+    hand.move({400, 0, 300});
+    ASSERT_TRUE(hand.type("50"));
+    EXPECT_NEAR(hand.mesh().bounds().high.z, 250, 1e-6);
+    EXPECT_GT(hand.mesh().faces.size(), 6U);
+    EXPECT_TRUE(hand.mesh().problems().empty());
 }
 
 TEST(Tools, WhatIsDoneOnceGivesTheToolBeforeBack)
