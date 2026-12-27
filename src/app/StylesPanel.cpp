@@ -237,12 +237,21 @@ namespace sketch::app
                 return line;
             }
             /// A box and the number that belongs to it at the right edge.
+            /// What says nothing as long as the box is not checked cannot be changed then.
+            static void needs(const std::shared_ptr<CheckBox>& box, const std::shared_ptr<Node>& what)
+            {
+                what->setDisable(!box->isSelected());
+                box->selectedProperty().addListener([what](const auto&, const bool&, const bool& on) { what->setDisable(!on); });
+            }
+
             std::shared_ptr<Node> flagged(const char* text, bool Style::*member, int Style::*value)
             {
                 auto box = flag(text, member);
                 HBox::setHgrow(box, Priority::ALWAYS);
                 box->setMaxWidth(100000);
-                return line({box, number(value)});
+                auto width = number(value);
+                needs(box, width);
+                return line({box, width});
             }
 
             std::shared_ptr<Node> editing()
@@ -309,7 +318,9 @@ namespace sketch::app
             void fillBackground(VBox& box)
             {
                 box.getChildren().add(heading("Background"));
-                box.getChildren().addAll(shade("Background", &Style::background), flag("Sky", &Style::showSky), shade("Sky", &Style::sky), flag("Ground", &Style::showGround), shade("Ground", &Style::ground));
+                auto sky = flag("Sky", &Style::showSky), ground = flag("Ground", &Style::showGround), below = flag("Ground also from below", &Style::groundFromBelow);
+                auto skyShade = shade("Sky", &Style::sky), groundShade = shade("Ground", &Style::ground);
+                box.getChildren().addAll(shade("Background", &Style::background), sky, skyShade, ground, groundShade);
                 auto percent = std::make_shared<Label>(std::to_string(std::lround((255 - model().style.ground.a) / 2.55)) + " %");
                 percent->setMinWidth(44);
                 auto track = std::make_shared<Track>(
@@ -323,7 +334,11 @@ namespace sketch::app
                         live("Style", [v](Model& m) { m.style.ground.a = static_cast<std::uint8_t>(std::lround((1 - v) * 255)); });
                     });
                 HBox::setHgrow(track, Priority::ALWAYS);
-                box.getChildren().addAll(note("Transparency of the ground"), line({track, percent}), flag("Ground also from below", &Style::groundFromBelow));
+                auto through = line({track, percent});
+                box.getChildren().addAll(note("Transparency of the ground"), through, below);
+                needs(sky, skyShade);
+                for (const std::shared_ptr<Node>& one : {std::static_pointer_cast<Node>(groundShade), std::static_pointer_cast<Node>(through), std::static_pointer_cast<Node>(below)})
+                    needs(ground, one);
             }
 
             void fillWatermarks(VBox& box)
