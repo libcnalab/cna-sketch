@@ -210,6 +210,7 @@ namespace sketch::imports
         {
             finish(part);
             result_.faces += part.mesh.faces.size();
+            result_.edges += part.mesh.edges.size();
             if (parts_.size() == 1)
             {
                 root.mesh = std::move(part.mesh);

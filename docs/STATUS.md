@@ -14,7 +14,7 @@ SketchUp 8; the lists below say what is missing.
 
 ## How it was tested
 
-- 327 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
+- 328 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
 - By eye, in a private X server with software OpenGL (`tools/run_in_window.sh`): drawing and typed dimensions, most tools, all panels, styles,
   shadows, fog, sections, scenes and their animation, components, opening and saving.
 - By eye, for Materials, Components and Styles: choosing and applying from the library, the color wheel, tinted textures, opacity, both ways of
@@ -33,7 +33,7 @@ SketchUp 8; the lists below say what is missing.
   100 mm on the page. Nothing was sent to a real printer.
 - A user who tries everything in no order (`tests/RandomTests.cpp`): after each step the meshes are sound, at the end the model is read as it was saved and everything can be undone. `SKETCH_RANDOM="first,count,steps"` tries other
   seeds; more than 2000 of them have been tried. What takes longer than two seconds is told then: that happens after Add Detail was used several times over.
-- By eye: Scenes with its row of icons, going to a scene with a double-click, the ways of listing, hiding the details and the menu; a scene without a picture gets one when it is shown; the Outliner with its icons. Not tried: Sort by Name in the Outliner.
+- By eye: Scenes with its row of icons, going to a scene with a double-click, the ways of listing, hiding the details and the menu; a scene without a picture gets one when it is shown; the Outliner with its icons. Updating several scenes at once asks what they shall take over. Not tried: Sort by Name in the Outliner.
 - By eye: Layers: adding, choosing and deleting an empty one, the menu, Sort by Name, Purge and taking that back.
 - By eye: Shadows: the time from sunrise to sunset, the date, the night, a low sun (no hidden edges shine through), the brightness of faces and of shadows as measured. Choosing a time zone, also with the arrow keys in the open list, Light and Dark, a low sun in parallel projection.
 - By eye: Entity Info with the material of faces, edges, components and of several things, chosen from a list; a box that is neither on nor off, painting a component, a tree that casts no shadow.
@@ -92,7 +92,7 @@ SketchUp 8; the lists below say what is missing.
 - By eye: dividing a circle, what Move shows under the mouse, the lines of a selected component, the shadow of the figure from two sides.
 - Only by tests: Create Group from Slice, dividing edges, Reset Scale, Reset Skew, another radius or number of segments for a curve,
   dimensions of arcs,
-  hiding guides and section planes; From Contours; OBJ files from other programs than this one were not tried but for small ones
+  hiding guides and section planes; OBJ files from other programs than this one were not tried but for small ones
   written by hand.
 - Only by tests: replacing components, `.cskm` and `.csks`, unique textures, Outer Shell, Trim, Split, Intersect (of solids), the axes of a group.
 - By eye: Smoove along selected edges, Drape, Add Detail and Flip Edge.

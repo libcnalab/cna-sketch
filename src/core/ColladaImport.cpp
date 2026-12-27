@@ -295,6 +295,7 @@ namespace sketch::imports
                     const Definition& d = model.definition(open.back());
                     open.pop_back();
                     result_.faces += d.mesh.faces.size();
+                    result_.edges += d.mesh.edges.size();
                     for (const Id i : d.instances.ids())
                     {
                         const Id what = d.instances[i].definition;

@@ -699,3 +699,17 @@ TEST(ImportGround, DamagedFilesAreRefused)
         }
     }
 }
+
+TEST(ImportFiles, LinesAloneAreCounted)
+{
+    const auto nothing = [](const std::string&) -> std::optional<Bytes> { return std::nullopt; };
+    const auto obj = imports::fromObj(bytes("v 0 0 0\nv 1 0 0\nv 1 1 0\nl 1 2 3\n"), {1000, false, true}, nothing);
+    EXPECT_EQ(obj.faces, 0U);
+    EXPECT_EQ(obj.edges, 2U);
+    const auto dae = imports::fromCollada(bytes(R"(<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1"><library_geometries><geometry id="g"><mesh>
+        <source id="p"><float_array id="a" count="9">0 0 0 1 0 0 1 1 0</float_array><technique_common><accessor source="#a" count="3" stride="3"/></technique_common></source>
+        <vertices id="v"><input semantic="POSITION" source="#p"/></vertices><lines count="2"><input semantic="VERTEX" source="#v" offset="0"/><p>0 1 1 2</p></lines></mesh></geometry></library_geometries>
+        <library_visual_scenes><visual_scene id="s"><node><instance_geometry url="#g"/></node></visual_scene></library_visual_scenes><scene><instance_visual_scene url="#s"/></scene></COLLADA>)"), true, nothing);
+    EXPECT_EQ(dae.faces, 0U);
+    EXPECT_EQ(dae.edges, 2U);
+}
