@@ -1077,7 +1077,12 @@ namespace sketch::app
                 const Vec3 size = model().bounds().size();
                 const Units& units = model().units;
                 box.getChildren().add(row("Size", std::make_shared<Label>(formatLength(size.x, units) + " x " + formatLength(size.y, units) + " x " + formatLength(size.z, units))));
-                box.getChildren().add(line({button("Purge Unused", [this] { run([&] { commands::purge(document()); }); })}));
+                box.getChildren().add(line({button("Purge Unused", [this] { run([&] { commands::purge(document()); }); }), button("Check the Model", [this] {
+                                                run([&] {
+                                                    const int removed = commands::repair(document());
+                                                    context_.editor.tell(removed == 0 ? "Nothing is wrong with the model." : "Damaged faces and edges that have been taken away: " + std::to_string(removed) + ".");
+                                                });
+                                            })}));
             }
             void units(VBox& box)
             {

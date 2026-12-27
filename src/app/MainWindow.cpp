@@ -1470,6 +1470,8 @@ namespace sketch::app
             path_ = std::filesystem::absolute(path);
             takeRecent(path_);
             update();
+            if (contents.damaged > 0)
+                showError("\"" + utf8(path.filename()) + "\" is damaged.", "Faces and edges that could not be used and are missing: " + std::to_string(contents.damaged) + ". The file itself is as it was until you save.");
         }
         catch (const std::exception& error)
         {

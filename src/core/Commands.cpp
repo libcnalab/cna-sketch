@@ -1091,6 +1091,21 @@ namespace sketch::commands
         });
     }
 
+    int repair(Document& document)
+    {
+        std::vector<Id> unsound;
+        for (const Id d : document.model().definitions.ids())
+            if (!document.model().definition(d).mesh.problems().empty())
+                unsound.push_back(d);
+        int removed = 0;
+        if (!unsound.empty())
+            run(document, "Repair", [&] {
+                for (const Id d : unsound)
+                    removed += document.edit(d).mesh.repair();
+            });
+        return removed;
+    }
+
     void purge(Document& document)
     {
         run(document, "Purge Unused", [&] { document.change().purge(true, true, true); });

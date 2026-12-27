@@ -301,6 +301,8 @@ namespace sketch
 
         /// What is wrong with the structure; empty when it is sound. For tests and for files.
         [[nodiscard]] std::vector<std::string> problems() const;
+        /// Takes away the faces and edges that cannot be as they are; everything else stays. @return how many
+        int repair();
 
         /// The low level, for reading files. @{
         Id addVertex(Vec3 p);

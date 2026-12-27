@@ -31,6 +31,7 @@ SketchUp 8; the lists below say what is missing.
   Entity Info of a circle, turning a group with the crosses of Move, moving tool bars.
 - By eye: export of a PDF; printing, with a program in the place of `lp` that only keeps the file. A box of 2000 mm printed 1 : 20 measures
   100 mm on the page. Nothing was sent to a real printer.
+- By eye: a file with a face that is not flat opens without that face, and the program says so.
 - By eye: a rectangle drawn by hand has rounded sides, the page Units. Rounding of the other tools: Push/Pull and Line by tests; circles, arcs, offset, moving and measuring not tried one by one.
 - By eye: two scenes, one of which hides a face; the windows beside the model open again where they were, and not exactly over one another.
 - By eye: Make Component for an outline on a face: what it suggests, the axes it shows, choosing other ones. The component without replacing the selection only by tests.

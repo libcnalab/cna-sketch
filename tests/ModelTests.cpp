@@ -208,6 +208,13 @@ TEST(File, RefusesWhatIsNotAModel)
         return zip::pack({{"manifest.json", Bytes(manifest.begin(), manifest.end())}, {"model.json", Bytes(model.begin(), model.end())}});
     };
     const std::string ours = R"({"format":"csk","version":1})";
+    // One face that is not flat and one edge without a length do not cost the whole drawing.
+    const file::Contents saved = file::read(with(ours, R"({"definitions":[{"mesh":{"vertices":[[0,0,0],[100,0,0],[100,100,0],[0,100,50],[300,0,0],[400,0,0],[400,100,0],[500,0,0],[500,0,0]],
+        "edges":[[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,4],[7,8]],"faces":[{"loops":[[0,1,2,3]]},{"loops":[[4,5,6]]}]}}]})"));
+    EXPECT_EQ(saved.damaged, 2);
+    EXPECT_EQ(saved.model.root().mesh.faces.size(), 1U);
+    EXPECT_EQ(saved.model.root().mesh.edges.size(), 7U);
+    EXPECT_TRUE(saved.model.root().mesh.problems().empty());
     EXPECT_THROW((void)file::read(with(R"({"format":"csk","version":2})", "{}")), std::runtime_error);
     EXPECT_THROW((void)file::read(with(ours, "{")), std::runtime_error);
     EXPECT_THROW((void)file::read(with(ours, R"({"definitions":[{"instances":[{"definition":0,"at":[1,0,0,0,1,0,0,0,1,0,0,0]}]}]})")), std::runtime_error);

@@ -634,7 +634,8 @@ namespace sketch::file
             return it == j.end() ? otherwise : index(*it, count, key);
         }
 
-        void read(const json& j, Mesh& mesh, const Counts& counts)
+        /// @return how much was damaged and has been left out
+        int read(const json& j, Mesh& mesh, const Counts& counts)
         {
             for (const auto& v : j.at("vertices"))
                 mesh.addVertex(vec3(v));
@@ -701,12 +702,18 @@ namespace sketch::file
             }
             for (const Id v : mesh.vertices.ids().list())
                 mesh.dropLooseVertex(v);
+            if (mesh.problems().empty())
+                return 0;
+            // Better a drawing with a face less than none.
+            const int damaged = mesh.repair();
             if (const auto problems = mesh.problems(); !problems.empty())
                 throw std::runtime_error(problems.front());
+            return damaged;
         }
 
-        void read(const json& j, Definition& d, const Counts& counts)
+        int read(const json& j, Definition& d, const Counts& counts)
         {
+            int damaged = 0;
             KINDS.read(j, "kind", d.kind);
             get(j, "name", d.name);
             get(j, "description", d.description);
@@ -715,7 +722,7 @@ namespace sketch::file
             GLUES.read(j, "glue", d.glue);
             get(j, "cutsOpening", d.cutsOpening);
             if (const auto mesh = j.find("mesh"); mesh != j.end())
-                read(*mesh, d.mesh, counts);
+                damaged = read(*mesh, d.mesh, counts);
             const auto each = [&](const char* key, const auto& take) {
                 if (const auto list = j.find(key); list != j.end())
                     for (const auto& one : *list)
@@ -778,6 +785,7 @@ namespace sketch::file
                 getHidden(one, section.hidden, counts);
                 d.sections.add(std::move(section));
             });
+            return damaged;
         }
     }
 
@@ -972,7 +980,7 @@ namespace sketch::file
             for (const auto& d : definitions)
             {
                 auto definition = std::make_shared<Definition>();
-                read(d, *definition, counts);
+                contents.damaged += read(d, *definition, counts);
                 model.definitions.add(std::move(definition));
             }
             // A definition that contains itself would have no end.

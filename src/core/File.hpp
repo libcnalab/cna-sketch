@@ -15,6 +15,7 @@ namespace sketch::file
         Model model;
         Camera camera;
         Bytes thumbnail; ///< PNG; may be empty
+        int damaged = 0; ///< how many faces and edges of the file could not be used and are missing
     };
 
     [[nodiscard]] Bytes write(const Contents& contents);

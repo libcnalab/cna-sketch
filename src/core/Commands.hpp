@@ -248,6 +248,8 @@ namespace sketch::commands
     /// Applies @p change to everything about how the model is shown, as one operation.
     void change(Document& document, const std::string& name, const std::function<void(Model&)>& change);
     void purge(Document& document);
+    /// Takes away faces and edges that cannot be as they are. @return how many
+    int repair(Document& document);
 
     /// @name Scenes
     /// @{

@@ -2009,4 +2009,47 @@ namespace sketch
         }
         return found;
     }
+
+    int Mesh::repair()
+    {
+        int removed = 0;
+        const auto isNowhere = [&](Id v) {
+            const Vec3 p = position(v);
+            return !std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z);
+        };
+        const auto isSound = [&](Id f) {
+            const Face& face = faces[f];
+            if (!(std::abs(length(face.plane.normal) - 1) <= 1e-9))
+                return false;
+            const auto fits = [&](const Loop& loop) {
+                if (loop.size() < 3)
+                    return false;
+                for (std::size_t i = 0; i < loop.size(); ++i)
+                {
+                    if (!vertices.has(loop[i]) || !face.plane.contains(position(loop[i]), 4 * TOLERANCE))
+                        return false;
+                    const Id e = findEdge(loop[i], loop[(i + 1) % loop.size()]);
+                    if (e == NONE || std::ranges::count(edges[e].faces, f) != 1)
+                        return false;
+                }
+                return true;
+            };
+            return fits(face.outer) && std::ranges::all_of(face.holes, fits) && dot(loopNormal(points(face.outer)), face.plane.normal) > 0 && area(f) > 0;
+        };
+        for (const Id f : faces.ids().list())
+            if (!isSound(f))
+            {
+                removeFace(f);
+                ++removed;
+            }
+        for (const Id e : edges.ids().list())
+            if (edges.has(e) && (isNowhere(edges[e].a) || isNowhere(edges[e].b) || edgeLength(e) <= TOLERANCE / 2))
+            {
+                removed += 1 + static_cast<int>(edges[e].faces.size());
+                removeEdge(e);
+            }
+        for (const Id v : vertices.ids().list())
+            dropLooseVertex(v);
+        return removed;
+    }
 }
