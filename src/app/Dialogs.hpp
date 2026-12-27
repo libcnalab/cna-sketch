@@ -22,6 +22,9 @@ namespace sketch::app::dialogs
     [[nodiscard]] int chosenIn(const ComboBox<std::string>& box);
     /// Shows them until the user agrees or not. Return means OK, wherever the focus is not on a text.
     [[nodiscard]] bool ask(stage::Window& owner, const std::string& title, const std::shared_ptr<Node>& content, std::shared_ptr<Node> focus = {});
+    /// What a picture that is imported is to be.
+    enum class PictureUse { Picture, Texture, Photo };
+    [[nodiscard]] std::optional<PictureUse> askPictureUse(stage::Window& owner);
     /// The lengths that a unit of another program's file may have.
     [[nodiscard]] const std::vector<std::pair<std::string, double>>& units();
     /// @}

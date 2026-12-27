@@ -36,7 +36,8 @@ The JSON is UTF-8. Lengths are millimetres, whatever units the user sees; z poin
 `kind` is `"model"`, `"group"` or `"component"`; `name`, `description`; `facesCamera`: turned to the viewer about the vertical axis, `shadowsFaceSun`: but
 turned to the sun for its shadow, usually `true`; `glue`: the faces to which it sticks with
 its x-y plane (`"any"`, `"horizontal"`, `"vertical"`, `"sloped"`; usually none), `cutsOpening`: its outline in that plane is an opening in the face. The
-mesh with the face stays whole; whoever shows it computes the opening. A definition must not contain itself, at any depth. Its content:
+mesh with the face stays whole; whoever shows it computes the opening. `picture` (usually `false`): it is one face with a texture, which is seen
+before other faces in its plane. A definition must not contain itself, at any depth. Its content:
 
 - `mesh`
   - `vertices`: points

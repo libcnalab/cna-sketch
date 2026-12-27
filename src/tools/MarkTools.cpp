@@ -4,6 +4,7 @@
 #include "tools/SelectTools.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace sketch
@@ -696,6 +697,218 @@ namespace sketch
         PointTool::cancel();
         if (std::exchange(isRunning_, false))
             editor_.document.abort();
+        hasSnap_ = false;
+    }
+
+    // ---- pictures ----------------------------------------------------------------------------------
+
+    PictureTool::PictureTool(Editor& editor, const std::string& fileName, const Bytes& file, bool asTexture) : DrawTool(editor), clip_(commands::clipOfPicture(fileName, file)), asTexture_(asTexture)
+    {
+        const Model& model = clip_.model;
+        material_ = {model.materials[*model.materials.ids().begin()], file};
+        ratio_ = material_.material.height;
+    }
+
+    std::string PictureTool::status() const
+    {
+        if (!corner_)
+            return asTexture_ ? "Click the face that gets the texture, where its corner is to be. Esc = put it away." : "Click where the corner of the picture goes. Esc = put it away.";
+        return "Click how large it is to be, or type width, height. The same place again = as it is shown first. Ctrl = from the middle.";
+    }
+    std::string PictureTool::measure() const { return size_.x > 0 ? formatLength(size_.x, editor_.units()) + ", " + formatLength(size_.y, editor_.units()) : ""; }
+
+    void PictureTool::prepare(Inference::Request& request) const
+    {
+        if (!corner_)
+            return;
+        request.plane = Plane::through(*corner_, frame_.z);
+        request.planeOnly = true;
+    }
+
+    void PictureTool::lieOn(const Plane& plane)
+    {
+        const Vec3 look = editor_.projection().ray(pixel_).direction;
+        frame_ = frameOn(corner_.value_or(snap_.point), dot(plane.normal, look) > 0 ? -plane.normal : plane.normal);
+    }
+
+    void PictureTool::beforeSnap()
+    {
+        if (isRunning_)
+            editor_.document.restart();
+        if (corner_ && isAtBorder_ && !normal_)
+            if (const auto face = editor_.view().faceAt(pixel_); face && face->plane.contains(*corner_, 10 * TOLERANCE) && (!asTexture_ || face->isActive()))
+            {
+                face_ = face->face;
+                lieOn(face->plane);
+            }
+    }
+
+    void PictureTool::moved()
+    {
+        if (isDone_)
+            return;
+        if (!corner_)
+        {
+            lieOn(planeFor(snap_));
+            // About a fifth of the view, in a round number.
+            const double wide = editor_.projection().pixelSize(snap_.point) * editor_.projection().width() / 5, ten = std::pow(10, std::floor(std::log10(wide)));
+            const double width = (wide >= 5 * ten ? 5 : wide >= 2 * ten ? 2 : 1) * ten;
+            usual_ = size_ = {width, width * ratio_};
+        }
+        else
+        {
+            const Vec3 way = snap_.point - *corner_;
+            const Vec2 d{dot(way, frame_.x), dot(way, frame_.y)};
+            centered_ = modifiers_.ctrl;
+            const double width = rounded(std::max(std::abs(d.x), std::abs(d.y) / ratio_)) * (centered_ ? 2 : 1);
+            const bool isSame = length(pixel_ - pressed_) < DRAG || width <= TOLERANCE;
+            left_ = !isSame && d.x < 0;
+            down_ = !isSame && d.y < 0;
+            size_ = isSame ? usual_ : Vec2{width, width * ratio_};
+        }
+        show();
+    }
+
+    Vec3 PictureTool::begin() const
+    {
+        if (!corner_)
+            return frame_.t;
+        if (centered_)
+            return *corner_ - frame_.x * (size_.x / 2) - frame_.y * (size_.y / 2);
+        return *corner_ - frame_.x * (left_ ? size_.x : 0) - frame_.y * (down_ ? size_.y : 0);
+    }
+
+    void PictureTool::show()
+    {
+        Document& document = editor_.document;
+        if (!isRunning_)
+        {
+            document.begin("Import Picture");
+            isRunning_ = true;
+        }
+        const Transform at{frame_.x * size_.x, frame_.y * (size_.y / ratio_), frame_.z, begin()};
+        put_ = commands::insert(document, clip_, document.activeTransform().inverse() * at);
+    }
+
+    void PictureTool::clicked()
+    {
+        if (isDone_ || !isRunning_)
+            return;
+        if (corner_)
+        {
+            finish();
+            return;
+        }
+        if (asTexture_)
+        {
+            editor_.document.restart(); // the picture itself is not what is clicked
+            const auto hit = editor_.view().faceAt(pixel_);
+            const Mesh& mesh = editor_.document.activeContent().mesh;
+            const Transform world = editor_.document.activeTransform();
+            const Vec3 look = editor_.projection().ray(pixel_).direction, at = local(snap_.point);
+            face_ = hit && hit->isActive() && hit->plane.contains(snap_.point, 10 * TOLERANCE) ? hit->face : NONE;
+            // At a border the mouse may be beside the face; of those there the one that is seen best.
+            double best = 0;
+            if (face_ == NONE && (snap_.isPoint() || snap_.kind == Snap::Kind::Edge))
+                for (const Id f : mesh.faces.ids())
+                    if (const double seen = std::abs(dot(world.normal(mesh.faces[f].plane.normal), look)); seen > best && mesh.faces[f].plane.contains(at) && mesh.faceContains(f, at))
+                    {
+                        best = seen;
+                        face_ = f;
+                    }
+            if (face_ == NONE)
+            {
+                show();
+                editor_.tell("A texture goes on a face of the group that is open.");
+                return;
+            }
+            lieOn(world.plane(mesh.faces[face_].plane));
+            show();
+        }
+        corner_ = snap_.point;
+        isAtBorder_ = snap_.isPoint() || snap_.kind == Snap::Kind::Edge;
+    }
+
+    void PictureTool::finish()
+    {
+        Document& document = editor_.document;
+        isRunning_ = false;
+        isDone_ = true;
+        if (asTexture_)
+        {
+            document.abort();
+            const Vec3 origin = begin();
+            const Plane plane = Plane::through(origin, frame_.z);
+            commands::NewMaterial made = material_;
+            made.material.width = size_.x;
+            made.material.height = size_.y;
+            const bool back = dot(document.activeTransform().normal(document.activeContent().mesh.faces[face_].plane.normal), frame_.z) < 0;
+            if (const auto lies = placementOf(plane, {origin, origin + frame_.x * 1000, origin + frame_.y * 1000}, false))
+                (void)commands::paint(document, {{Entity::Kind::Face, face_}}, made, back, commands::TextureSample{*lies, plane, {}, false});
+            document.select({{Entity::Kind::Face, face_}});
+        }
+        else
+        {
+            for (const Entity& e : put_)
+            {
+                Instance& one = document.active().instances[e.id];
+                one.glued = faceUnder(document.model(), document.activeContent(), one) != NONE;
+            }
+            document.select(put_);
+            document.commit();
+        }
+        editor_.use(ToolKind::Select);
+    }
+
+    bool PictureTool::enter(const std::string& text)
+    {
+        if (!corner_ || isDone_)
+            return false;
+        const auto parts = splitList(text);
+        if (parts.empty() || parts.size() > 2)
+            return false;
+        std::optional<double> sides[2];
+        for (std::size_t i = 0; i < parts.size(); ++i)
+            if (!parts[i].empty())
+            {
+                sides[i] = parseLength(parts[i], editor_.units());
+                if (!sides[i] || !(*sides[i] > TOLERANCE))
+                    return false;
+            }
+        if (!sides[0] && !sides[1])
+            return false;
+        // What is not said follows from the other.
+        size_.x = sides[0] ? *sides[0] : *sides[1] / ratio_;
+        size_.y = sides[1] ? *sides[1] : *sides[0] * ratio_;
+        editor_.document.restart();
+        show();
+        finish();
+        return true;
+    }
+
+    bool PictureTool::key(Key key, bool pressed, Modifiers modifiers)
+    {
+        if (key == Key::Escape && pressed)
+        {
+            editor_.use(ToolKind::Select);
+            return true;
+        }
+        if (!corner_ && !asTexture_ && pressed && (key == Key::Left || key == Key::Right || key == Key::Up || key == Key::Down))
+        {
+            togglePlane(key);
+            if (hasSnap_)
+                find();
+            return true;
+        }
+        return PointTool::key(key, pressed, modifiers);
+    }
+
+    void PictureTool::cancel()
+    {
+        PointTool::cancel();
+        if (std::exchange(isRunning_, false))
+            editor_.document.abort();
+        corner_.reset();
         hasSnap_ = false;
     }
 }

@@ -1108,12 +1108,15 @@ namespace sketch::app
     void MainWindow::addPhoto()
     {
         editor_.tool().cancel();
-        const auto chosen = choosePicture(panelContext_);
-        if (!chosen)
-            return;
+        if (const auto chosen = choosePicture(panelContext_))
+            addPhoto(chosen->first, chosen->second);
+    }
+
+    void MainWindow::addPhoto(const std::string& name, const Bytes& photo)
+    {
         try
         {
-            scene_ = commands::addPhoto(editor_.document, chosen->first, chosen->second, commands::sceneOf(editor_.document, editor_.camera(), ""));
+            scene_ = commands::addPhoto(editor_.document, name, photo, commands::sceneOf(editor_.document, editor_.camera(), ""));
         }
         catch (const std::exception& error)
         {

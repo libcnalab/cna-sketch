@@ -222,6 +222,19 @@ namespace sketch::app
                 return;
             }
             const Bytes data = file::readBytes(*path);
+            if (extension != ".obj")
+            {
+                if (!decodeImage(data))
+                    throw std::runtime_error("It is no picture that can be read.");
+                const auto use = dialogs::askPictureUse(stage_);
+                viewport_->requestFocus();
+                if (use == dialogs::PictureUse::Photo)
+                    addPhoto(utf8(path->filename()), data);
+                else if (use)
+                    editor_.placePicture(utf8(path->filename()), data, *use == dialogs::PictureUse::Texture);
+                update();
+                return;
+            }
             const auto options = dialogs::askObj(stage_);
             viewport_->requestFocus();
             if (!options)

@@ -191,6 +191,7 @@ namespace sketch
     {
         const Model& model = document_.model();
         std::optional<FaceHit> best;
+        double nearestSoFar = 0;
         // A parallel projection also sees what is behind the point of its eye.
         const double nearest = projection_.camera().perspective ? 1e-6 : -std::numeric_limits<double>::infinity();
         for (const Place& place : places_)
@@ -206,10 +207,12 @@ namespace sketch
             if (!shape.box.isHit(local, TOLERANCE))
                 continue;
             const Mesh& mesh = model.definition(place.definition).mesh;
+            // A picture is before the face it lies on.
+            const double lead = model.definition(place.definition).isPicture ? 10 * TOLERANCE : 0;
             for (const auto& face : shape.faces)
             {
                 const auto t = face.plane.hit(local);
-                if (!t || *t < nearest || (best && *t >= best->distance) || !face.box.isHit(local, TOLERANCE) || !isShown(model, mesh.faces[face.id]))
+                if (!t || *t < nearest || (best && *t - lead >= nearestSoFar) || !face.box.isHit(local, TOLERANCE) || !isShown(model, mesh.faces[face.id]))
                     continue;
                 // A face that lies in the plane of the cut goes, too.
                 if (std::ranges::any_of(place.cuts, [&](const Plane& cut) { return cut.distance(ray.at(*t)) > -TOLERANCE; }))
@@ -218,6 +221,7 @@ namespace sketch
                     if (hitTriangle(local, face.corners[i], face.corners[i + 1], face.corners[i + 2]))
                     {
                         best = FaceHit{place, face.id, ray.at(*t), *t, place.world.plane(face.plane)};
+                        nearestSoFar = *t - lead;
                         if (*t < anyBefore)
                             return best;
                         break;

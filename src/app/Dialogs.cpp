@@ -4,7 +4,9 @@
 #include <algorithm>
 
 #include "CNAUI/scene/control/DialogPane.hpp"
+#include "CNAUI/scene/control/RadioButton.hpp"
 #include "CNAUI/scene/control/TextArea.hpp"
+#include "CNAUI/scene/control/ToggleGroup.hpp"
 
 namespace sketch::app::dialogs
 {
@@ -50,8 +52,21 @@ namespace sketch::app::dialogs
         auto all = std::make_shared<VBox>(10);
         all->getChildren().addAll(name, content);
         alert.getDialogPane()->setContent(all);
+        const auto ok = alert.getDialogPane()->lookupButton(ButtonType::OK);
         if (!focus)
-            focus = alert.getDialogPane()->lookupButton(ButtonType::OK);
+            focus = ok;
+        // A box to check or a choice is changed with the space bar; Return would do the same instead of ending the dialog.
+        const auto returns = alert.getDialogPane()->addEventFilter(input::KeyEvent::KEY_PRESSED, [weak = std::weak_ptr(ok)](input::KeyEvent& event) {
+            const auto last = std::dynamic_pointer_cast<Button>(weak.lock());
+            if (event.getCode() != input::KeyCode::ENTER || !last || !last->getScene())
+                return;
+            const Node* at = last->getScene()->getFocusOwner();
+            if (dynamic_cast<const CheckBox*>(at) || dynamic_cast<const RadioButton*>(at))
+            {
+                event.consume();
+                last->fire();
+            }
+        });
         application::Platform::runLater([focus] {
             if (focus)
                 focus->requestFocus();
@@ -181,6 +196,28 @@ namespace sketch::app::dialogs
             return std::nullopt;
         for (const auto& [box_, part] : all)
             last.*part = box_->isSelected();
+        return last;
+    }
+
+    std::optional<PictureUse> askPictureUse(stage::Window& owner)
+    {
+        static PictureUse last = PictureUse::Picture;
+        auto group = std::make_shared<ToggleGroup>();
+        auto box = std::make_shared<VBox>(8);
+        std::vector<std::pair<std::shared_ptr<RadioButton>, PictureUse>> all;
+        for (const auto& [text, use] : {std::pair{"As a picture in the model", PictureUse::Picture}, {"As the texture of a face", PictureUse::Texture}, {"As a photograph to match the camera with", PictureUse::Photo}})
+        {
+            auto one = std::make_shared<RadioButton>(text);
+            one->setToggleGroup(group);
+            one->setSelected(use == last);
+            box->getChildren().add(one);
+            all.emplace_back(one, use);
+        }
+        if (!ask(owner, "Import a Picture", box))
+            return std::nullopt;
+        for (const auto& [one, use] : all)
+            if (one->isSelected())
+                last = use;
         return last;
     }
 }

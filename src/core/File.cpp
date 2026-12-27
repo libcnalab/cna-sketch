@@ -251,6 +251,7 @@ namespace sketch::file
             if (d.glue != Definition::Glue::None)
                 j["glue"] = GLUES(d.glue);
             put(j, "cutsOpening", d.cutsOpening);
+            put(j, "picture", d.isPicture);
             if (!d.mesh.empty())
                 j["mesh"] = out(d.mesh, numbers);
             for (const Id i : d.instances.ids())
@@ -761,6 +762,7 @@ namespace sketch::file
             get(j, "shadowsFaceSun", d.shadowsFaceSun);
             GLUES.read(j, "glue", d.glue);
             get(j, "cutsOpening", d.cutsOpening);
+            get(j, "picture", d.isPicture);
             if (const auto mesh = j.find("mesh"); mesh != j.end())
                 damaged = read(*mesh, d.mesh, counts);
             const auto each = [&](const char* key, const auto& take) {

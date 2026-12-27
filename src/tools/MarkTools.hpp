@@ -2,6 +2,7 @@
 #pragma once
 
 #include "core/Commands.hpp"
+#include "tools/DrawTools.hpp"
 #include "tools/Editor.hpp"
 
 namespace sketch
@@ -135,6 +136,45 @@ namespace sketch
     };
 
     /// Holds something that is not in the model yet until the user clicks where it goes.
+    /// Puts a picture into the model: a click for the corner and one for the size. As a texture it is only shown there, and
+    /// the face under it gets it.
+    class PictureTool final : public DrawTool
+    {
+    public:
+        /// @throws std::runtime_error if it is no picture that can be read
+        PictureTool(Editor& editor, const std::string& fileName, const Bytes& file, bool asTexture);
+        void cancel() override;
+        bool key(Key key, bool pressed, Modifiers modifiers) override;
+        bool enter(const std::string& text) override;
+        [[nodiscard]] std::string status() const override;
+        [[nodiscard]] std::string measureLabel() const override { return "Width, height"; }
+        [[nodiscard]] std::string measure() const override;
+        [[nodiscard]] Cursor cursor() const override { return Cursor::Move; }
+
+    protected:
+        void clicked() override;
+        void moved() override;
+        void beforeSnap() override;
+        void prepare(Inference::Request& request) const override;
+
+    private:
+        void show();
+        void finish();
+        void lieOn(const Plane& plane);
+        [[nodiscard]] Vec3 begin() const; ///< its corner at the left below
+        commands::Clip clip_;
+        commands::NewMaterial material_;
+        double ratio_ = 1; ///< height by width
+        bool asTexture_, isRunning_ = false, isDone_ = false;
+        std::optional<Vec3> corner_;
+        Transform frame_;        ///< of the plane: to the right, upwards, towards the viewer
+        Vec2 size_, usual_;
+        bool left_ = false, down_ = false, centered_ = false; ///< where it is from the corner
+        Id face_ = NONE;
+        bool isAtBorder_ = false; ///< the corner is on several faces: the mouse says on which of them it goes on
+        Selection put_;
+    };
+
     class PlaceTool final : public PointTool
     {
     public:

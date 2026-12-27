@@ -85,6 +85,9 @@ namespace sketch::commands
     [[nodiscard]] Clip copy(const Document& document);
     /// A whole model as a component, for putting it into another one.
     [[nodiscard]] Clip clipOf(const Model& model, const std::string& name);
+    /// A picture as a group of one face, from the origin 1 mm to the right and as much upwards as its shape says.
+    /// @throws std::runtime_error if it is no picture that can be read
+    [[nodiscard]] Clip clipOfPicture(const std::string& fileName, const Bytes& file);
     /// Puts a clip into the open group. Belongs into a running operation.
     Selection insert(Document& document, const Clip& clip, const Transform& at);
     void pasteInPlace(Document& document, const Clip& clip);

@@ -1019,6 +1019,8 @@ namespace sketch
                     Device::set(effect, "ToNormal", matrixOf({{back.x.x, back.y.x, back.z.x}, {back.x.y, back.y.y, back.z.y}, {back.x.z, back.y.z, back.z.z}, {}}));
                     cutBy(effect, place.cuts);
                     Device::set(effect, "Fade", fadeOf(place));
+                    // A picture is seen before the face it lies on, which is moved back.
+                    graphics.setRasterizerStateProperty(model.definition(place.definition).isPicture ? gfx::RasterizerState::CullNone : facesBehind);
                     graphics.SetVertexBuffer(one.solid->faces.get());
                 }
                 // What casts its shadow in another position than it is seen in would lie half in a shadow of its own.

@@ -104,7 +104,9 @@ namespace sketch::app
                     case Entity::Kind::Face: what = "Face"; break;
                     case Entity::Kind::Instance:
                         what = model().definition(d.instances[first.id].definition).kind == Definition::Kind::Group ? "Group" : "Component";
-                        if (model().definition(d.instances[first.id].definition).mesh.isSolid())
+                        if (model().definition(d.instances[first.id].definition).isPicture)
+                            what = "Picture";
+                        else if (model().definition(d.instances[first.id].definition).mesh.isSolid())
                             what = "Solid " + what;
                         break;
                     case Entity::Kind::Guide: what = "Guide"; break;

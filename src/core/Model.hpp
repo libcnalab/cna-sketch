@@ -164,6 +164,7 @@ namespace sketch
         enum class Glue : std::uint8_t { None, Any, Horizontal, Vertical, Sloped };
         Glue glue = Glue::None;
         bool cutsOpening = false; ///< in the face to which it sticks
+        bool isPicture = false;   ///< one face with a texture that lies on others: it is seen before what is in its plane
         /// Two definitions with one stamp have the same content, so that what was computed from it can be kept.
         /// Whoever changes a copy calls touch(); Document::edit does.
         std::uint64_t stamp = freshStamp();

@@ -145,6 +145,7 @@ namespace sketch::app
         void addScene();
         /// Asks for a photograph and matches a new scene to it.
         void addPhoto();
+        void addPhoto(const std::string& name, const Bytes& photo);
         /// Takes over what is seen now; of several scenes the user says what.
         void updateScenes(const std::set<std::size_t>& scenes);
         void removeScenes(const std::set<std::size_t>& scenes);

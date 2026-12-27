@@ -964,5 +964,6 @@ namespace sketch
         place(std::move(clip), "Place Component");
     }
 
+    void Editor::placePicture(const std::string& fileName, const Bytes& file, bool asTexture) { use(std::make_unique<PictureTool>(*this, fileName, file, asTexture), ToolKind::Move); }
     void Editor::place(commands::Clip clip, const std::string& name) { use(std::make_unique<PlaceTool>(*this, std::move(clip), name), ToolKind::Move); }
 }

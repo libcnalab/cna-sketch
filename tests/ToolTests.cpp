@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 #include "tools/Instructions.hpp"
 #include "Hand.hpp"
+#include "core/Commands.hpp"
 #include "core/Edit.hpp"
 #include "core/File.hpp"
+#include "core/Image.hpp"
 #include "core/Sun.hpp"
 
 using namespace sketch;
@@ -918,4 +920,102 @@ TEST(Habits, CrosshairsAndTheWheel)
     hand.editor.habits.wheelTurned = true;
     hand.editor.wheel(1, {500, 400});
     EXPECT_GT(length(hand.editor.camera().eye), nearer);
+}
+
+namespace
+{
+    /// Three by two pixels, not all alike.
+    Bytes smallPicture()
+    {
+        Image image{3, 2, {}};
+        for (int i = 0; i < 6; ++i)
+            image.rgba.insert(image.rgba.end(), {static_cast<std::uint8_t>(40 * i), 100, 50, 255});
+        return encodePng(image);
+    }
+}
+
+TEST(Pictures, OneIsPutIntoTheModel)
+{
+    Hand hand;
+    Document& document = hand.editor.document;
+    EXPECT_THROW(hand.editor.placePicture("none.png", {1, 2, 3}, false), std::runtime_error);
+    hand.editor.placePicture("small.png", smallPicture(), false);
+    hand.move({0, 0, 0});
+    EXPECT_EQ(document.activeContent().instances.size(), 1U) << "it is seen before it is put down";
+    hand.click({0, 0, 0});
+    hand.move({300, 100, 0});
+    hand.click({300, 100, 0});
+    ASSERT_EQ(document.activeContent().instances.size(), 1U);
+    EXPECT_FALSE(document.isRunning());
+    const Id id = *document.activeContent().instances.ids().begin();
+    const Instance one = document.activeContent().instances[id];
+    const Definition& picture = document.model().definition(one.definition);
+    EXPECT_TRUE(picture.isPicture);
+    EXPECT_EQ(one.name, "small");
+    const Box box = document.model().bounds();
+    EXPECT_NEAR(length(box.low), 0, 1e-6);
+    EXPECT_NEAR(length(box.high - Vec3{300, 200, 0}), 0, 1e-6);
+    EXPECT_TRUE(document.isSelected({Entity::Kind::Instance, id}));
+
+    // Kept in a file, and a face like others when it is exploded.
+    const file::Contents back = file::read(file::write({document.model(), hand.editor.camera(), {}}));
+    EXPECT_TRUE(back.model.definition(back.model.root().instances[*back.model.root().instances.ids().begin()].definition).isPicture);
+    EXPECT_EQ(back.model.textures.size(), 1U);
+    commands::explode(document);
+    ASSERT_EQ(hand.mesh().faces.size(), 1U);
+    const Face& face = hand.mesh().faces[*hand.mesh().faces.ids().begin()];
+    ASSERT_TRUE(face.look.frontPlacement);
+    const TexturePins pins = pinsOf(face.plane, face.look.frontPlacement, false);
+    EXPECT_NEAR(length(pins.origin), 0, 1e-6);
+    // One tile is as wide as the picture.
+    EXPECT_NEAR(length((pins.right - pins.origin) * (document.model().materials[face.look.front].width / 1000) - Vec3{300, 0, 0}), 0, 1e-6);
+    for (const Id e : hand.mesh().edges.ids())
+        EXPECT_FALSE(hand.mesh().edges[e].hidden);
+    EXPECT_TRUE(hand.mesh().problems().empty());
+}
+
+TEST(Pictures, ItsSizeIsTyped)
+{
+    Hand hand;
+    Document& document = hand.editor.document;
+    hand.editor.placePicture("small.png", smallPicture(), false);
+    hand.click({100, 0, 0});
+    ASSERT_TRUE(hand.type("600"));
+    EXPECT_NEAR(length(document.model().bounds().high - Vec3{700, 400, 0}), 0, 1e-6);
+    hand.editor.placePicture("small.png", smallPicture(), false);
+    hand.press(Key::Escape);
+    EXPECT_FALSE(document.isRunning());
+    EXPECT_EQ(document.activeContent().instances.size(), 1U);
+}
+
+TEST(Pictures, OneBecomesTheTextureOfAFace)
+{
+    Hand hand;
+    Document& document = hand.editor.document;
+    hand.box(600, 400, 300);
+    hand.editor.placePicture("small.png", smallPicture(), true);
+    hand.click({0, 0, 300});
+    hand.move({150, 100, 300});
+    hand.click({150, 100, 300});
+    EXPECT_FALSE(document.isRunning());
+    EXPECT_TRUE(document.activeContent().instances.empty());
+    ASSERT_EQ(document.model().materials.size(), 1U);
+    const Material& material = document.model().materials[*document.model().materials.ids().begin()];
+    EXPECT_NEAR(material.width, 150, 1e-6);
+    EXPECT_NEAR(material.height, 100, 1e-6);
+    int painted = 0;
+    for (const Id f : hand.mesh().faces.ids())
+        if (const Face& face = hand.mesh().faces[f]; face.look.front != NONE || face.look.back != NONE)
+        {
+            ++painted;
+            EXPECT_NEAR(std::abs(face.plane.normal.z), 1, 1e-9);
+            const bool back = face.look.back != NONE;
+            const TexturePins pins = pinsOf(face.plane, back ? face.look.backPlacement : face.look.frontPlacement, back);
+            EXPECT_NEAR(length(pins.origin - Vec3{0, 0, 300}), 0, 1e-6);
+            EXPECT_NEAR(length(pins.right - Vec3{1000, 0, 300}), 0, 1e-6);
+            EXPECT_NEAR(length(pins.up - Vec3{0, 1000, 300}), 0, 1e-6);
+        }
+    EXPECT_EQ(painted, 1);
+    hand.editor.undo();
+    EXPECT_TRUE(document.model().materials.empty());
 }

@@ -127,6 +127,9 @@ namespace sketch
         /// Puts a component of the model, or a clip from elsewhere, into the hand of the user.
         void place(Id definition);
         void place(commands::Clip clip, const std::string& name);
+        /// Gives the user a picture to put into the model, or onto a face as its texture.
+        /// @throws std::runtime_error if it is no picture that can be read
+        void placePicture(const std::string& fileName, const Bytes& file, bool asTexture);
         void eraseEntities(const Selection& entities, const std::string& name);
         void undo();
         void redo();

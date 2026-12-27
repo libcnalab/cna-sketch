@@ -2,10 +2,12 @@
 #include "core/Commands.hpp"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 
 #include "core/Edit.hpp"
+#include "core/Image.hpp"
 #include "core/Import.hpp"
 #include "core/Openings.hpp"
 #include "core/Solids.hpp"
@@ -432,6 +434,9 @@ namespace sketch::commands
                 Definition content = document.model().definition(instance.definition);
                 // Where the component is still used elsewhere, the groups in it stay there and new ones come here.
                 Importer(document.change(), document.model()).adopt(content);
+                if (content.isPicture)
+                    for (const Id e : content.mesh.edges.ids())
+                        content.mesh.edges[e].hidden = false; // now it is a face like others
                 // What had the colour of the group keeps it.
                 if (instance.material != NONE)
                 {
@@ -1013,6 +1018,49 @@ namespace sketch::commands
             give(document.active(), document.activeTransform(), entities, made, back, sample);
         });
         return made;
+    }
+
+    Clip clipOfPicture(const std::string& fileName, const Bytes& file)
+    {
+        const auto picture = decodeImage(file);
+        if (!picture || picture->width < 1 || picture->height < 1)
+            throw std::runtime_error("It is no picture that can be read.");
+        const double height = static_cast<double>(picture->height) / picture->width;
+        Clip clip;
+        const std::string name = fileName.substr(0, fileName.find_last_of('.'));
+        Material material;
+        material.name = name;
+        material.color = picture->mean();
+        material.texture = fileName;
+        material.width = 1;
+        material.height = height;
+        const Id look = add(clip.model, material, file);
+        Definition one;
+        one.kind = Definition::Kind::Group;
+        one.name = name;
+        one.glue = Definition::Glue::Any;
+        one.isPicture = true;
+        const std::array<Vec3, 4> corners{Vec3{}, Vec3{1, 0, 0}, Vec3{1, height, 0}, Vec3{0, height, 0}};
+        (void)one.mesh.addPath(corners, true, {});
+        for (const Id f : one.mesh.faces.ids())
+        {
+            if (one.mesh.faces[f].plane.normal.z < 0)
+                one.mesh.reverse(f);
+            Face& face = one.mesh.faces[f];
+            const TexturePins pins{{}, {1000, 0, 0}, {0, 1000, 0}};
+            face.look.front = face.look.back = look;
+            face.look.frontPlacement = sketch::placementOf(face.plane, pins, false);
+            face.look.backPlacement = sketch::placementOf(face.plane, pins, true);
+        }
+        for (const Id e : one.mesh.edges.ids())
+            one.mesh.edges[e].hidden = true;
+        Instance instance;
+        instance.definition = clip.model.definitions.add(std::make_shared<Definition>(std::move(one)));
+        instance.name = name;
+        clip.content.instances.add(instance);
+        clip.grip = Vec3{};
+        clip.box = clip.model.bounds(instance.definition);
+        return clip;
     }
 
     // ---- layers ------------------------------------------------------------------------------------
