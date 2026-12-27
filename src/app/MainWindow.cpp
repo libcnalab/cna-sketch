@@ -365,7 +365,7 @@ namespace sketch::app
         selectionMenu_->setDisable(true);
         auto edit = menuOf("_Edit", {undoItem_, redoItem_, line(), item("Cut", "Shortcut+X", [this] { editor_.cutSelection(); }, selected), item("Copy", "Shortcut+C", [this] { editor_.copySelection(); update(); }, selected),
                                      item("Paste", "Shortcut+V", [this] { editor_.paste(); }, [this] { return editor_.canPaste(); }), item("Paste In Place", "", [this] { editor_.pasteInPlace(); }, [this] { return editor_.canPaste(); }),
-                                     item("Delete", "", [this] { editor_.deleteSelection(); }, selected), item("Delete Guides", "", command(commands::deleteGuides), [this] { return !editor_.document.activeContent().guides.empty(); }), line(),
+                                     item("Delete", "Delete", [this] { editor_.deleteSelection(); }, selected), item("Delete Guides", "", command(commands::deleteGuides), [this] { return !editor_.document.activeContent().guides.empty(); }), line(),
                                      item("Select All", "Shortcut+A", [this] { editor_.selectAll(); }), item("Select None", "Shortcut+T", [this] { editor_.selectNone(); }, selected), line(),
                                      item("Hide", "", [this] { hide(); }, unlocked),
                                      menuOf("Unhide", {item("Selected", "", command([](Document& d) { commands::setHidden(d, false); }), selected), item("Last", "", [this] { unhideLast(); }, [this] { return !hiddenLast_.second.empty(); }), item("All", "", command(commands::showAll))}),
@@ -907,21 +907,7 @@ namespace sketch::app
             return;
         selectionShown_ = now;
         const Selection& selection = document.selection();
-        std::string name = "No Selection";
-        if (selection.size() > 1)
-            name = std::to_string(selection.size()) + " Entities";
-        else if (selection.size() == 1)
-            switch (const Entity one = *selection.begin(); one.kind)
-            {
-            case Entity::Kind::Edge: name = "Edge"; break;
-            case Entity::Kind::Face: name = "Face"; break;
-            case Entity::Kind::Instance: name = document.model().definition(document.activeContent().instances[one.id].definition).kind == Definition::Kind::Group ? "Group" : "Component"; break;
-            case Entity::Kind::Guide: name = "Guide"; break;
-            case Entity::Kind::Note: name = "Text"; break;
-            case Entity::Kind::Dimension: name = "Dimension"; break;
-            case Entity::Kind::Section: name = "Section Plane"; break;
-            }
-        selectionMenu_->setText(name);
+        selectionMenu_->setText(commands::selectionName(document));
         selectionMenu_->setDisable(selection.empty());
         selectionMenu_->getItems().clear();
         if (selection.empty() || document.isRunning())

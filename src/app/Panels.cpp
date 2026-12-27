@@ -96,32 +96,10 @@ namespace sketch::app
                 }
                 const auto edges = document().selected(Entity::Kind::Edge), faces = document().selected(Entity::Kind::Face), instances = document().selected(Entity::Kind::Instance);
                 const Entity first = *selection.begin();
-                std::string what;
-                if (selection.size() == 1)
-                    switch (first.kind)
-                    {
-                    case Entity::Kind::Edge: what = "Edge"; break;
-                    case Entity::Kind::Face: what = "Face"; break;
-                    case Entity::Kind::Instance:
-                        what = model().definition(d.instances[first.id].definition).kind == Definition::Kind::Group ? "Group" : "Component";
-                        if (model().definition(d.instances[first.id].definition).isPicture)
-                            what = "Picture";
-                        else if (model().definition(d.instances[first.id].definition).mesh.isSolid())
-                            what = "Solid " + what;
-                        if (!model().definition(d.instances[first.id].definition).isPicture)
-                            what += " (" + std::to_string(model().uses(d.instances[first.id].definition)) + " in the model)";
-                        break;
-                    case Entity::Kind::Guide: what = "Guide"; break;
-                    case Entity::Kind::Note: what = "Text"; break;
-                    case Entity::Kind::Dimension: what = "Dimension"; break;
-                    case Entity::Kind::Section: what = "Section Plane"; break;
-                    }
-                else if (edges.size() == selection.size())
+                if (selection.size() > 1 && edges.size() == selection.size())
                 {
                     const Id curve = d.mesh.edges[*edges.begin()].curve;
                     const bool one = curve != NONE && std::ranges::all_of(edges, [&](Id e) { return d.mesh.edges[e].curve == curve; });
-                    static constexpr const char* names[] = {"Curve", "Arc", "Circle", "Polygon"};
-                    what = one && d.mesh.curves.has(curve) ? names[static_cast<int>(d.mesh.curves[curve].kind)] : std::to_string(selection.size()) + " Edges";
                     if (one && d.mesh.curves.has(curve) && d.mesh.curves[curve].radius > 0)
                     {
                         const Curve& shape = d.mesh.curves[curve];
@@ -142,9 +120,7 @@ namespace sketch::app
                             box->getChildren().add(row("Segments", std::make_shared<Label>(std::to_string(edges.size()))));
                     }
                 }
-                else
-                    what = std::to_string(selection.size()) + " Entities";
-                box->getChildren().add(0, heading(what));
+                box->getChildren().add(0, heading(commands::selectionName(document())));
 
                 std::vector<std::string> names;
                 std::vector<Id> layers;

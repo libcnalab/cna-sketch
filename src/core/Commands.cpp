@@ -725,6 +725,49 @@ namespace sketch::commands
 
     // ---- the selection -----------------------------------------------------------------------------
 
+    std::string selectionName(const Document& document)
+    {
+        const Selection& selection = document.selection();
+        if (selection.empty())
+            return "No Selection";
+        const Definition& content = document.activeContent();
+        const Model& model = document.model();
+        const std::string count = std::to_string(selection.size()), number = selection.size() == 1 ? "" : count + " ", several = selection.size() == 1 ? "" : "s";
+        const Entity::Kind kind = selection.begin()->kind;
+        if (std::ranges::any_of(selection, [&](const Entity& e) { return e.kind != kind; }))
+            return count + " Entities";
+        switch (kind)
+        {
+        case Entity::Kind::Edge:
+        {
+            const Id curve = content.mesh.edges[selection.begin()->id].curve;
+            static constexpr const char* names[] = {"Curve", "Arc", "Circle", "Polygon"};
+            if (selection.size() > 1 && content.mesh.curves.has(curve) && std::ranges::all_of(selection, [&](const Entity& e) { return content.mesh.edges[e.id].curve == curve; }))
+                return names[static_cast<int>(content.mesh.curves[curve].kind)];
+            return number + "Edge" + several;
+        }
+        case Entity::Kind::Face: return number + "Face" + several;
+        case Entity::Kind::Guide: return number + "Guide" + several;
+        case Entity::Kind::Note: return number + "Text" + several;
+        case Entity::Kind::Dimension: return number + "Dimension" + several;
+        case Entity::Kind::Section: return number + "Section Plane" + several;
+        case Entity::Kind::Instance: break;
+        }
+        std::set<Id> definitions;
+        for (const Entity& e : selection)
+            definitions.insert(content.instances[e.id].definition);
+        const auto all = [&](auto is) { return std::ranges::all_of(definitions, [&](Id d) { return is(model.definition(d)); }); };
+        if (all([](const Definition& d) { return d.isPicture; }))
+            return number + "Picture" + several;
+        const bool groups = all([](const Definition& d) { return !d.isPicture && d.kind == Definition::Kind::Group; });
+        if (!groups && !all([](const Definition& d) { return !d.isPicture && d.kind == Definition::Kind::Component; }))
+            return count + " Entities";
+        std::string name = number + (all([](const Definition& d) { return d.mesh.isSolid(); }) ? "Solid " : "") + (groups ? "Group" : "Component") + several;
+        if (definitions.size() == 1)
+            name += " (" + std::to_string(model.uses(*definitions.begin())) + " in the model)";
+        return name;
+    }
+
     bool isLocked(const Document& document)
     {
         const auto& instances = document.activeContent().instances;

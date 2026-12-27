@@ -244,6 +244,7 @@ TEST(IntersectFaces, WithAGroup)
     document.select({{Entity::Kind::Face, side}});
     EXPECT_EQ(commands::intersectFaces(document, commands::With::Selection), 0U);
     EXPECT_EQ(commands::intersectFaces(document, commands::With::Model), 4U);
+    EXPECT_TRUE(document.selection().empty());
     EXPECT_TRUE(hand.mesh().problems().empty());
     EXPECT_EQ(hand.mesh().faces.size(), 7U); // a square in the side
     EXPECT_EQ(document.activeContent().instances.size(), 1U);

@@ -432,9 +432,7 @@ namespace sketch::commands
             drawing.makeFaces = false;
             drawing.layer = document.model().activeLayer;
             document.mesh().addLines(drawn, drawing);
-            Selection rest = document.selection();
-            std::erase_if(rest, [&](const Entity& e) { return !document.exists(e); });
-            document.select(std::move(rest));
+            document.select({}); // so that the new lines are seen
         });
         return drawn.size();
     }

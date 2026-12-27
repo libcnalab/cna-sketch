@@ -101,6 +101,8 @@ namespace sketch::commands
     void setHidden(Document& document, bool hidden);
     /// Whether something selected is locked: it can neither be hidden nor become a part of something else.
     [[nodiscard]] bool isLocked(const Document& document);
+    /// What is selected, in a few words for the user: "Face", "3 Edges", "2 Solid Components (5 in the model)".
+    [[nodiscard]] std::string selectionName(const Document& document);
     /// Whether the selected faces and instances cast shadows, and whether shadows fall on them.
     void setCastsShadows(Document& document, bool casts);
     void setReceivesShadows(Document& document, bool receives);

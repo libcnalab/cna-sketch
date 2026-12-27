@@ -910,6 +910,33 @@ TEST(MarkTools, TheLineGoesToTheFirstLineOfAText)
     }
 }
 
+TEST(Commands, WhatIsSelectedHasAName)
+{
+    Hand hand;
+    Document& document = hand.editor.document;
+    const auto name = [&] { return commands::selectionName(document); };
+    EXPECT_EQ(name(), "No Selection");
+    hand.box(200, 100, 80);
+    document.select({{Entity::Kind::Face, *hand.mesh().faces.ids().begin()}});
+    EXPECT_EQ(name(), "Face");
+    Selection edges;
+    for (const Id e : hand.mesh().edges.ids())
+        edges.insert({Entity::Kind::Edge, e});
+    document.select(edges);
+    EXPECT_EQ(name(), "12 Edges");
+    hand.editor.selectAll();
+    EXPECT_EQ(name(), "18 Entities");
+    commands::makeInstance(document, Definition::Kind::Component, "Block", "", true);
+    EXPECT_EQ(name(), "Solid Component (1 in the model)");
+    document.begin("Copy");
+    Instance copy = document.activeContent().instances[document.selection().begin()->id];
+    copy.at = Transform::translation({500, 0, 0}) * copy.at;
+    document.active().instances.add(copy);
+    document.commit();
+    hand.editor.selectAll();
+    EXPECT_EQ(name(), "2 Solid Components (2 in the model)");
+}
+
 TEST(MarkTools, WritingAgainIsOneStep)
 {
     Hand hand;
