@@ -131,6 +131,7 @@ namespace sketch
 
     protected:
         void clicked() override;
+        void prepare(Inference::Request& request) const override;
         void moved() override;
         [[nodiscard]] std::optional<Vec3> basePoint() const override { return b_ ? std::optional(lerp(*a_, *b_, 0.5)) : a_; }
 

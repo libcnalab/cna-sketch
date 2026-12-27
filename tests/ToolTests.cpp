@@ -133,6 +133,66 @@ TEST(Tools, LinesFromOtherPointsAreShown)
     EXPECT_EQ(other.tip(), "On Red Axis from Point");
 }
 
+TEST(Tools, FlatShapesAreNotCaughtInTheAir)
+{
+    // Round the whole neighborhood of the corner whose lines might catch.
+    for (int i = 0; i < 40; ++i)
+    {
+        const Vec3 to{-20.0 - 3 * i, -30.0 - 2 * i, 0};
+        Hand hand;
+        hand.box(100, 80, 60);
+        hand.use(ToolKind::Rectangle);
+        hand.click({-160, 60, 0});
+        hand.move({0, 0, 60});
+        hand.move({0, 80, 60});
+        hand.move(to);
+        Overlay overlay;
+        hand.editor.tool().draw(overlay);
+        double off = 1e9;
+        for (const auto& line : overlay.lines)
+            if (!line.dotted)
+                off = std::min(off, length(line.b - to));
+        if (hand.tip() != "On Blue Axis") // upright, right over the first corner
+        {
+            EXPECT_LT(off, 12) << "rectangle " << i << ": " << hand.tip();
+        }
+        Hand other;
+        other.box(100, 80, 60);
+        other.use(ToolKind::Arc);
+        other.click({-200, -20, 0});
+        other.click({-20, -120, 0});
+        other.move({0, 0, 60});
+        other.move({0, 80, 60});
+        other.move(to);
+        overlay = {};
+        other.editor.tool().draw(overlay);
+        if (other.tip().find("Blue") == std::string::npos)
+        {
+            for (const auto& line : overlay.lines)
+                EXPECT_NEAR(line.b.z, 0, 1e-6) << "arc " << i << ": " << other.tip();
+        }
+    }
+}
+
+TEST(Tools, ACircleTakesItsSizeFromAnotherPoint)
+{
+    Hand hand;
+    hand.use(ToolKind::Line);
+    hand.click({60, -20, 0});
+    hand.click({90, -60, 0});
+    hand.press(Key::Escape);
+    hand.use(ToolKind::Circle);
+    hand.click({-40, 30, 0});
+    hand.move({60, -20, 0});
+    hand.move({-10, -20.4, 0});
+    EXPECT_EQ(hand.tip(), "On Red Axis from Point");
+    Overlay overlay;
+    hand.editor.tool().draw(overlay);
+    ASSERT_TRUE(std::ranges::any_of(overlay.lines, [](const auto& line) { return line.dotted; }));
+    hand.click({-10, -20.4, 0});
+    EXPECT_NEAR(hand.mesh().curves[*hand.mesh().curves.ids().begin()].radius, std::hypot(30, 50), 0.6);
+}
+
 TEST(Tools, LocksOfTheLine)
 {
     Hand hand;

@@ -80,6 +80,10 @@ namespace sketch
             bool planeOnly = false;     ///< everything is brought onto that plane
             Transform axes;             ///< whose directions are red, green and blue
             bool edges = true;          ///< whether to look at edges and points at all
+            /// Where lines from other points may lead away from the plane that is meant.
+            enum class Air { Anywhere, AxisPlanes, Never };
+            Air air = Air::Anywhere;
+            bool aligns = false; ///< offers lines from other points also where `planeOnly` holds
         };
         [[nodiscard]] Snap find(const View& view, const Request& request);
         void forget();

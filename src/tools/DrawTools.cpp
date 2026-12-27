@@ -187,6 +187,8 @@ namespace sketch
         }
         else if (corner_ && facePlane_)
             request.plane = facePlane_;
+        request.air = Inference::Request::Air::AxisPlanes; // else the corner would not be where the mouse is
+        request.aligns = true;
     }
 
     void RectangleTool::moved()
@@ -344,6 +346,7 @@ namespace sketch
             return;
         request.plane = plane_;
         request.planeOnly = true;
+        request.aligns = true;
     }
 
     void CircleTool::moved()
@@ -522,6 +525,12 @@ namespace sketch
         if (curve != nullptr)
             *curve = {Curve::Kind::Arc, center, normalized(cross(up, along)), r, n};
         return all;
+    }
+
+    void ArcTool::prepare(Inference::Request& request) const
+    {
+        if (b_)
+            request.air = Inference::Request::Air::Never; // or it would stand up all of a sudden
     }
 
     void ArcTool::leanOnAxis(Vec3 middle, Vec3 along)

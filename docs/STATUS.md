@@ -14,7 +14,7 @@ SketchUp 8; the lists below say what is missing.
 
 ## How it was tested
 
-- 300 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
+- 302 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
 - By eye, in a private X server with software OpenGL (`tools/run_in_window.sh`): drawing and typed dimensions, most tools, all panels, styles,
   shadows, fog, sections, scenes and their animation, components, opening and saving.
 - By eye, for Materials, Components and Styles: choosing and applying from the library, the color wheel, tinted textures, opacity, both ways of
@@ -45,7 +45,7 @@ SketchUp 8; the lists below say what is missing.
 - By eye and by tests: the horizon stays level on the way from one level view to another.
 - By eye and by tests: Eraser with Ctrl+Shift finds soft edges and shows them again.
 - By eye: the menu of a scene tab, Delete Scene and Settings of the animation; the window Scenes follows the scene that is shown.
-- By tests and by eye: from a point that the mouse has visited, or an end of the edge it crossed last, dotted lines lead along the axes, also over a face and in the air once a line has begun; along an axis one stops level with such a point. By tests only: where the lines from two points meet.
+- By tests and by eye: from a point that the mouse has visited, or an end of the edge it crossed last, dotted lines lead along the axes, also over a face and in the air once a line has begun; along an axis one stops level with such a point. By tests only: where the lines from two points meet. Circles, polygons and rectangles take their size from such lines, too, but stay in their plane.
 - By eye: Styles disables what says nothing at the moment.
 - By eye and by tests: dragging in the Outliner puts a group or component into another one, where it stays in its place.
 - By tests: Position Camera puts the eye exactly where dragging begins.

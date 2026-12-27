@@ -222,6 +222,16 @@ namespace sketch
             return snap;
         };
 
+        const auto remembered = [&] {
+            std::vector<Vec3> all(points_.begin(), points_.end());
+            for (const Vec3 p : ends_)
+                if (std::ranges::none_of(all, [&](Vec3 k) { return same(k, p); }))
+                    all.push_back(p);
+            if (request.base)
+                std::erase_if(all, [&](Vec3 p) { return same(p, *request.base); });
+            return all;
+        };
+
         // ---- with a restriction, what is under the mouse only says how far ----
         if (request.lock || (request.planeOnly && request.plane))
         {
@@ -324,6 +334,25 @@ namespace sketch
                                     snap.color = axisColors[i];
                                     snap.tip = std::string("On ") + axisNames[i] + " Axis";
                                 }
+                // So are lines from other points that lie in it.
+                if (request.aligns && snap.kind == Snap::Kind::Plane)
+                {
+                    double least = LINE_RADIUS;
+                    for (const Vec3 p : remembered())
+                        for (int i = 0; i < 3 && snap.plane->contains(p); ++i)
+                            if (std::abs(dot(axes[i], snap.plane->normal)) < 1e-6)
+                                if (const auto on = pointOn(projection, ray, p, axes[i]))
+                                    if (const auto pixels = pixelsTo(projection, *on, request.pixel); pixels && *pixels < least)
+                                    {
+                                        least = *pixels;
+                                        snap.kind = Snap::Kind::Aligned;
+                                        snap.point = *on;
+                                        snap.from = p;
+                                        snap.direction = axes[i];
+                                        snap.color = axisColors[i];
+                                        snap.tip = std::string("On ") + axisNames[i] + " Axis from Point";
+                                    }
+                }
             }
             return snap;
         }
@@ -351,12 +380,7 @@ namespace sketch
             }
         }
         const std::size_t fromBase = lines.size();
-        std::vector<Vec3> known(points_.begin(), points_.end());
-        for (const Vec3 p : ends_)
-            if (std::ranges::none_of(known, [&](Vec3 k) { return same(k, p); }))
-                known.push_back(p);
-        if (request.base)
-            std::erase_if(known, [&](Vec3 p) { return same(p, *request.base); });
+        const std::vector<Vec3> known = remembered();
         for (const Vec3 p : known)
             for (int i = 0; i < 3; ++i)
                 lines.push_back({p, axes[i], axisColors[i], std::string("On ") + axisNames[i] + " Axis from Point"});
@@ -393,6 +417,9 @@ namespace sketch
         /// ground or at a face means it, and many tools want to know which face it is.
         const auto inTheAir = [&]() -> std::optional<Snap> {
             if (!request.base || request.plane || !aligned || aligned->pixels > ALIGNED_RADIUS || !view.isVisible(aligned->point))
+                return std::nullopt;
+            const Vec3 way = aligned->point - *request.base;
+            if (request.air == Request::Air::Never || (request.air == Request::Air::AxisPlanes && std::ranges::none_of(axes, [&](Vec3 axis) { return std::abs(dot(way, axis)) <= TOLERANCE; })))
                 return std::nullopt;
             return fromLine(*aligned, Snap::Kind::Aligned);
         };
@@ -506,7 +533,7 @@ namespace sketch
         if (aligned && request.base)
             for (std::size_t i = fromBase; i < lines.size(); ++i)
                 if (const auto p = same(lines[i].origin, aligned->line->origin) ? std::nullopt : cross2(aligned->line->origin, aligned->line->direction, lines[i].origin, lines[i].direction);
-                    p && view.isVisible(*p) && (!request.plane || request.plane->contains(*p)))
+                    p && request.air == Request::Air::Anywhere && view.isVisible(*p) && (!request.plane || request.plane->contains(*p)))
                 {
                     Snap snap = fromLine(*aligned, Snap::Kind::Aligned);
                     snap.point = *p;
