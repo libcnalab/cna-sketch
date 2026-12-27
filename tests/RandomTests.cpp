@@ -6,11 +6,16 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <random>
+#include <set>
 
 #include "Hand.hpp"
 #include "core/Commands.hpp"
+#include "core/Export.hpp"
 #include "core/File.hpp"
+#include "core/Image.hpp"
+#include "core/ObjImport.hpp"
 
 using namespace sketch;
 
@@ -50,6 +55,8 @@ namespace
             const file::Contents back = file::read(file::write(saved));
             if (back.damaged != 0 || back.model.root().mesh.faces.size() != document.model().root().mesh.faces.size())
                 return "it is not read as it was saved\n" + tellLast();
+            if (const std::string wrong = elsewhere(document.model()); !wrong.empty())
+                return wrong + "\n" + tellLast();
             while (document.canUndo())
             {
                 hand_.editor.undo();
@@ -71,6 +78,54 @@ namespace
             for (const Id d : model.definitions.ids())
                 if (const auto wrong = model.definition(d).mesh.problems(); !wrong.empty())
                     return "definition " + std::to_string(d) + ": " + wrong.front();
+            return {};
+        }
+        /// Of all faces that can be seen, as large as they are in the model.
+        /// @return not a number if two lie upon each other or an outline crosses itself, as then nobody can say how large it is
+        static double seenArea(const Model& model, Id definition, const Transform& at)
+        {
+            const Definition& d = model.definition(definition);
+            double sum = 0;
+            std::set<std::vector<Id>> known;
+            for (const Id f : d.mesh.faces.ids())
+                if (!d.mesh.faces[f].look.hidden)
+                {
+                    std::vector<Id> outline = d.mesh.faces[f].outer;
+                    std::ranges::sort(outline);
+                    if (!known.insert(outline).second)
+                        return std::numeric_limits<double>::quiet_NaN();
+                    const auto corners = d.mesh.triangles(f);
+                    double own = 0;
+                    for (std::size_t i = 0; i + 2 < corners.size(); i += 3)
+                        own += length(cross(corners[i + 1] - corners[i], corners[i + 2] - corners[i])) / 2;
+                    if (std::abs(own - d.mesh.area(f)) > 1e-6 * own + 1e-6)
+                        return std::numeric_limits<double>::quiet_NaN();
+                    for (std::size_t i = 0; i + 2 < corners.size(); i += 3)
+                        sum += length(cross(at.vector(corners[i + 1] - corners[i]), at.vector(corners[i + 2] - corners[i]))) / 2;
+                }
+            for (const Id i : d.instances.ids())
+                if (!d.instances[i].hidden)
+                    sum += seenArea(model, d.instances[i].definition, at * d.instances[i].at);
+            return sum;
+        }
+        /// Writes the model for other programs and reads that again.
+        static std::string elsewhere(const Model& model)
+        {
+            const double area = seenArea(model, Model::ROOT, {});
+            if (!(area >= 1))
+                return {};
+            const auto files = exports::toCollada(model, "model");
+            const auto back = imports::fromCollada(files.front().data, true, [&](const std::string& name) -> std::optional<Bytes> {
+                for (const auto& file : files)
+                    if (file.name == name)
+                        return file.data;
+                return std::nullopt;
+            });
+            for (const Id d : back.model.definitions.ids())
+                if (const auto wrong = back.model.definition(d).mesh.problems(); !wrong.empty())
+                    return "from COLLADA, definition " + std::to_string(d) + ": " + wrong.front();
+            if (const double is = seenArea(back.model, Model::ROOT, {}); std::abs(is - area) > 0.001 * area + 1)
+                return "from COLLADA there are " + std::to_string(is) + " instead of " + std::to_string(area) + " square millimetres";
             return {};
         }
         std::string tellLast() const
@@ -201,7 +256,7 @@ namespace
 
         void command(Document& document, Editor& editor)
         {
-            const int which = upTo(16);
+            const int which = upTo(18);
             told_.push_back("command " + std::to_string(which));
             editor.tool().cancel();
             switch (which)
@@ -222,6 +277,19 @@ namespace
             case 13: commands::explodeCurves(document); break;
             case 14: commands::orientFaces(document); break;
             case 15: editor.cutSelection(); break;
+            case 16:
+            case 17:
+            {
+                editor.placePicture("small.png", encodePng({3, 2, Bytes(24, 200)}), which == 17);
+                for (int i = upTo(4); i > 0; --i)
+                {
+                    const Vec2 at = pixel();
+                    editor.mouseMove(at, modifiers());
+                    editor.mouseDown(at, {});
+                    editor.mouseUp(at, {});
+                }
+                break;
+            }
             default: break;
             }
         }
