@@ -5,7 +5,6 @@
 #include <map>
 
 #include "CNAUI/scene/image/Image.hpp"
-#include "app/Icons.hpp"
 #include "app/Panel.hpp"
 #include "core/Commands.hpp"
 #include "core/File.hpp"
@@ -72,8 +71,6 @@ namespace sketch::app
 
         /// @name Parts
         /// @{
-        static void add(ContextMenu& menu, const std::string& text, std::function<void()> action, bool enabled = true);
-        [[nodiscard]] std::shared_ptr<Button> tool(Icon icon, const std::string& tip, std::function<void()> action, bool enabled = true);
         /// A picture that is made once for a key.
         [[nodiscard]] PicturePtr kept(const std::string& key, const std::function<sketch::Image()>& make);
         [[nodiscard]] static std::shared_ptr<Node> framed(const PicturePtr& picture, double size);
@@ -106,6 +103,5 @@ namespace sketch::app
         bool list_ = false, second_ = false;
         Shelf shelves_[2];
         std::map<std::string, PicturePtr> pictures_;
-        std::shared_ptr<ContextMenu> menu_;
     };
 }

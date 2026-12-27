@@ -3,6 +3,7 @@
 
 #include <map>
 
+#include "app/Icons.hpp"
 #include "app/Ui.hpp"
 #include "tools/Editor.hpp"
 
@@ -17,6 +18,8 @@ namespace sketch::app
         std::function<void(std::size_t scene)> goToScene;
         std::function<void()> addScene;
         std::function<void(std::size_t scene)> updateScene;
+        /// Takes the small picture of a scene anew.
+        std::function<void(std::size_t scene)> pictureScene;
         /// Finds out which colour the view shows at a pixel.
         std::function<void(Vec2 pixel, std::function<void(Color)>)> colorAt;
         /// The model as a picture, for a component or a thumbnail; may be empty.
@@ -97,7 +100,15 @@ namespace sketch::app
         [[nodiscard]] std::shared_ptr<Node> color(Color value, std::function<void(Color)> change);
         [[nodiscard]] std::shared_ptr<Node> choice(const std::vector<std::string>& names, int chosen, std::function<void(int)> change);
         [[nodiscard]] std::shared_ptr<Button> button(const std::string& text, std::function<void()> action);
+        /// A button with only a picture.
+        [[nodiscard]] std::shared_ptr<Button> tool(Icon icon, const std::string& tip, std::function<void()> action, bool enabled = true);
+        static void add(ContextMenu& menu, const std::string& text, std::function<void()> action, bool enabled = true);
+        /// One of the entries that are checked.
+        static void addCheck(ContextMenu& menu, const std::string& text, bool checked, std::function<void()> action);
+        /// A button that opens a menu, which is filled just then.
+        [[nodiscard]] std::shared_ptr<Button> menuButton(Icon icon, const std::string& tip, std::function<void(ContextMenu&)> fill);
         /// @}
+        std::shared_ptr<ContextMenu> menu_; ///< the one that is open or was last
 
         Context& context_;
 

@@ -99,6 +99,8 @@ namespace sketch::app
                 {Icon::Left, {{"M3 11 H21 V20 H3 Z", SIDE, INK, 1.4}, {"M3 11 L3 5 H21 V11 Z", RED, INK, 1.4}, {"M7 14 h4 v3 h-4 Z", BLUE, INK, 1}}},
                 {Icon::Iso, {{front, TOP}, {side, SIDE}, {roof, RED}, {lines, nullptr, INK, 1.2}}},
                 {Icon::Component, {{"M12 2.5 L21 7 V17 L12 21.5 L3 17 V7 Z", GLASS, INK, 1.3}, {"M3 7 L12 11.5 L21 7 M12 11.5 V21.5", nullptr, INK, 1.2}, {"M7.5 4.8 L16.5 9.2 V13", nullptr, BLUE, 1.4}}},
+                {Icon::Group, {{"M12 3 L20.5 7 V17 L12 21 L3.5 17 V7 Z", PAPER, INK, 1.3}, {"M3.5 7 L12 11 L20.5 7 M12 11 V21", nullptr, INK, 1.3}}},
+                {Icon::List, {{"M3.5 4 h6 v6 h-6 Z M3.5 14 h6 v6 h-6 Z", GLASS, INK, 1.2}, {"M12.5 5.5 H21 M12.5 8.5 H18 M12.5 15.5 H21 M12.5 18.5 H18", nullptr, INK, 1.6}}},
                 {Icon::Wireframe, {{lines, nullptr, INK, 1.2}}},
                 {Icon::HiddenLine, {{front, PAPER}, {side, PAPER}, {roof, PAPER}, {lines, nullptr, INK, 1.2}}},
                 {Icon::Shaded, {{front, "#f3e2c0"}, {side, "#d2bd92"}, {roof, "#c8503f"}, {lines, nullptr, INK, 1.2}}},

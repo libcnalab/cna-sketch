@@ -371,4 +371,42 @@ namespace sketch::app
         result->setOnAction([action = std::move(action)] { action(); });
         return result;
     }
+
+    void Panel::add(ContextMenu& menu, const std::string& text, std::function<void()> action, bool enabled)
+    {
+        auto entry = std::make_shared<MenuItem>(text);
+        // Later: what is done may build the panel anew, and the menu belongs to it.
+        entry->setOnAction([action = std::move(action)] { application::Platform::runLater(action); });
+        entry->setDisable(!enabled);
+        menu.getItems().add(entry);
+    }
+
+    std::shared_ptr<Button> Panel::tool(Icon icon, const std::string& tip, std::function<void()> action, bool enabled)
+    {
+        auto result = button("", std::move(action));
+        result->setGraphic(iconFor(icon, 18));
+        result->setPadding(Insets(3));
+        result->setTooltip(std::make_shared<Tooltip>(tip));
+        result->setDisable(!enabled);
+        return result;
+    }
+
+    void Panel::addCheck(ContextMenu& menu, const std::string& text, bool checked, std::function<void()> action)
+    {
+        auto entry = std::make_shared<CheckMenuItem>(text);
+        entry->setSelected(checked);
+        entry->setOnAction([action = std::move(action)] { application::Platform::runLater(action); });
+        menu.getItems().add(entry);
+    }
+
+    std::shared_ptr<Button> Panel::menuButton(Icon icon, const std::string& tip, std::function<void(ContextMenu&)> fill)
+    {
+        auto result = tool(icon, tip, {});
+        result->setOnAction([this, result = result.get(), fill = std::move(fill)] {
+            menu_ = std::make_shared<ContextMenu>();
+            fill(*menu_);
+            menu_->show(*result, geometry::Side::BOTTOM, 0, 0);
+        });
+        return result;
+    }
 }

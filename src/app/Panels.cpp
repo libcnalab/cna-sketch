@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include <algorithm>
+#include <array>
+#include <cstdlib>
 #include <filesystem>
 #include <map>
 #include <set>
@@ -17,6 +19,7 @@
 #include "CNAUI/scene/shape/Rectangle.hpp"
 #include "CNAUI/stage/FileChooser.hpp"
 #include "app/Browser.hpp"
+#include "app/Configuration.hpp"
 #include "core/Commands.hpp"
 #include "core/File.hpp"
 #include "core/Image.hpp"
@@ -371,18 +374,24 @@ namespace sketch::app
             {
                 auto box = std::make_shared<BorderPane>();
                 auto search = field(filter_, [this](const std::string& text) { run([&] { filter_ = text; }); });
-                search->setPromptText("Filter");
                 HBox::setHgrow(search, Priority::ALWAYS);
-                auto expand = button("Expand All", [this] {
-                    expandAll_ = true;
-                    rebuildLater();
+                auto details = menuButton(Icon::Details, "Details", [this](ContextMenu& menu) {
+                    add(menu, "Expand All", [this] {
+                        expandAll_ = true;
+                        rebuildLater();
+                    });
+                    add(menu, "Collapse All", [this] {
+                        expandAll_ = false;
+                        expanded_.clear();
+                        rebuildLater();
+                    });
+                    addCheck(menu, "Sort by Name", sorted_, [this] {
+                        sorted_ = !sorted_;
+                        settings::set("outliner order", sorted_ ? "name" : "age");
+                        rebuildLater();
+                    });
                 });
-                auto collapse = button("Collapse", [this] {
-                    expandAll_ = false;
-                    expanded_.clear();
-                    rebuildLater();
-                });
-                auto top = line({search, expand, collapse});
+                auto top = line({std::make_shared<Label>("Filter:"), search, details});
                 BorderPane::setMargin(top, Insets(6));
                 box->setTop(top);
                 places_.clear();
@@ -445,16 +454,23 @@ namespace sketch::app
                 if (depth > 20)
                     return any;
                 const Definition& d = model().definition(definition);
+                std::vector<std::pair<std::string, Id>> entries;
                 for (const Id i : d.instances.ids())
                 {
                     const Instance& instance = d.instances[i];
                     const Definition& inner = model().definition(instance.definition);
-                    std::string name = inner.kind == Definition::Kind::Group ? (instance.name.empty() ? "Group" : instance.name) : (instance.name.empty() ? "" : instance.name + " ") + "<" + inner.name + ">";
+                    entries.emplace_back(inner.kind == Definition::Kind::Group ? (instance.name.empty() ? "Group" : instance.name) : (instance.name.empty() ? "" : instance.name + " ") + "<" + inner.name + ">", i);
+                }
+                if (sorted_)
+                    std::ranges::stable_sort(entries, {}, [](const auto& entry) { return small(entry.first); });
+                for (auto& [name, i] : entries)
+                {
+                    const Instance& instance = d.instances[i];
                     if (instance.hidden)
                         name += " (hidden)";
                     if (instance.locked)
                         name += " (locked)";
-                    auto item = std::make_shared<TreeItem<std::string>>(name);
+                    auto item = std::make_shared<TreeItem<std::string>>(name, iconFor(model().definition(instance.definition).kind == Definition::Kind::Group ? Icon::Group : Icon::Component, 15));
                     auto place = path;
                     place.push_back(i);
                     const bool inside = fill(*item, instance.definition, place, depth + 1, selected);
@@ -483,7 +499,7 @@ namespace sketch::app
             std::map<const TreeItem<std::string>*, std::vector<Id>> places_;
             std::string filter_;
             std::set<std::vector<Id>> expanded_;
-            bool expandAll_ = false;
+            bool expandAll_ = false, sorted_ = settings::get("outliner order", "name") == "name";
         };
 
         // ---- Scenes --------------------------------------------------------------------------------
@@ -497,7 +513,7 @@ namespace sketch::app
             std::string state() const override
             {
                 std::ostringstream text;
-                text << chosen_ << ' ' << model().sceneSeconds << ' ' << model().sceneDelay;
+                text << chosen_ << ' ' << shows_ << details_ << ' ' << model().sceneSeconds << ' ' << model().sceneDelay;
                 for (const auto& s : model().scenes)
                     text << '|' << s.name << '/' << s.description << s.inAnimation << s.keepsCamera << s.keepsStyle << s.keepsShadows << s.keepsLayers << s.keepsHidden << s.keepsSections << s.keepsAxes << s.picture.get();
                 return text.str();
@@ -507,45 +523,33 @@ namespace sketch::app
                 auto box = column();
                 const auto& scenes = model().scenes;
                 const bool any = chosen_ < scenes.size();
-                const auto disabled = [&](std::shared_ptr<Button> b) {
-                    b->setDisable(!any);
-                    return b;
-                };
-                box->getChildren().add(line({button("Add", [this] {
-                                                 context_.addScene();
-                                                 run([&] { chosen_ = model().scenes.size() - 1; });
-                                             }),
-                                             disabled(button("Update", [this] { context_.updateScene(chosen_); })), disabled(button("Delete", [this] {
-                                                 run([&] {
-                                                     commands::change(document(), "Delete Scene", [&](Model& m) { m.scenes.erase(m.scenes.begin() + static_cast<std::ptrdiff_t>(chosen_)); });
-                                                     chosen_ = chosen_ == 0 ? 0 : chosen_ - 1;
-                                                 });
-                                             })),
-                                             disabled(button("Up", [this] { shift(-1); })), disabled(button("Down", [this] { shift(1); }))}));
-                auto group = std::make_shared<ToggleGroup>();
+                auto space = std::make_shared<Region>();
+                HBox::setHgrow(space, Priority::ALWAYS);
+                auto top = line({tool(Icon::Update, "Update: the scene shows what is seen now", [this] { context_.updateScene(chosen_); }, any), tool(Icon::Add, "Add a scene of what is seen now", [this] { append(); }),
+                                 tool(Icon::Remove, "Delete the scene", [this] { remove(); }, any), tool(Icon::Up, "Earlier", [this] { shift(-1); }, any && chosen_ > 0),
+                                 tool(Icon::Down, "Later", [this] { shift(1); }, chosen_ + 1 < scenes.size()), space, menuButton(Icon::List, "How the scenes are listed", [this](ContextMenu& menu) {
+                                     for (int i = 0; i < 4; ++i)
+                                         addCheck(menu, std::array{"Small Pictures", "Large Pictures", "Details", "List"}[static_cast<std::size_t>(i)], i == shows_, [this, i] {
+                                             shows_ = i;
+                                             settings::set("scene list", std::to_string(i));
+                                             rebuildLater();
+                                         });
+                                 }),
+                                 menuButton(Icon::Details, "Details", [this](ContextMenu& menu) { fillMenu(menu); })});
+                top->setSpacing(3);
+                box->getChildren().add(top);
+                std::shared_ptr<Pane> list;
+                if (shows_ < 2)
+                    list = std::make_shared<FlowPane>(4, 4);
+                else
+                    list = std::make_shared<VBox>(3);
                 for (std::size_t i = 0; i < scenes.size(); ++i)
-                {
-                    auto entry = std::make_shared<RadioButton>(scenes[i].name);
-                    entry->setMnemonicParsing(false);
-                    entry->setToggleGroup(group);
-                    entry->setSelected(i == chosen_);
-                    entry->setOnAction([this, i] {
-                        run([&] { chosen_ = i; });
-                        context_.goToScene(i);
-                    });
-                    if (scenes[i].picture)
-                        if (const auto picture = pictures_.of(scenes[i].picture))
-                        {
-                            auto view = std::make_shared<image::ImageView>(picture);
-                            view->setFitWidth(64);
-                            view->setFitHeight(48);
-                            entry->setGraphic(view);
-                        }
-                    box->getChildren().add(entry);
-                }
+                    list->getChildren().add(entryOf(i));
+                if (any)
+                    box->getChildren().add(list);
                 if (scenes.empty())
                     box->getChildren().add(note("A scene keeps the view, the style, the shadows, and what is hidden. Add one to return to this view."));
-                if (any)
+                if (any && details_)
                 {
                     const Scene& scene = scenes[chosen_];
                     const std::size_t i = chosen_;
@@ -581,6 +585,8 @@ namespace sketch::app
                     flag("Active section plane", &Scene::keepsSections);
                     flag("Axes", &Scene::keepsAxes);
                 }
+                if (!details_)
+                    return scrolled("scenes", box);
                 box->getChildren().add(heading("Animation"));
                 const auto seconds = [&](const char* label, double Model::*member) {
                     box->getChildren().add(row(label, field(formatNumber(model().*member, 1), [this, member](const std::string& text) {
@@ -592,10 +598,112 @@ namespace sketch::app
                 };
                 seconds("Transition (s)", &Model::sceneSeconds);
                 seconds("Delay (s)", &Model::sceneDelay);
-                return box;
+                return scrolled("scenes", box);
             }
 
         private:
+            void append()
+            {
+                context_.addScene();
+                run([&] { chosen_ = model().scenes.size() - 1; });
+            }
+            void remove()
+            {
+                run([&] {
+                    if (chosen_ >= model().scenes.size())
+                        return;
+                    commands::change(document(), "Delete Scene", [&](Model& m) { m.scenes.erase(m.scenes.begin() + static_cast<std::ptrdiff_t>(chosen_)); });
+                    chosen_ = chosen_ == 0 ? 0 : chosen_ - 1;
+                });
+            }
+            void fillMenu(ContextMenu& menu)
+            {
+                const auto separate = [&] { menu.getItems().add(std::make_shared<SeparatorMenuItem>()); };
+                const bool any = chosen_ < model().scenes.size();
+                add(menu, "Go to Scene", [this] { context_.goToScene(chosen_); }, any);
+                separate();
+                add(menu, "Add Scene", [this] { append(); });
+                add(menu, "Update Scene", [this] { context_.updateScene(chosen_); }, any);
+                add(menu, "Delete Scene", [this] { remove(); }, any);
+                separate();
+                add(menu, "Update the Picture", [this] { context_.pictureScene(chosen_); }, any);
+                add(menu, "Add Scene with a Photograph...", [this] { context_.newPhoto(); });
+                separate();
+                addCheck(menu, "Show Details", details_, [this] {
+                    details_ = !details_;
+                    settings::set("scene details", details_ ? "on" : "off");
+                    rebuildLater();
+                });
+            }
+            /// One scene in the list. A click chooses it, a double-click goes there.
+            std::shared_ptr<Node> entryOf(std::size_t i)
+            {
+                const Scene& scene = model().scenes[i];
+                const double width = shows_ == 1 ? 132 : 72;
+                std::shared_ptr<Node> picture;
+                if (shows_ < 3)
+                {
+                    auto frame = std::make_shared<StackPane>();
+                    frame->setMinSize(width, width * 0.75);
+                    frame->setMaxSize(width, width * 0.75);
+                    frame->setStyle("-fx-background-color: #c8ccd0;");
+                    if (scene.picture)
+                        if (const auto known = pictures_.of(scene.picture))
+                        {
+                            auto view = std::make_shared<image::ImageView>(known);
+                            view->setFitWidth(width);
+                            view->setFitHeight(width * 0.75);
+                            view->setPreserveRatio(true);
+                            frame->getChildren().add(view);
+                        }
+                    picture = frame;
+                }
+                auto name = std::make_shared<Label>(scene.name);
+                name->setMnemonicParsing(false);
+                std::shared_ptr<Pane> entry;
+                if (shows_ < 2)
+                {
+                    name->setMaxWidth(width);
+                    entry = std::make_shared<VBox>(2);
+                    entry->getChildren().addAll(picture, name);
+                }
+                else if (shows_ == 2)
+                {
+                    name->setStyle("-fx-font-weight: bold;");
+                    auto text = std::make_shared<VBox>(1);
+                    text->getChildren().addAll(name, note(scene.description.empty() ? "No description" : scene.description));
+                    if (scene.photo)
+                        text->getChildren().add(note("With a photograph"));
+                    if (!scene.inAnimation)
+                        text->getChildren().add(note("Not in the animation"));
+                    auto row = line({picture, text});
+                    row->setAlignment(Pos::TOP_LEFT);
+                    entry = row;
+                }
+                else
+                    entry = line({name});
+                entry->setStyle(std::string("-fx-padding: 3; -fx-border-width: 2; -fx-border-color: ") + (i == chosen_ ? "#2f6fd0; -fx-background-color: #dce8fa;" : "transparent; -fx-background-color: white;"));
+                entry->setPickOnBounds(true);
+                Tooltip::install(*entry, std::make_shared<Tooltip>(scene.description.empty() ? scene.name : scene.name + "\n" + scene.description));
+                entry->setOnMouseClicked([this, i, entry = entry.get()](MouseEvent& event) {
+                    const bool menu = event.getButton() == MouseButton::SECONDARY, twice = event.getButton() == MouseButton::PRIMARY && event.getClickCount() == 2;
+                    if (menu)
+                    {
+                        chosen_ = i;
+                        menu_ = std::make_shared<ContextMenu>();
+                        fillMenu(*menu_);
+                        menu_->show(*entry, event.getScreenX(), event.getScreenY());
+                    }
+                    else
+                        application::Platform::runLater([this, i, twice] {
+                            run([&] { chosen_ = i; });
+                            if (twice)
+                                context_.goToScene(i);
+                        });
+                    event.consume();
+                });
+                return entry;
+            }
             void shift(int by)
             {
                 const auto to = static_cast<std::ptrdiff_t>(chosen_) + by;
@@ -607,6 +715,8 @@ namespace sketch::app
                 });
             }
             std::size_t chosen_ = 0;
+            int shows_ = std::clamp(std::atoi(settings::get("scene list", "2").c_str()), 0, 3); ///< small, large, details, list
+            bool details_ = settings::get("scene details", "on") == "on";
             /// The pictures as CNAUI wants them, as long as the scenes have them.
             struct Pictures
             {

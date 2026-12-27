@@ -109,25 +109,6 @@ namespace sketch::app
 
     // ---- parts -------------------------------------------------------------------------------------
 
-    void Browser::add(ContextMenu& menu, const std::string& text, std::function<void()> action, bool enabled)
-    {
-        auto entry = std::make_shared<MenuItem>(text);
-        // Later: what is done may build the panel anew, and the menu belongs to it.
-        entry->setOnAction([action = std::move(action)] { application::Platform::runLater(action); });
-        entry->setDisable(!enabled);
-        menu.getItems().add(entry);
-    }
-
-    std::shared_ptr<Button> Browser::tool(Icon icon, const std::string& tip, std::function<void()> action, bool enabled)
-    {
-        auto result = button("", std::move(action));
-        result->setGraphic(iconFor(icon, 18));
-        result->setPadding(Insets(3));
-        result->setTooltip(std::make_shared<Tooltip>(tip));
-        result->setDisable(!enabled);
-        return result;
-    }
-
     PicturePtr Browser::kept(const std::string& key, const std::function<sketch::Image()>& make)
     {
         if (pictures_.size() > 3000)
