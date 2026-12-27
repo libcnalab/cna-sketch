@@ -343,18 +343,9 @@ namespace sketch::app
         editor_.confirm("Go back to what was saved last? The changes since then are lost.", [this] { open(std::filesystem::path(path_)); });
     }
 
-    namespace
-    {
-        const files::Kind& componentFiles()
-        {
-            static const files::Kind kind{"CNA Sketch components", {".csk"}, "components"};
-            return kind;
-        }
-    }
-
     void MainWindow::reloadComponent(Id definition)
     {
-        const auto path = files::askOpen(stage_, "Reload Component", componentFiles());
+        const auto path = files::askOpen(stage_, "Reload Component", files::components());
         if (!path || !editor_.document.model().definitions.has(definition))
             return;
         try
@@ -373,7 +364,7 @@ namespace sketch::app
     {
         if (!editor_.document.model().definitions.has(definition))
             return;
-        const auto path = files::askSave(stage_, "Save Component As", componentFiles(), editor_.document.model().definition(definition).name + ".csk");
+        const auto path = files::askSave(stage_, "Save Component As", files::components(), editor_.document.model().definition(definition).name + ".csk");
         if (!path)
             return;
         try

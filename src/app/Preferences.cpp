@@ -113,6 +113,32 @@ namespace sketch::app
         program->getChildren().addAll(editor, choose);
         const auto others = page({heading("Program for editing pictures"), program, remark("It opens the picture of a material from the Materials window. A name such as \"gimp\" is enough if the system knows it.")});
 
+        // ---- Files
+        static const std::vector<std::pair<std::string, std::string>> PLACES{{"Models", files::models().place}, {"Components", files::components().place}, {"Materials", "Materials"}, {"Styles", "Styles"}, {"Pictures", files::pictures().place}, {"Import", files::imports().place}, {"Export", "exports"}};
+        std::vector<std::shared_ptr<TextField>> folders;
+        std::vector<std::shared_ptr<Node>> rows{heading("Where to begin when a file is chosen")};
+        for (const auto& [name, place] : PLACES)
+        {
+            auto folder = std::make_shared<TextField>(utf8(files::usualDirectory(place)));
+            folder->setPromptText("Where the last one was");
+            folder->setPrefWidth(230);
+            auto find = std::make_shared<Button>("Choose...");
+            find->setMinWidth(Region::USE_PREF_SIZE);
+            find->setOnAction([this, folder = folder.get(), name, place] {
+                if (const auto path = files::askDirectory(stage_, "Folder for " + name, place))
+                    folder->setText(utf8(*path));
+            });
+            auto both = std::make_shared<HBox>(8);
+            both->getChildren().addAll(folder, find);
+            auto label = std::make_shared<Label>(name);
+            label->setMinWidth(85);
+            both->getChildren().add(0, label);
+            both->setAlignment(Pos::CENTER_LEFT);
+            rows.push_back(both);
+            folders.push_back(folder);
+        }
+        const auto places = page(rows);
+
         // ---- New drawings
         const auto [starts, begins] = beginnings();
         const auto names = unitNames();
@@ -128,7 +154,7 @@ namespace sketch::app
         const auto workspace = page({heading("Toolbars"), large, remark("Toolbars are chosen in View > Toolbars and dragged by their handles."), heading("Workspace"), reset, remark("Shows the first toolbar alone, at the top, and closes the other windows. This happens at once.")});
 
         std::vector<Shortcut> keys = shortcuts_;
-        const std::vector<std::pair<std::string, std::shared_ptr<Node>>> pages{{"General", general}, {"Drawing", drawing}, {"View", view}, {"New Drawings", fresh}, {"Programs", others}, {"Shortcuts", shortcuts::editor(stage_, keys)}, {"Workspace", workspace}};
+        const std::vector<std::pair<std::string, std::shared_ptr<Node>>> pages{{"General", general}, {"Drawing", drawing}, {"Files", places}, {"View", view}, {"New Drawings", fresh}, {"Programs", others}, {"Shortcuts", shortcuts::editor(stage_, keys)}, {"Workspace", workspace}};
 
         static int last = 0; // the same page the next time
         auto list = std::make_shared<ListView<std::string>>();
@@ -173,6 +199,11 @@ namespace sketch::app
             keep("boxes only", boxes);
             keep("wheel turned", wheel);
             settings::set("picture editor", editor->getText());
+            for (std::size_t i = 0; i < folders.size(); ++i)
+            {
+                const std::string text = folders[i]->getText();
+                files::setUsualDirectory(PLACES[i].second, std::u8string(text.begin(), text.end()));
+            }
             keepBeginning(starts, dialogs::chosenIn(*start));
             settings::set("units", names[static_cast<std::size_t>(dialogs::chosenIn(*units))]);
             keep("large buttons", large);

@@ -18,10 +18,14 @@ namespace sketch::app::files
         std::string place;                   ///< under what the directory is remembered
     };
     [[nodiscard]] const Kind& models();
+    [[nodiscard]] const Kind& components();
     [[nodiscard]] const Kind& pictures();
     [[nodiscard]] const Kind& programs();  ///< nothing is known about their names
     [[nodiscard]] const Kind& shortcuts();
     [[nodiscard]] const Kind& imports(); ///< what comes into the model that is open
+    /// Where to begin for a kind of files, if the user wants that to be the same always, or nothing.
+    [[nodiscard]] std::filesystem::path usualDirectory(const std::string& place);
+    void setUsualDirectory(const std::string& place, const std::filesystem::path& directory);
     /// @param beside where to begin instead of where the last one was
     [[nodiscard]] std::optional<std::filesystem::path> askOpen(stage::Window& owner, const std::string& title, const Kind& kind, const std::filesystem::path& beside = {});
     [[nodiscard]] std::optional<std::filesystem::path> askSave(stage::Window& owner, const std::string& title, const Kind& kind, const std::string& name, const std::filesystem::path& beside = {});

@@ -327,7 +327,7 @@ namespace sketch::app
 
             std::optional<std::filesystem::path> askFile()
             {
-                return files::askOpen(context_.stage, "Load Component", files::models());
+                return files::askOpen(context_.stage, "Load Component", files::components());
             }
             void load()
             {

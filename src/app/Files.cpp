@@ -44,7 +44,7 @@ namespace sketch::app::files
             for (const auto& [name, where] : places())
                 file << name << '\t' << utf8(where) << '\n';
         }
-        std::filesystem::path beginning(const std::string& place, const std::filesystem::path& beside)
+        std::filesystem::path beginning(const std::string& place, const std::filesystem::path& beside, const std::filesystem::path& usual)
         {
             std::error_code error;
 #if defined(_WIN32)
@@ -53,7 +53,7 @@ namespace sketch::app::files
             const char* home = std::getenv("HOME");
 #endif
             const std::filesystem::path own = home != nullptr ? home : "";
-            for (const auto& one : {beside, places()[place], place == pictures().place ? own / "Pictures" : own, own})
+            for (const auto& one : {beside, usual, places()[place], place == pictures().place ? own / "Pictures" : own, own})
                 if (!one.empty() && std::filesystem::is_directory(one, error))
                     return one;
             return std::filesystem::current_path(error);
@@ -64,7 +64,7 @@ namespace sketch::app::files
             std::ranges::transform(extension, extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
             return std::ranges::find(kind.extensions, extension) != kind.extensions.end();
         }
-        void prepare(stage::FileChooser& chooser, const std::string& title, const Kind& kind, const std::filesystem::path& beside)
+        void prepare(stage::FileChooser& chooser, const std::string& title, const Kind& kind, const std::filesystem::path& beside, const std::filesystem::path& usual)
         {
             chooser.setTitle(title);
             std::vector<std::string> patterns;
@@ -73,13 +73,18 @@ namespace sketch::app::files
             if (patterns.empty())
                 patterns.emplace_back("*");
             chooser.getExtensionFilters().add(stage::FileChooser::ExtensionFilter(kind.name, patterns));
-            chooser.setInitialDirectory(beginning(kind.place, beside));
+            chooser.setInitialDirectory(beginning(kind.place, beside, usual));
         }
     }
 
     const Kind& models()
     {
         static const Kind kind{"CNA Sketch models", {".csk"}, "models"};
+        return kind;
+    }
+    const Kind& components()
+    {
+        static const Kind kind{"CNA Sketch components", {".csk"}, "Components"};
         return kind;
     }
     const Kind& programs()
@@ -107,10 +112,18 @@ namespace sketch::app::files
         return kind;
     }
 
+    std::filesystem::path usualDirectory(const std::string& place) { return pathOf(settings::get("directory of " + place)); }
+    void setUsualDirectory(const std::string& place, const std::filesystem::path& directory)
+    {
+        if (directory != usualDirectory(place))
+            settings::set("directory of " + place, utf8(directory));
+    }
+
     std::optional<std::filesystem::path> askOpen(stage::Window& owner, const std::string& title, const Kind& kind, const std::filesystem::path& beside)
     {
         stage::FileChooser chooser;
-        prepare(chooser, title, kind, beside);
+        const auto usual = usualDirectory(kind.place);
+        prepare(chooser, title, kind, usual.empty() ? beside : std::filesystem::path(), usual);
         const auto path = chooser.showOpenDialog(&owner);
         if (path)
             remember(kind.place, path->parent_path());
@@ -120,7 +133,7 @@ namespace sketch::app::files
     std::optional<std::filesystem::path> askSave(stage::Window& owner, const std::string& title, const Kind& kind, const std::string& name, const std::filesystem::path& beside)
     {
         stage::FileChooser chooser;
-        prepare(chooser, title, kind, beside);
+        prepare(chooser, title, kind, beside, usualDirectory(kind.place));
         chooser.setInitialFileName(name);
         auto path = chooser.showSaveDialog(&owner);
         if (!path)
@@ -148,7 +161,7 @@ namespace sketch::app::files
     {
         stage::DirectoryChooser chooser;
         chooser.setTitle(title);
-        chooser.setInitialDirectory(beginning(place, {}));
+        chooser.setInitialDirectory(beginning(place, {}, usualDirectory(place)));
         const auto path = chooser.showDialog(&owner);
         if (path)
             remember(place, *path);
