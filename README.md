@@ -53,10 +53,10 @@ What is missing compared with SketchUp 8 is listed in [docs/STATUS.md](docs/STAT
 ## Building
 
 Linux, a C++23 compiler, CMake 3.25, Ninja, zlib, nlohmann_json 3.11, FreeType, HarfBuzz, and the checkouts of CNA and its siblings beside
-this one. The 3D view needs `CnaView`, which is on the branch `cna-view` of CNAUI:
+this one. The 3D view needs `CnaView`, so CNAUI has to be on its branch `cna-view` or on one that this is merged into:
 
     ../cna  ../sharp-runtime  ../easy-gl  ../meta-gl
-    ../cna-ui-cna-view        (branch cna-view of cna-ui; or set SKETCH_CNAUI_ROOT)
+    ../cna-ui                 (or set SKETCH_CNAUI_ROOT)
 
     cmake --preset default
     cmake --build --preset default --target cna-sketch

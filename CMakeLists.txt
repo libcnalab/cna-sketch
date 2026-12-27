@@ -13,7 +13,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 option(SKETCH_BUILD_APP "Build the application (needs CNA and CNAUI)" ON)
 option(SKETCH_BUILD_TESTS "Build the tests" ON)
 option(SKETCH_SANITIZE "Build with AddressSanitizer and UBSan" OFF)
-set(SKETCH_CNAUI_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../cna-ui-cna-view" CACHE PATH "CNAUI checkout with CnaView (branch cna-view)")
+set(SKETCH_CNAUI_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../cna-ui" CACHE PATH "CNAUI checkout with CnaView")
 set(SKETCH_GOOGLETEST_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../cna/vendor/googletest" CACHE PATH "googletest checkout, used when none is installed")
 
 add_library(sketch_flags INTERFACE)
@@ -50,7 +50,7 @@ target_link_libraries(show_library PRIVATE sketch_core sketch_flags)
 
 if(SKETCH_BUILD_APP)
     if(NOT EXISTS "${SKETCH_CNAUI_ROOT}/modules/cna-adapter/include/CNAUI/cna/CnaView.hpp")
-        message(FATAL_ERROR "CNA Sketch: ${SKETCH_CNAUI_ROOT} is no checkout of CNAUI with CnaView (branch cna-view). Set SKETCH_CNAUI_ROOT, or SKETCH_BUILD_APP=OFF for the libraries alone.")
+        message(FATAL_ERROR "CNA Sketch: ${SKETCH_CNAUI_ROOT} is no checkout of CNAUI with CnaView (its branch cna-view has it). Set SKETCH_CNAUI_ROOT, or SKETCH_BUILD_APP=OFF for the libraries alone.")
     endif()
     # The view is drawn with shaders of its own, which CNA's software renderer does not run.
     if(WIN32 OR APPLE)
