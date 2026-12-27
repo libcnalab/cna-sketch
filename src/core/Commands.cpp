@@ -712,17 +712,30 @@ namespace sketch::commands
                 material.texture = addTexture(model, material.texture, picture);
             return model.materials.add(std::move(material));
         }
-        void give(Definition& d, const Selection& entities, Id material, bool back, const std::optional<std::array<double, 6>>& placement)
+        /// How a texture that was taken from one face lies on another.
+        Placement placementOn(const TextureSample& sample, const Face& face, const Transform& place, bool back)
+        {
+            if (!sample.placement.projected)
+                return sample.placement;
+            // Along the normal of the first onto its plane, and there it is known.
+            const Plane screen = sample.place.plane(sample.plane);
+            const Transform into = sample.place.inverse();
+            const PlaneFrame from(face.plane), to(sample.plane);
+            const auto thrown = [&](Vec2 p) { return onPlane(to, into.point(screen.project(place.point(from.to3D(p))))); };
+            const Placement one = sample.placement.after({thrown({0, 0}), thrown({1000, 0}), thrown({0, 1000})});
+            return sample.back == back ? one : one.mirrored();
+        }
+        void give(Definition& d, const Transform& place, const Selection& entities, Id material, bool back, const std::optional<TextureSample>& sample)
         {
             for (const Entity& e : entities)
                 if (e.kind == Entity::Kind::Face && d.mesh.faces.has(e.id))
                 {
                     FaceLook& look = d.mesh.faces[e.id].look;
                     // Where a texture lies is a matter of that texture.
-                    if (Id& now = back ? look.back : look.front; now != material || placement)
+                    if (Id& now = back ? look.back : look.front; now != material || sample)
                     {
                         now = material;
-                        (back ? look.backPlacement : look.frontPlacement) = placement;
+                        (back ? look.backPlacement : look.frontPlacement) = sample ? std::optional(placementOn(*sample, d.mesh.faces[e.id], place, back)) : std::nullopt;
                     }
                 }
                 else if (e.kind == Entity::Kind::Edge && d.mesh.edges.has(e.id))
@@ -773,18 +786,18 @@ namespace sketch::commands
         });
     }
 
-    void paint(Document& document, const Selection& entities, Id material, bool back, const std::optional<std::array<double, 6>>& placement)
+    void paint(Document& document, const Selection& entities, Id material, bool back, const std::optional<TextureSample>& sample)
     {
         if (!entities.empty())
-            run(document, "Paint", [&] { give(document.active(), entities, material, back, placement); });
+            run(document, "Paint", [&] { give(document.active(), document.activeTransform(), entities, material, back, sample); });
     }
 
-    Id paint(Document& document, const Selection& entities, const NewMaterial& material, bool back, const std::optional<std::array<double, 6>>& placement)
+    Id paint(Document& document, const Selection& entities, const NewMaterial& material, bool back, const std::optional<TextureSample>& sample)
     {
         Id made = NONE;
         run(document, "Paint", [&] {
             made = add(document.change(), material.material, material.picture);
-            give(document.active(), entities, made, back, placement);
+            give(document.active(), document.activeTransform(), entities, made, back, sample);
         });
         return made;
     }

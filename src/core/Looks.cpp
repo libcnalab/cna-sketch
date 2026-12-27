@@ -240,17 +240,61 @@ namespace sketch::commands
 
     TexturePins pinsOf(const Document& document, Side side)
     {
-        const Face& face = document.activeContent().mesh.faces[side.face];
-        return sketch::pinsOf(face.plane, side.back ? face.look.backPlacement : face.look.frontPlacement, side.back);
+        const Mesh& mesh = document.activeContent().mesh;
+        const Face& face = mesh.faces[side.face];
+        const Placement placement = mesh.shownPlacement(face, side.back);
+        return sketch::pinsOf(face.plane, placement.isBent() ? placement.straight(onPlane(PlaneFrame(face.plane), sightOf(mesh, side).middle)) : placement, side.back);
+    }
+
+    void setPlacement(Document& document, Side side, const Placement& placement)
+    {
+        FaceLook& look = document.mesh().faces[side.face].look;
+        auto& to = side.back ? look.backPlacement : look.frontPlacement;
+        const bool projected = to && to->projected;
+        to = placement;
+        to->projected = projected;
     }
 
     bool setPins(Document& document, Side side, const TexturePins& pins)
     {
-        Face& face = document.mesh().faces[side.face];
-        const auto placement = placementOf(face.plane, pins, side.back);
+        const auto placement = placementOf(document.activeContent().mesh.faces[side.face].plane, pins, side.back);
         if (placement)
-            (side.back ? face.look.backPlacement : face.look.frontPlacement) = placement;
+            setPlacement(document, side, *placement);
         return placement.has_value();
+    }
+
+    bool isProjected(const Document& document, Side side)
+    {
+        const FaceLook& look = document.activeContent().mesh.faces[side.face].look;
+        const auto& placement = side.back ? look.backPlacement : look.frontPlacement;
+        return placement && placement->projected;
+    }
+
+    void setProjected(Document& document, Side side, bool projected)
+    {
+        if (texturedMaterial(document, side) == NONE || isProjected(document, side) == projected)
+            return;
+        run(document, "Project Texture", [&] {
+            FaceLook& look = document.mesh().faces[side.face].look;
+            auto& placement = side.back ? look.backPlacement : look.frontPlacement;
+            placement = placement.value_or(Placement{});
+            placement->projected = projected;
+        });
+    }
+
+    namespace
+    {
+        /// Moves the texture in the plane of its face.
+        template <typename Move>
+        void moveTexture(Document& document, Side side, const Move& move)
+        {
+            const Mesh& mesh = document.activeContent().mesh;
+            const Face& face = mesh.faces[side.face];
+            const PlaneFrame frame(face.plane);
+            const auto to = [&](Vec2 p) { return onPlane(frame, move(frame.to3D(p))); };
+            if (const auto moved = mesh.shownPlacement(face, side.back).movedBy({to({0, 0}), to({1000, 0}), to({0, 1000})}))
+                setPlacement(document, side, *moved);
+        }
     }
 
     void resetTexture(Document& document, Side side)
@@ -269,8 +313,7 @@ namespace sketch::commands
         run(document, "Rotate Texture", [&] {
             const Sight sight = sightOf(document.activeContent().mesh, side);
             const Transform turn = Transform::rotation(sight.middle, sight.normal, degrees * std::numbers::pi / 180);
-            const TexturePins pins = pinsOf(document, side);
-            (void)setPins(document, side, {turn.point(pins.origin), turn.point(pins.right), turn.point(pins.up)});
+            moveTexture(document, side, [&](Vec3 p) { return turn.point(p); });
         });
     }
 
@@ -282,8 +325,7 @@ namespace sketch::commands
             const Sight sight = sightOf(document.activeContent().mesh, side);
             const TexturePins pins = pinsOf(document, side);
             const Vec3 along = normalized((upsideDown ? pins.up : pins.right) - pins.origin);
-            const auto mirror = [&](Vec3 p) { return p - along * (2 * dot(p - sight.middle, along)); };
-            (void)setPins(document, side, {mirror(pins.origin), mirror(pins.right), mirror(pins.up)});
+            moveTexture(document, side, [&](Vec3 p) { return p - along * (2 * dot(p - sight.middle, along)); });
         });
     }
 
@@ -314,13 +356,16 @@ namespace sketch::commands
         const double fine = std::min({picture->width / length(tile.right - tile.origin), 2048 / e.width, 2048 / e.height});
         Image cut{std::max(1, static_cast<int>(std::lround(e.width * fine))), std::max(1, static_cast<int>(std::lround(e.height * fine))), {}};
         cut.rgba.reserve(static_cast<std::size_t>(cut.width) * static_cast<std::size_t>(cut.height) * 4);
-        const Vec3 right = tile.right - tile.origin, up = tile.up - tile.origin, n = cross(right, up);
+        const Face& face = document.activeContent().mesh.faces[side.face];
+        const Placement placement = document.activeContent().mesh.shownPlacement(face, side.back);
+        const PlaneFrame frame(face.plane);
         for (int y = 0; y < cut.height; ++y)
             for (int x = 0; x < cut.width; ++x)
             {
-                const Vec3 d = e.origin + e.right * ((x + 0.5) / cut.width * e.width) + e.up * ((1 - (y + 0.5) / cut.height) * e.height) - tile.origin;
-                const double u = dot(cross(d, up), n) / dot(n, n), v = 1 - dot(cross(right, d), n) / dot(n, n);
-                const auto place = [](double at, int size) { return std::clamp(static_cast<int>((at - std::floor(at)) * size), 0, size - 1); };
+                const Vec3 d = e.origin + e.right * ((x + 0.5) / cut.width * e.width) + e.up * ((1 - (y + 0.5) / cut.height) * e.height);
+                const Vec2 there = placement.at(onPlane(frame, d));
+                const double u = (side.back ? -there.x : there.x) / old.width, v = 1 - there.y / old.height;
+                const auto place = [](double at, int size) { return std::isfinite(at) ? std::clamp(static_cast<int>((at - std::floor(at)) * size), 0, size - 1) : 0; };
                 const std::uint8_t* p = &picture->rgba[(static_cast<std::size_t>(place(v, picture->height)) * static_cast<std::size_t>(picture->width) + static_cast<std::size_t>(place(u, picture->width))) * 4];
                 cut.rgba.insert(cut.rgba.end(), p, p + 4);
             }

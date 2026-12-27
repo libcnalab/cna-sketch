@@ -206,7 +206,7 @@ TEST(TextureTool, PinsAreDraggedAndEveryDragIsOneStep)
     Document& document = hand.editor.document;
     hand.editor.positionTexture(hand.side);
     ASSERT_NE(dynamic_cast<TextureTool*>(&hand.editor.tool()), nullptr);
-    EXPECT_EQ(hand.editor.overlay().dots.size(), 3U);
+    EXPECT_EQ(hand.editor.overlay().dots.size(), 4U);
     TexturePins before = hand.pins();
     hand.drag({200, 0, 200}, {260, 0, 230});
     expectNear(hand.pins().origin, before.origin + Vec3{60, 0, 30}, 0.5);
@@ -229,6 +229,116 @@ TEST(TextureTool, PinsAreDraggedAndEveryDragIsOneStep)
     EXPECT_EQ(dynamic_cast<TextureTool*>(&hand.editor.tool()), nullptr);
 }
 
+namespace
+{
+    /// What of the texture a point of a face shows, seen from the side.
+    Vec2 shownAt(const Mesh& mesh, commands::Side side, Vec3 p)
+    {
+        const Vec2 at = mesh.shownPlacement(mesh.faces[side.face], side.back).at(onPlane(PlaneFrame(mesh.faces[side.face].plane), p));
+        return {side.back ? -at.x : at.x, at.y};
+    }
+}
+
+TEST(Placement, BetweenFourPoints)
+{
+    const std::array<Vec2, 4> corners{Vec2{10, 20}, Vec2{310, 40}, Vec2{250, 200}, Vec2{40, 280}};
+    const auto placement = Placement::between(corners, {1000, 500}, {2000, 1500});
+    ASSERT_TRUE(placement);
+    EXPECT_TRUE(placement->isBent());
+    const std::array<Vec2, 4> places{Vec2{1000, 500}, Vec2{2000, 500}, Vec2{2000, 1500}, Vec2{1000, 1500}};
+    for (std::size_t i = 0; i < 4; ++i)
+    {
+        EXPECT_LT(length(placement->at(corners[i]) - places[i]), 1e-6);
+        const auto back = placement->whereIs(places[i]);
+        ASSERT_TRUE(back);
+        EXPECT_LT(length(*back - corners[i]), 1e-6);
+    }
+    const Vec2 p{120, 130}, near = p + Vec2{0.01, -0.02};
+    EXPECT_LT(length(placement->straight(p).at(p) - placement->at(p)), 1e-6);
+    EXPECT_LT(length(placement->straight(p).at(near) - placement->at(near)), 1e-3);
+    EXPECT_FALSE(placement->straight(p).isBent());
+    // Without perspective, and what cannot be.
+    const auto plain = Placement::between({Vec2{0, 0}, Vec2{200, 0}, Vec2{250, 100}, Vec2{50, 100}}, {0, 0}, {1000, 1000});
+    ASSERT_TRUE(plain);
+    EXPECT_FALSE(plain->isBent());
+    EXPECT_FALSE(Placement::between({Vec2{0, 0}, Vec2{200, 0}, Vec2{50, 40}, Vec2{0, 200}}, {0, 0}, {1000, 1000}));
+    EXPECT_FALSE(Placement::between({Vec2{0, 0}, Vec2{200, 0}, Vec2{100, 0}, Vec2{0, 200}}, {0, 0}, {1000, 1000}));
+}
+
+TEST(TextureTool, TheFourthPinLaysTheTextureInPerspective)
+{
+    Bricks hand;
+    Document& document = hand.editor.document;
+    commands::fitTexture(document, hand.side);
+    hand.editor.positionTexture(hand.side);
+    const auto dots = hand.editor.overlay().dots;
+    ASSERT_EQ(dots.size(), 4U);
+    const Vec3 origin = dots[0].at, right = dots[1].at, across = dots[3].at;
+    hand.drag(across, {300, 0, 250});
+    const auto show = [&](Vec3 p) { return shownAt(hand.mesh(), hand.side, p); };
+    const Vec2 zero = show(origin);
+    const Material& brick = document.model().materials[hand.material];
+    EXPECT_NEAR(show(right).x - zero.x, brick.width, 1e-3);
+    EXPECT_NEAR(show({300, 0, 250}).x - zero.x, brick.width, 5);
+    EXPECT_NEAR(show({300, 0, 250}).y - zero.y, brick.height, 5);
+    expectNear(hand.editor.overlay().dots[3].at, {300, 0, 250}, 0.5);
+    // One whose horizon would cross the wall is not taken.
+    const Vec2 was = show({200, 0, 100});
+    hand.drag({300, 0, 250}, {50, 0, 50});
+    ASSERT_LT(length(show({200, 0, 100}) - was), 1e-6);
+    // It stays with the face, whatever happens to that, and in the file.
+    const auto sides = [&] {
+        const FaceLook& look = document.activeContent().mesh.faces[hand.side.face].look;
+        return hand.side.back ? look.backPlacement : look.frontPlacement;
+    };
+    ASSERT_TRUE(sides()->isBent());
+    const Bytes saved = file::write({document.model(), {}, {}});
+    const Model back = file::read(saved).model;
+    int bent = 0;
+    for (const Id f : back.root().mesh.faces.ids())
+        for (const auto& one : {back.root().mesh.faces[f].look.frontPlacement, back.root().mesh.faces[f].look.backPlacement})
+            if (one && one->isBent())
+            {
+                ++bent;
+                for (std::size_t i = 0; i < 9; ++i)
+                    EXPECT_DOUBLE_EQ(one->m[i], sides()->m[i]);
+            }
+    EXPECT_EQ(bent, 1);
+    document.select({{Entity::Kind::Face, hand.side.face}});
+    commands::reverseFaces(document);
+    hand.side.back = !hand.side.back;
+    EXPECT_LT(length(show({200, 0, 100}) - was), 1e-6);
+    document.begin("Test");
+    document.mesh().transform(Transform::translation({30, 40, 50}) * Transform::rotation({}, Z_AXIS, 0.7));
+    document.commit();
+    EXPECT_LT(length(show((Transform::translation({30, 40, 50}) * Transform::rotation({}, Z_AXIS, 0.7)).point({200, 0, 100})) - was), 1e-6);
+    EXPECT_TRUE(hand.mesh().problems().empty());
+}
+
+TEST(PaintTool, AProjectedTextureIsThrownOntoOtherFaces)
+{
+    Bricks hand;
+    Document& document = hand.editor.document;
+    commands::turnTexture(document, hand.side, 25);
+    commands::setProjected(document, hand.side, true);
+    EXPECT_TRUE(commands::isProjected(document, hand.side));
+    // A face at a slant in front of the wall.
+    document.begin("Test");
+    const Id leaning = document.mesh().addFace({document.mesh().addVertex({500, 0, 0}), document.mesh().addVertex({900, 0, 0}), document.mesh().addVertex({900, 300, 400}), document.mesh().addVertex({500, 300, 400})}, {}, {});
+    document.commit();
+    hand.click({200, 0, 200}, {false, false, true});
+    ASSERT_TRUE(hand.editor.paintSample);
+    hand.click({700, 150, 200});
+    const auto side = hand.editor.sideAt(hand.at({700, 150, 200}));
+    ASSERT_TRUE(side);
+    ASSERT_EQ(side->face, leaning);
+    EXPECT_TRUE(commands::isProjected(document, *side));
+    for (const Vec3 p : {Vec3{500, 0, 0}, Vec3{900, 300, 400}, Vec3{620, 75, 100}})
+        EXPECT_LT(length(shownAt(hand.mesh(), *side, p) - shownAt(hand.mesh(), hand.side, {p.x, 0, p.z})), 1e-6) << "what is in front of it on the wall";
+    commands::setProjected(document, hand.side, false);
+    EXPECT_FALSE(commands::isProjected(document, hand.side));
+}
+
 TEST(PaintTool, TakesAMaterialAsItLies)
 {
     Bricks hand;
@@ -236,12 +346,12 @@ TEST(PaintTool, TakesAMaterialAsItLies)
     hand.editor.choosePaint(NONE);
     hand.click({200, 0, 200}, {false, false, true});
     EXPECT_EQ(hand.editor.paint, hand.material);
-    ASSERT_TRUE(hand.editor.paintPlacement);
+    ASSERT_TRUE(hand.editor.paintSample);
     hand.click({200, 200, 400});
     const auto top = hand.editor.sideAt(hand.at({200, 200, 400}));
     ASSERT_TRUE(top);
     const FaceLook& look = hand.mesh().faces[top->face].look;
-    EXPECT_EQ(top->back ? look.backPlacement : look.frontPlacement, hand.editor.paintPlacement);
+    EXPECT_EQ(top->back ? look.backPlacement : look.frontPlacement, hand.editor.paintSample->placement);
     // Another material begins anew.
     hand.editor.choosePaint(commands::addMaterial(hand.editor.document, {"Plain", {1, 2, 3, 255}, "", 1000, 1000}));
     hand.click({200, 200, 400});

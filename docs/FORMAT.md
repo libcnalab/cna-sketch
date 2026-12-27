@@ -1,10 +1,10 @@
-# The file format `.csk`, version 3
+# The file format `.csk`, version 4
 
 A ZIP archive, so that any tool can look inside:
 
 | Entry | Content |
 |---|---|
-| `manifest.json` | `format` (`"csk"`), `version` (3), `generator`, `lengthUnit` (`"mm"`) |
+| `manifest.json` | `format` (`"csk"`), `version` (3, or 4 where it is needed), `generator`, `lengthUnit` (`"mm"`) |
 | `model.json` | the model |
 | `textures/<name>` | pictures of materials and watermarks, PNG or JPEG among others, as they were imported |
 | `scenes/<number>.png` | small pictures of the scenes; may be missing |
@@ -42,7 +42,8 @@ mesh with the face stays whole; whoever shows it computes the opening. A definit
   - `vertices`: points
   - `edges`: `[a, b]` or `[a, b, {...}]` with `soft`, `smooth`, `hidden`, `curve`, `material`, `layer`
   - `faces`: `loops` (lists of vertices; the first is the outer one, counter-clockwise seen from the front, the others are holes), `front` and
-    `back` (materials), `layer`, `hidden`, `castsShadows` and `receivesShadows` (usually `true`), `frontPlacement` and `backPlacement`. Between neighbouring vertices of a loop there is an edge in `edges`.
+    `back` (materials), `layer`, `hidden`, `castsShadows` and `receivesShadows` (usually `true`), `frontPlacement` and `backPlacement`,
+    `frontProjected` and `backProjected` (whoever takes the texture from here paints others as if it was projected from here). Between neighbouring vertices of a loop there is an edge in `edges`.
   - `curves`: edges that are one thing to the user: `kind` (`"freehand"`, `"arc"`, `"circle"`, `"polygon"`), and but for the first `center`, `normal`,
     `radius`, `segments`
 - `instances`: `definition`, `at`, `name`, `material` (for faces without one), `layer`, `hidden`, `locked`, `castsShadows`, `receivesShadows`, `glued` (it sticks to the face it lies on). `at` has 12 numbers: the images of the
@@ -55,6 +56,7 @@ mesh with the face stays whole; whoever shows it computes the opening. A definit
 
 A placement is six numbers `[a, b, c, d, e, f]` that take a point (u, v) of the face's plane, in millimetres from the origin, to
 (a·u + b·v + c, d·u + e·v + f), of which the size of the tile gives the place in the picture. Without one u and v are used as they are.
+A texture in perspective has nine, `[..., g, h, i]`: both are divided by g·u + h·v + i, which is more than 0 on all of the face.
 The directions of u and v follow from the normal n: u is z × n made one long, or where n is vertical x (n up) or -x (n down); v is n × u.
 
 ### Style, shadows, fog
@@ -87,6 +89,7 @@ itself is an ordinary `.csk`.
 
 ## Versions
 
+- 4: textures in perspective. Files without them are still written as version 3.
 - 3: components that stick to faces and open them, the axes of the model. An older program would show walls without their openings.
 - 2: watermarks, styles of the model, more colors and lengths of a style, pictures in other colors, `.cskm`, `.csks`. Files of version 1 are read; their
   style becomes the only one of the model.

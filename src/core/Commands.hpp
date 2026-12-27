@@ -122,10 +122,18 @@ namespace sketch::commands
     void changeMaterial(Document& document, Id material, const Material& to, const std::optional<Bytes>& picture = std::nullopt);
     /// What had it gets the default one.
     void removeMaterial(Document& document, Id material);
-    /// @param placement where the texture lies on faces; without one it begins at the origin
-    void paint(Document& document, const Selection& entities, Id material, bool back = false, const std::optional<std::array<double, 6>>& placement = std::nullopt);
+    /// How a texture lies where it was taken from.
+    struct TextureSample
+    {
+        Placement placement;
+        Plane plane;
+        Transform place; ///< of the group in the model
+        bool back = false;
+    };
+    /// @param sample how the texture lies on faces; without one it begins at the origin
+    void paint(Document& document, const Selection& entities, Id material, bool back = false, const std::optional<TextureSample>& sample = std::nullopt);
     /// Paints with a material that is not in the model yet. @return what it is there
-    Id paint(Document& document, const Selection& entities, const NewMaterial& material, bool back = false, const std::optional<std::array<double, 6>>& placement = std::nullopt);
+    Id paint(Document& document, const Selection& entities, const NewMaterial& material, bool back = false, const std::optional<TextureSample>& sample = std::nullopt);
     /// A material in another colour: its texture is shown in it, too.
     void recolor(Material& material, Color to);
     /// The texture as it came.
@@ -151,9 +159,14 @@ namespace sketch::commands
     };
     /// The material of a side if it has a texture, else nothing.
     [[nodiscard]] Id texturedMaterial(const Document& document, Side side);
+    /// With perspective: as if there was none in the middle of the face.
     [[nodiscard]] TexturePins pinsOf(const Document& document, Side side);
+    /// Whether others that get the texture from here are painted as if a projector threw it.
+    [[nodiscard]] bool isProjected(const Document& document, Side side);
+    void setProjected(Document& document, Side side, bool projected);
     /// Belongs into a running operation. @return whether the texture can lie like this
     bool setPins(Document& document, Side side, const TexturePins& pins);
+    void setPlacement(Document& document, Side side, const Placement& placement);
     void resetTexture(Document& document, Side side);
     /// Turns it about the middle of the face, counter-clockwise as it is seen.
     void turnTexture(Document& document, Side side, double degrees);

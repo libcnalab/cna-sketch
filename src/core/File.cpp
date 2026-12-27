@@ -177,10 +177,13 @@ namespace sketch::file
                 put(one, "hidden", face.look.hidden);
                 put(one, "castsShadows", face.look.castsShadows, true);
                 put(one, "receivesShadows", face.look.receivesShadows, true);
-                if (face.look.frontPlacement)
-                    one["frontPlacement"] = *face.look.frontPlacement;
-                if (face.look.backPlacement)
-                    one["backPlacement"] = *face.look.backPlacement;
+                for (const bool back : {false, true})
+                    if (const auto& placement = back ? face.look.backPlacement : face.look.frontPlacement)
+                    {
+                        const std::span<const double> numbers9(placement->m);
+                        one[back ? "backPlacement" : "frontPlacement"] = std::vector<double>(numbers9.begin(), numbers9.begin() + (placement->isBent() ? 9 : 6));
+                        put(one, back ? "backProjected" : "frontProjected", placement->projected);
+                    }
                 faces.push_back(std::move(one));
             }
             for (const Id c : mesh.curves.ids())
@@ -459,7 +462,17 @@ namespace sketch::file
             // Names and texts of the user may have come from anywhere; what is not UTF-8 is replaced, not refused.
             return bytes(what.dump(indent, ' ', false, Json::error_handler_t::replace));
         }
-        Bytes manifest(const char* format) { return dump({{"format", format}, {"version", VERSION}, {"generator", "CNA Sketch"}, {"lengthUnit", "mm"}}, 2); }
+        bool hasBentTexture(const Model& model)
+        {
+            const auto bent = [](const std::optional<Placement>& placement) { return placement && placement->isBent(); };
+            for (const Id d : model.definitions.ids())
+                for (const Id f : model.definition(d).mesh.faces.ids())
+                    if (const FaceLook& look = model.definition(d).mesh.faces[f].look; bent(look.frontPlacement) || bent(look.backPlacement))
+                        return true;
+            return false;
+        }
+        /// @param version the first that knows all of what is in the file, so that older programs read what they can
+        Bytes manifest(const char* format, int version = 3) { return dump({{"format", format}, {"version", version}, {"generator", "CNA Sketch"}, {"lengthUnit", "mm"}}, 2); }
 
         /// Unpacks a file, looks whether it is one of ours and hands its description to @p take.
         template <typename Take>
@@ -594,10 +607,17 @@ namespace sketch::file
                 get(f, "hidden", look.hidden);
                 get(f, "castsShadows", look.castsShadows);
                 get(f, "receivesShadows", look.receivesShadows);
-                if (f.contains("frontPlacement"))
-                    look.frontPlacement = f["frontPlacement"].get<std::array<double, 6>>();
-                if (f.contains("backPlacement"))
-                    look.backPlacement = f["backPlacement"].get<std::array<double, 6>>();
+                for (const bool back : {false, true})
+                    if (const auto numbers = f.find(back ? "backPlacement" : "frontPlacement"); numbers != f.end())
+                    {
+                        const auto all = numbers->get<std::vector<double>>();
+                        if (all.size() != 6 && all.size() != 9)
+                            throw std::runtime_error("the place of a texture has 6 or 9 numbers");
+                        Placement placement;
+                        std::ranges::copy(all, placement.m.begin());
+                        get(f, back ? "backProjected" : "frontProjected", placement.projected);
+                        (back ? look.backPlacement : look.frontPlacement) = placement;
+                    }
                 Loop outer = std::move(loops.front());
                 loops.erase(loops.begin());
                 mesh.addFace(std::move(outer), std::move(loops), look);
@@ -749,7 +769,7 @@ namespace sketch::file
         if (!model.scenes.empty())
             j["animation"] = {{"sceneSeconds", model.sceneSeconds}, {"sceneDelay", model.sceneDelay}};
 
-        std::vector<zip::Entry> entries{{"manifest.json", manifest("csk")}, {"model.json", dump(j, -1)}};
+        std::vector<zip::Entry> entries{{"manifest.json", manifest("csk", hasBentTexture(model) ? VERSION : 3)}, {"model.json", dump(j, -1)}};
         for (const auto& [name, data] : model.textures)
             entries.push_back({pictureName(name), *data, false});
         for (std::size_t i = 0; i < model.scenes.size(); ++i)

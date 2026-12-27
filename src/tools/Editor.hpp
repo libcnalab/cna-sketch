@@ -126,9 +126,9 @@ namespace sketch
         [[nodiscard]] bool hasPaint() const { return newPaint || document.model().materials.has(paint); }
         void choosePaint(commands::NewMaterial material);
         /// How the texture lay where the material was taken from; it is painted as it was there.
-        std::optional<std::array<double, 6>> paintPlacement;
+        std::optional<commands::TextureSample> paintSample;
         /// Takes a material into the bucket.
-        void choosePaint(Id material, const std::optional<std::array<double, 6>>& placement = std::nullopt);
+        void choosePaint(Id material, const std::optional<commands::TextureSample>& sample = std::nullopt);
         /// The next click is not for the tool: it tells @p done where it was. Esc ends it.
         void pick(const std::string& message, std::function<void(Vec2)> done);
         void stopPicking();
@@ -136,7 +136,7 @@ namespace sketch
         struct Shown
         {
             Id material = NONE;
-            std::optional<std::array<double, 6>> placement;
+            std::optional<commands::TextureSample> sample;
         };
         /// The material of what a pixel shows.
         [[nodiscard]] std::optional<Shown> materialAt(Vec2 pixel);

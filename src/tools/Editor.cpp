@@ -713,11 +713,11 @@ namespace sketch
         changed();
     }
 
-    void Editor::choosePaint(Id material, const std::optional<std::array<double, 6>>& placement)
+    void Editor::choosePaint(Id material, const std::optional<commands::TextureSample>& sample)
     {
         paint = material;
         newPaint.reset();
-        paintPlacement = placement;
+        paintSample = sample;
         if (onToolChange)
             onToolChange(); // the panel shows the material
     }
@@ -725,7 +725,7 @@ namespace sketch
     void Editor::choosePaint(commands::NewMaterial material)
     {
         paint = NONE;
-        paintPlacement.reset();
+        paintSample.reset();
         newPaint = std::move(material);
         if (onToolChange)
             onToolChange();
@@ -761,7 +761,10 @@ namespace sketch
             const FaceLook& look = document.model().definition(hit->place.definition).mesh.faces[hit->face].look;
             const bool back = dot(hit->plane.normal, projection().ray(pixel).direction) > 0;
             const Id own = back ? look.back : look.front;
-            return Shown{own != NONE ? own : hit->place.material, own == NONE ? std::nullopt : back ? look.backPlacement : look.frontPlacement};
+            Shown shown{own != NONE ? own : hit->place.material, std::nullopt};
+            if (const auto& placement = back ? look.backPlacement : look.frontPlacement; placement && own != NONE)
+                shown.sample = commands::TextureSample{*placement, document.model().definition(hit->place.definition).mesh.faces[hit->face].plane, hit->place.world, back};
+            return shown;
         }
         if (const auto entity = now.pick(pixel); entity && entity->kind == Entity::Kind::Edge)
             return Shown{document.activeContent().mesh.edges[entity->id].material, std::nullopt};

@@ -436,10 +436,10 @@ namespace sketch
         return true;
     }
 
-    TexturePins pinsOf(const Plane& plane, const std::optional<std::array<double, 6>>& placement, bool back)
+    TexturePins pinsOf(const Plane& plane, const std::optional<Placement>& placement, bool back)
     {
         const PlaneFrame frame(plane);
-        const std::array<double, 6> m = placement.value_or(std::array<double, 6>{1, 0, 0, 0, 1, 0});
+        const auto m = placement.value_or(Placement{}).m;
         const double d = m[0] * m[4] - m[1] * m[3];
         const auto at = [&](double x, double y) {
             x = (back ? -x : x) - m[2];
@@ -449,7 +449,7 @@ namespace sketch
         return {at(0, 0), at(1000, 0), at(0, 1000)};
     }
 
-    std::optional<std::array<double, 6>> placementOf(const Plane& plane, const TexturePins& pins, bool back)
+    std::optional<Placement> placementOf(const Plane& plane, const TexturePins& pins, bool back)
     {
         const PlaneFrame frame(plane);
         const Vec2 o = frame.to2D(pins.origin), b = frame.to2D(pins.right) - o, c = frame.to2D(pins.up) - o;
@@ -457,10 +457,33 @@ namespace sketch
         if (std::abs(d) < 1e-9)
             return std::nullopt;
         const double x = (back ? -1000 : 1000) / d, y = 1000 / d;
-        std::array<double, 6> m{c.y * x, -c.x * x, 0, -b.y * y, b.x * y, 0};
-        m[2] = -(m[0] * o.x + m[1] * o.y);
-        m[5] = -(m[3] * o.x + m[4] * o.y);
-        return m;
+        Placement one;
+        one.m = {c.y * x, -c.x * x, 0, -b.y * y, b.x * y, 0, 0, 0, 1};
+        one.m[2] = -(one.m[0] * o.x + one.m[1] * o.y);
+        one.m[5] = -(one.m[3] * o.x + one.m[4] * o.y);
+        return one;
+    }
+
+    Placement Mesh::shownPlacement(const Face& face, bool back) const
+    {
+        const auto& placement = back ? face.look.backPlacement : face.look.frontPlacement;
+        if (!placement || !placement->isBent())
+            return placement.value_or(Placement{});
+        // The face may have grown over the horizon since.
+        const PlaneFrame frame(face.plane);
+        double least = INFINITY, most = 0;
+        Vec2 middle{};
+        for (const Id v : face.outer)
+        {
+            const Vec2 p = onPlane(frame, position(v));
+            const double depth = placement->raw(p).z;
+            least = std::min(least, depth);
+            most = std::max(most, depth);
+            middle = middle + p * (1.0 / static_cast<double>(face.outer.size()));
+        }
+        if (least > most * 1e-3)
+            return *placement;
+        return placement->raw(middle).z > most * 1e-3 ? placement->straight(middle) : Placement{};
     }
 
     namespace
@@ -469,23 +492,24 @@ namespace sketch
         template <typename Move>
         void carryTextures(Face& face, const Plane& before, const Move& move)
         {
-            const auto carry = [&](std::optional<std::array<double, 6>>& placement, bool back) {
-                if (!placement)
-                    return;
-                const TexturePins pins = pinsOf(before, placement, back);
-                if (const auto moved = placementOf(face.plane, {move(pins.origin), move(pins.right), move(pins.up)}, back))
-                    placement = moved;
-            };
-            carry(face.look.frontPlacement, false);
-            carry(face.look.backPlacement, true);
+            const PlaneFrame was(before), is(face.plane);
+            const auto to = [&](Vec2 p) { return onPlane(is, move(was.to3D(p))); };
+            for (auto* placement : {&face.look.frontPlacement, &face.look.backPlacement})
+                if (*placement)
+                    if (const auto moved = (*placement)->movedBy({to({0, 0}), to({1000, 0}), to({0, 1000})}))
+                        *placement = moved;
         }
     }
 
     void Mesh::reverse(Id face)
     {
         Face& f = faces[face];
-        const auto turned = [&](const std::optional<std::array<double, 6>>& placement, bool back) { return placement ? placementOf(f.plane.flipped(), pinsOf(f.plane, placement, back), !back) : std::nullopt; };
-        const auto front = turned(f.look.frontPlacement, false), back = turned(f.look.backPlacement, true);
+        const PlaneFrame was(f.plane), is(f.plane.flipped());
+        const auto turned = [&](const std::optional<Placement>& placement) -> std::optional<Placement> {
+            const auto from = [&](Vec2 p) { return onPlane(was, is.to3D(p)); };
+            return placement ? std::optional(placement->after({from({0, 0}), from({1000, 0}), from({0, 1000})}).mirrored()) : std::nullopt;
+        };
+        const auto front = turned(f.look.frontPlacement), back = turned(f.look.backPlacement);
         f.plane = f.plane.flipped();
         std::ranges::reverse(f.outer);
         for (auto& hole : f.holes)

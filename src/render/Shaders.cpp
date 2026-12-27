@@ -39,6 +39,7 @@ layout(location = 0) in vec3 aPosition;
 layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec3 aFlat;
 layout(location = 3) in vec4 aPlace;
+layout(location = 4) in vec2 aDepth;
 uniform mat4 ToEye;
 uniform mat4 ToClip;
 uniform mat4 ToNormal;
@@ -46,6 +47,7 @@ out vec3 vPosition;
 out vec3 vNormal;
 out vec3 vFlat;
 out vec4 vPlace;
+out vec2 vDepth;
 void main()
 {
     vec4 p = ToEye * vec4(aPosition, 1.0);
@@ -53,6 +55,7 @@ void main()
     vNormal = mat3(ToNormal) * aNormal;
     vFlat = mat3(ToNormal) * aFlat;
     vPlace = aPlace;
+    vDepth = aDepth;
     gl_Position = ToClip * p;
     gl_Position.z = 2.0 * gl_Position.z - gl_Position.w;
 }
@@ -62,6 +65,7 @@ in vec3 vPosition;
 in vec3 vNormal;
 in vec3 vFlat;
 in vec4 vPlace;
+in vec2 vDepth; // of textures in perspective
 out vec4 oColor;
 uniform vec4 FrontColor;
 uniform vec4 BackColor;
@@ -111,8 +115,8 @@ void main()
     vec3 toEye = Forward.w > 0.5 ? -Forward.xyz : -vPosition;
     bool front = dot(vFlat, toEye) > 0.0;
     vec4 color = front ? FrontColor : BackColor;
-    if (front && FrontTextured == 1) color = texture(FrontMap, vPlace.xy / FrontTile) * vec4(1.0, 1.0, 1.0, FrontColor.a);
-    if (!front && BackTextured == 1) color = texture(BackMap, vPlace.zw / BackTile) * vec4(1.0, 1.0, 1.0, BackColor.a);
+    if (front && FrontTextured == 1) color = texture(FrontMap, vPlace.xy / vDepth.x / FrontTile) * vec4(1.0, 1.0, 1.0, FrontColor.a);
+    if (!front && BackTextured == 1) color = texture(BackMap, vPlace.zw / vDepth.y / BackTile) * vec4(1.0, 1.0, 1.0, BackColor.a);
     if ((front ? FrontHoles : BackHoles) == 1)
     {
         float solid = front ? FrontColor.a : BackColor.a;
@@ -251,6 +255,7 @@ layout(location = 0) in vec3 aPosition;
 layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec3 aFlat;
 layout(location = 3) in vec4 aPlace;
+layout(location = 4) in vec2 aDepth;
 uniform mat4 ToEye;
 uniform mat4 ToShadow;
 out vec3 vPosition;

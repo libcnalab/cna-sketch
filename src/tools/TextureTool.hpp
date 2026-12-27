@@ -27,19 +27,24 @@ namespace sketch
         [[nodiscard]] commands::Side side() const { return side_; }
 
     private:
-        enum class Pin { None, Move, Turn, Stretch };
+        enum class Pin { None, Move, Turn, Stretch, Bend };
         [[nodiscard]] bool isThere() const { return commands::texturedMaterial(editor_.document, side_) != NONE; }
-        /// The corners of the tile, in the model: beginning, right, up.
-        [[nodiscard]] std::array<Vec3, 3> tile() const;
+        using Corners = std::array<Vec3, 4>;
+        /// The corners of the tile, in the model: beginning, right of it, the one across, above it.
+        [[nodiscard]] Corners tile() const;
+        /// The texture with its tile between these corners; nothing if it cannot lie so.
+        [[nodiscard]] std::optional<Placement> laid(const Corners& corners) const;
+        [[nodiscard]] Placement now() const;
         [[nodiscard]] Pin pinAt(Vec2 pixel) const;
         /// Where a pixel meets the plane of the face, or a corner of the face that is near.
         [[nodiscard]] std::optional<Vec3> place(Vec2 pixel, bool snaps) const;
         commands::Side side_;
-        mutable std::optional<std::tuple<TexturePins, double, double>> known_; ///< how it lay, and the size, when the tile was chosen
+        mutable std::optional<std::tuple<Placement, double, double>> known_; ///< how it lay, and the size, when the tile was chosen
         mutable double across_ = 0, upward_ = 0; ///< which tile has the pins, counted from the first
         Pin pin_ = Pin::None, hovered_ = Pin::None;
-        bool dragging_ = false, moved_ = false;
-        std::array<Vec3, 3> before_{};
+        bool dragging_ = false, moved_ = false, refused_ = false;
+        Corners before_{};
+        std::optional<Placement> good_; ///< the last during a drag that was possible
         Vec3 from_;
     };
 }

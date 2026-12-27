@@ -320,7 +320,7 @@ namespace sketch::imports
             }
 
             /// From the coordinates in the picture at the corners.
-            std::optional<std::array<double, 6>> placement(const std::vector<Corner>& corners, const std::vector<Id>& loop, const Plane& plane, bool back)
+            std::optional<Placement> placement(const std::vector<Corner>& corners, const std::vector<Id>& loop, const Plane& plane, bool back)
             {
                 if (material_ == NONE || result_.model.materials[material_].texture.empty())
                     return std::nullopt;
@@ -354,7 +354,7 @@ namespace sketch::imports
                     material.height = std::clamp(1 / length(v), 0.1, 1e7);
                 }
                 const double w = back ? -material.width : material.width, h = material.height;
-                return std::array<double, 6>{u.x * w, u.y * w, (s.x - dot(u, o)) * w, v.x * h, v.y * h, (s.y - dot(v, o)) * h};
+                return Placement{{u.x * w, u.y * w, (s.x - dot(u, o)) * w, v.x * h, v.y * h, (s.y - dot(v, o)) * h, 0, 0, 1}};
             }
 
             Id materialOf(const std::string& name)
@@ -453,10 +453,9 @@ namespace sketch::imports
                     const Material& material = result_.model.materials[back ? p.look.back : p.look.front];
                     for (const Id v : q.outer)
                     {
-                        const auto at = [&](const std::array<double, 6>& m, const Plane& plane) {
-                            const PlaneFrame frame(plane);
-                            const double x = dot(mesh.position(v), frame.u), y = dot(mesh.position(v), frame.v);
-                            return Vec2{(m[0] * x + m[1] * y + m[2]) / material.width, (m[3] * x + m[4] * y + m[5]) / material.height};
+                        const auto at = [&](const Placement& placement, const Plane& plane) {
+                            const Vec2 there = placement.at(onPlane(PlaneFrame(plane), mesh.position(v)));
+                            return Vec2{there.x / material.width, there.y / material.height};
                         };
                         if (length(at(*one, p.plane) - at(*other, q.plane)) > 0.002)
                             return false;

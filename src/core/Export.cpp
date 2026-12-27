@@ -89,16 +89,14 @@ namespace sketch::exports
                 const PlaneFrame frame(face.plane);
                 const auto write = [&](bool isBack, bool twoSided) {
                     const Id material = isBack ? back : front;
-                    const auto& placement = isBack ? face.look.backPlacement : face.look.frontPlacement;
+                    const Placement placement = mesh.shownPlacement(face, isBack);
                     const double width = model.materials.has(material) ? model.materials[material].width : 1000, height = model.materials.has(material) ? model.materials[material].height : 1000;
                     for (const auto& piece : pieces)
                     {
                         Polygon& one = all.emplace_back(Polygon{material, twoSided, {}});
                         for (const auto& [p, n] : piece)
                         {
-                            Vec2 at{dot(p, frame.u), dot(p, frame.v)}; // from the origin, as it is shown
-                            if (placement)
-                                at = {(*placement)[0] * at.x + (*placement)[1] * at.y + (*placement)[2], (*placement)[3] * at.x + (*placement)[4] * at.y + (*placement)[5]};
+                            const Vec2 at = placement.at(onPlane(frame, p));
                             one.corners.push_back({p, isBack ? -n : n, {(isBack ? -at.x : at.x) / width, at.y / height}});
                         }
                         if (isBack)

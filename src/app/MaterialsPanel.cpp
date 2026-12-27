@@ -87,7 +87,7 @@ namespace sketch::app
                     pick("Click what has the material.", [this](Vec2 at) {
                         if (const auto shown = context_.editor.materialAt(at))
                         {
-                            context_.editor.choosePaint(shown->material, shown->placement);
+                            context_.editor.choosePaint(shown->material, shown->sample);
                             bucket();
                         }
                     });

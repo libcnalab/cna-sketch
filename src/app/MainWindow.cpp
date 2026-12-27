@@ -411,6 +411,17 @@ namespace sketch::app
             entry("Flip Up/Down", [side](Document& d) { commands::flipTexture(d, side, true); });
             entry("Fit to Face", [side](Document& d) { commands::fitTexture(d, side); });
             entry("Reset Position", [side](Document& d) { commands::resetTexture(d, side); });
+            auto projected = std::make_shared<CheckMenuItem>("Projected");
+            projected->setSelected(commands::isProjected(editor_.document, side));
+            projected->setOnAction([this, side] {
+                if (editor_.tool().isBusy())
+                    editor_.tool().cancel();
+                const bool on = !commands::isProjected(editor_.document, side);
+                commands::setProjected(editor_.document, side, on);
+                if (on)
+                    editor_.tell("Take the material from this face with the eyedropper: it is thrown onto what is painted with it then.");
+            });
+            put(projected);
         };
         if (const auto* texture = dynamic_cast<const TextureTool*>(&editor_.tool()))
         {

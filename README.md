@@ -19,7 +19,8 @@ a trademark of its owner, who has nothing to do with this program.
 - **3D text**: letters of any installed font as faces or bodies.
 - **Organising**: groups, components, layers, outliner, hidden and locked parts, entity info.
 - **Materials**: more than 500 colors and textures in 19 collections and one's own collections, a color wheel and HLS, HSB, RGB, textures in other colors,
-  opacity, taking colors from the model or the view; textures are moved, turned, stretched and fitted on a face.
+  opacity, taking colors from the model or the view; textures are moved, turned, stretched, fitted on a face, laid in perspective
+  and projected onto other faces.
 - **Components**: doors, windows, furniture, plants and more to place, one's own collections, statistics, replacing one by another. Doors and windows
   stick to the wall, slide along it and cut their opening into it.
 - **Styles**: 40 and more to choose from, all their parts to edit, watermarks, mixing one style out of several.

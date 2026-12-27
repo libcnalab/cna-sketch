@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "core/Math.hpp"
+#include "core/Placement.hpp"
 
 namespace sketch
 {
@@ -130,9 +131,8 @@ namespace sketch
         Id layer = 0;
         bool hidden = false;
         bool castsShadows = true, receivesShadows = true;
-        /// Where the texture lies: from the coordinates in the plane's frame, in millimetres. Empty: the texture begins at
-        /// the origin.
-        std::optional<std::array<double, 6>> frontPlacement, backPlacement;
+        /// Where the texture lies. Empty: it begins at the origin.
+        std::optional<Placement> frontPlacement, backPlacement;
         friend bool operator==(const FaceLook&, const FaceLook&) = default;
     };
 
@@ -143,9 +143,9 @@ namespace sketch
         Vec3 origin, right, up;
         friend bool operator==(const TexturePins&, const TexturePins&) = default;
     };
-    [[nodiscard]] TexturePins pinsOf(const Plane& plane, const std::optional<std::array<double, 6>>& placement, bool back);
-    /// The opposite; nothing if the three are on one line.
-    [[nodiscard]] std::optional<std::array<double, 6>> placementOf(const Plane& plane, const TexturePins& pins, bool back);
+    [[nodiscard]] TexturePins pinsOf(const Plane& plane, const std::optional<Placement>& placement, bool back);
+    /// The opposite; nothing if the three are on one line. A placement with perspective has no such pins, only a straight() one.
+    [[nodiscard]] std::optional<Placement> placementOf(const Plane& plane, const TexturePins& pins, bool back);
 
     struct Face
     {
@@ -154,6 +154,8 @@ namespace sketch
         std::vector<Loop> holes;
         FaceLook look;
     };
+    /// The point as a Placement counts it.
+    [[nodiscard]] inline Vec2 onPlane(const PlaneFrame& frame, Vec3 p) { return {dot(p, frame.u), dot(p, frame.v)}; }
 
     /// A chain of edges that is one thing to the user: an arc, a circle, a polygon or a line drawn by hand.
     struct Curve
@@ -241,6 +243,8 @@ namespace sketch
         /// Erases as the Eraser does: with an edge go the faces that it bounds, but two faces in one plane become one.
         void erase(const std::vector<Id>& someEdges, const std::vector<Id>& someFaces);
         void reverse(Id face);
+        /// How the texture lies on a side as it is shown: without perspective if part of the face would be behind its horizon.
+        [[nodiscard]] Placement shownPlacement(const Face& face, bool back) const;
         /// Turns the faces that hang together with this one so that all fronts are on the same side as its front.
         void orientLike(Id face);
 

@@ -48,7 +48,7 @@ namespace sketch
         if (modifiers.alt)
         {
             const auto shown = editor_.materialAt(pixel);
-            editor_.choosePaint(target->material, shown ? shown->placement : std::nullopt);
+            editor_.choosePaint(target->material, shown ? shown->sample : std::nullopt);
             return;
         }
         const Mesh& mesh = editor_.document.activeContent().mesh;
@@ -100,7 +100,7 @@ namespace sketch
             editor_.choosePaint(material);
         }
         else
-            commands::paint(editor_.document, some, material, target->back, material == NONE ? std::nullopt : editor_.paintPlacement);
+            commands::paint(editor_.document, some, material, target->back, material == NONE ? std::nullopt : editor_.paintSample);
 
         // Where nothing is to be seen of it, the user has to know why.
         const Model& model = editor_.document.model();

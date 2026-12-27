@@ -39,7 +39,7 @@ namespace sketch
     {
         struct FaceVertex
         {
-            float position[3], normal[3], flat[3], place[4];
+            float position[3], normal[3], flat[3], place[4], depth[2]; ///< the places still have to be divided by the depths
         };
         struct EdgeVertex
         {
@@ -64,7 +64,8 @@ namespace sketch
         {
             return {static_cast<int>(sizeof(FaceVertex)),
                     {element(offsetof(FaceVertex, position), Format::Vector3, Usage::Position, 0), element(offsetof(FaceVertex, normal), Format::Vector3, Usage::Normal, 0),
-                     element(offsetof(FaceVertex, flat), Format::Vector3, Usage::Normal, 1), element(offsetof(FaceVertex, place), Format::Vector4, Usage::TextureCoordinate, 0)}};
+                     element(offsetof(FaceVertex, flat), Format::Vector3, Usage::Normal, 1), element(offsetof(FaceVertex, place), Format::Vector4, Usage::TextureCoordinate, 0),
+                     element(offsetof(FaceVertex, depth), Format::Vector2, Usage::TextureCoordinate, 1)}};
         }
         gfx::VertexDeclaration edgeLayout()
         {
@@ -344,13 +345,11 @@ namespace sketch
             {
                 const Face& face = mesh.faces[f];
                 const PlaneFrame frame(face.plane);
-                const auto place = [&](const std::optional<std::array<double, 6>>& by, Vec2 p) {
-                    return by ? Vec2{(*by)[0] * p.x + (*by)[1] * p.y + (*by)[2], (*by)[3] * p.x + (*by)[4] * p.y + (*by)[5]} : p;
-                };
+                const Placement onFront = mesh.shownPlacement(face, false), onBack = mesh.shownPlacement(face, true);
                 const auto add = [&](Vec3 p, Vec3 normal) {
                     FaceVertex& corner = corners.emplace_back();
-                    const Vec2 at{dot(p, frame.u), dot(p, frame.v)}; // from the origin, so that neighbours fit together
-                    const Vec2 front = place(face.look.frontPlacement, at), back = place(face.look.backPlacement, at);
+                    const Vec2 at = onPlane(frame, p);
+                    const Vec3 front = onFront.raw(at), back = onBack.raw(at);
                     put(corner.position, p);
                     put(corner.normal, normal);
                     put(corner.flat, face.plane.normal);
@@ -358,6 +357,8 @@ namespace sketch
                     corner.place[1] = static_cast<float>(-front.y); // rows of a picture go down
                     corner.place[2] = static_cast<float>(-back.x);
                     corner.place[3] = static_cast<float>(-back.y);
+                    corner.depth[0] = static_cast<float>(front.z);
+                    corner.depth[1] = static_cast<float>(back.z);
                 };
                 if (const Shape::FaceShape& cut = shape.face(f); cut.cut)
                     for (const Vec3 p : cut.corners)

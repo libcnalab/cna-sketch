@@ -14,7 +14,7 @@ SketchUp 8; the lists below say what is missing.
 
 ## How it was tested
 
-- 216 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
+- 219 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
 - By eye, in a private X server with software OpenGL (`tools/run_in_window.sh`): drawing and typed dimensions, most tools, all panels, styles,
   shadows, fog, sections, scenes and their animation, components, opening and saving.
 - By eye, for Materials, Components and Styles: choosing and applying from the library, the color wheel, tinted textures, opacity, both ways of
@@ -31,7 +31,7 @@ SketchUp 8; the lists below say what is missing.
   Entity Info of a circle, turning a group with the crosses of Move, moving tool bars.
 - By eye: export of a PDF; printing, with a program in the place of `lp` that only keeps the file. A box of 2000 mm printed 1 : 20 measures
   100 mm on the page. Nothing was sent to a real printer.
-- By eye: what Rotate, Offset, Push/Pull and Arc show, the grips of Scale, pictures of scenes, shadows of the figure and of a single line, the Shadows window, the menu of the Outliner, the File page of Model Info.
+- By eye: a texture laid in perspective and projected onto other faces, what Rotate, Offset, Push/Pull and Arc show, the grips of Scale, pictures of scenes, shadows of the figure and of a single line, the Shadows window, the menu of the Outliner, the File page of Model Info.
 - By eye: dividing a circle, what Move shows under the mouse, the lines of a selected component, the shadow of the figure from two sides.
 - Only by tests: things that cast or receive no shadows, Smoove along selected edges, Create Group from Slice, dividing edges, Reset Scale, Reset Skew, another radius or number of segments for a curve,
   dimensions of arcs, changing a dimension from radius to diameter,
@@ -45,13 +45,14 @@ SketchUp 8; the lists below say what is missing.
 
 Left out of 1.0 although it belongs to its subjects:
 
-- textures that are projected, the pins that bend a texture into perspective, and editing a picture in another program
+- editing the picture of a texture in another program
 - what a menu entry does as a sentence in the status line
 
 Known limits of what is new:
 
 - Solid tools need groups without groups inside. Where the result would touch itself along an edge only, they say so and change nothing.
 - An opening is cut where the component lies in the plane of the face; a far side of the wall is opened, too, if the component reaches it.
+- A texture in perspective is right in the view and in pictures of it. OBJ and glTF only know places at the corners, so there it is bent along the triangles.
 - Exports have no texts, dimensions, shadows or section cuts, but for the picture, which shows what the view shows.
 - Printing puts one page on paper, as a picture of 200 dots per inch; there is no printing over several sheets. It needs CUPS, so not on Windows,
   where a PDF can be exported and printed by another program.
