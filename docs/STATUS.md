@@ -62,7 +62,7 @@ SketchUp 8; the lists below say what is missing.
 - By eye: Preferences > Files, folders where the choosing of files begins (tried with Models only).
 - By tests and by eye: radius and diameter dimensions go with a circle or an arc that gets another shape; freehand, polygons, arcs and their ends moved in the window.
 - By tests and by eye: COLLADA is written and read. SketchUp 8 takes a file of this program without complaint and shows the same model with the same textures, and its own export comes in as one group with
-  its component; the files are valid by the schema of COLLADA 1.4.1. Not tried: files of other programs, more than a small model.
+  its component; the files are valid by the schema of COLLADA 1.4.1. Not tried: files of other programs than SketchUp and Assimp, large models.
 - By tests and by eye: 3DS is read. A house written by Assimp looks the same here and in SketchUp 8, where its colors are missing. Not tried: files of other programs.
 - By tests and by eye: Generate Report, a table of components, groups and materials with sizes, areas and volumes. Its columns are fixed.
 - By tests and by eye: DXF. The example house comes back whole, and Assimp reads the same size out of it. Not tried: files of CAD programs, AutoCAD itself.
@@ -92,8 +92,9 @@ SketchUp 8; the lists below say what is missing.
 - By eye: dividing a circle, what Move shows under the mouse, the lines of a selected component, the shadow of the figure from two sides.
 - Only by tests: Create Group from Slice, dividing edges, Reset Scale, Reset Skew, another radius or number of segments for a curve,
   dimensions of arcs,
-  hiding guides and section planes; OBJ files from other programs than this one were not tried but for small ones
-  written by hand.
+  hiding guides and section planes.
+- By eye: a scene of Blender 4.3 (a textured box, a smooth cylinder, two heads, one of them mirrored) as OBJ, and written on as COLLADA by Assimp, looks right.
+- By eye: ground from contours with a bay in them.
 - Only by tests: replacing components, `.cskm` and `.csks`, unique textures, Outer Shell, Trim, Split, Intersect (of solids), the axes of a group.
 - By eye: Smoove along selected edges, Drape, Add Detail and Flip Edge.
 - By eye: Hide Rest Of Model, Hide Similar Components. Undo with Alt+Backspace, Cut with Shift+Delete, hiding a text and a dimension, Expand All in the Outliner. The look of a single dimension, the protractor by dragging, ground that receives no shadows, the `.backup.csk`, a corner of a polygon with Move.
