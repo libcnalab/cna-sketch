@@ -245,20 +245,7 @@ namespace sketch::app
             viewport_->requestFocus();
             if (!options || (isGround && !ground) || (isDxf && !dxf))
                 return;
-            const auto fileBeside = [&](const std::string& other) -> std::optional<Bytes> {
-                std::error_code error;
-                const auto beside = path->parent_path() / std::filesystem::path(std::u8string(other.begin(), other.end()));
-                if (!std::filesystem::is_regular_file(beside, error))
-                    return std::nullopt;
-                try
-                {
-                    return file::readBytes(beside);
-                }
-                catch (const std::exception&)
-                {
-                    return std::nullopt;
-                }
-            };
+            const auto fileBeside = [&](const std::string& other) { return file::readNamed(*path, other); };
             const imports::Imported read = isGround ? imports::fromHeights(data, *ground) : isDxf ? imports::fromDxf(data, *dxf) : extension == ".dae" ? imports::fromCollada(data, options->merge, fileBeside) : extension == ".3ds" ? imports::from3ds(data, *options, fileBeside) : imports::fromObj(data, *options, fileBeside);
             Document& document = editor_.document;
             const commands::Clip clip = commands::clipOf(read.model, name);

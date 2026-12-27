@@ -2,6 +2,7 @@
 #pragma once
 
 #include <filesystem>
+#include <optional>
 
 #include "core/Model.hpp"
 
@@ -46,5 +47,9 @@ namespace sketch::file
     [[nodiscard]] StyleFile readStyle(const Bytes& data);
 
     [[nodiscard]] Bytes readBytes(const std::filesystem::path& path);
+    /// A file that another one names, such as a texture: at the place it says, else in the directory of the other one. Old programs did not
+    /// tell small letters from capitals, so neither does this if there is none written the same way.
+    /// @param name in UTF-8, with slashes
+    [[nodiscard]] std::optional<Bytes> readNamed(const std::filesystem::path& by, const std::string& name);
     void writeBytes(const std::filesystem::path& path, const Bytes& data);
 }

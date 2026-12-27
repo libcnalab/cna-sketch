@@ -1156,6 +1156,57 @@ namespace sketch::file
         });
     }
 
+    namespace
+    {
+        std::u8string small(std::u8string text)
+        {
+            for (char8_t& c : text)
+                c = c >= u8'A' && c <= u8'Z' ? static_cast<char8_t>(c - u8'A' + u8'a') : c;
+            return text;
+        }
+        /// @return an empty path if there is no such file
+        std::filesystem::path anyCase(std::filesystem::path at, const std::filesystem::path& name)
+        {
+            std::error_code error;
+            if (std::filesystem::is_regular_file(at / name, error))
+                return at / name;
+            if (name.is_absolute())
+                return {};
+            for (const auto& part : name)
+            {
+                if (part.empty() || std::filesystem::exists(at / part, error))
+                {
+                    at /= part;
+                    continue;
+                }
+                std::filesystem::path found;
+                for (std::filesystem::directory_iterator one(at, error), end; !error && one != end; one.increment(error))
+                    // The first by name, so that it is the same one every time.
+                    if (const auto other = one->path().filename(); small(other.u8string()) == small(part.u8string()) && (found.empty() || other < found))
+                        found = other;
+                if (found.empty())
+                    return {};
+                at /= found;
+            }
+            return std::filesystem::is_regular_file(at, error) ? at : std::filesystem::path{};
+        }
+    }
+
+    std::optional<Bytes> readNamed(const std::filesystem::path& by, const std::string& name)
+    {
+        const std::string bare = name.substr(name.find_last_of('/') + 1);
+        for (const std::string& one : {name, bare})
+            if (const auto path = one.empty() ? std::filesystem::path{} : anyCase(by.parent_path(), std::u8string(one.begin(), one.end())); !path.empty())
+                try
+                {
+                    return readBytes(path);
+                }
+                catch (const std::exception&)
+                {
+                }
+        return std::nullopt;
+    }
+
     Bytes readBytes(const std::filesystem::path& path)
     {
         std::ifstream in(path, std::ios::binary);

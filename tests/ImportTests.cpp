@@ -3,10 +3,14 @@
 
 #include <chrono>
 #include <cstring>
+#include <filesystem>
+#include <limits>
+#include <random>
 
 #include "Hand.hpp"
 #include "core/Commands.hpp"
 #include "core/Export.hpp"
+#include "core/File.hpp"
 #include "core/Image.hpp"
 #include "core/Library.hpp"
 #include "core/ObjImport.hpp"
@@ -441,6 +445,66 @@ TEST(Import3ds, ATent)
         painted += mesh.faces[f].look.front == paint ? 1U : 0U;
     EXPECT_EQ(soft, 1U) << "the ridge";
     EXPECT_EQ(painted, 1U);
+}
+
+TEST(Import3ds, TheTextureIsRepeated)
+{
+    const Bytes png = encodePng(Image{2, 2, std::vector<std::uint8_t>(16, 255)});
+    const auto square = [&](const std::string& lies) {
+        std::string places = word(4), at = word(4), faces = word(2);
+        for (const auto& p : {Vec2{0, 0}, {1, 0}, {1, 1}, {0, 1}})
+        {
+            places += real(static_cast<float>(p.x)) + real(0) + real(static_cast<float>(p.y));
+            at += real(static_cast<float>(p.x)) + real(static_cast<float>(p.y));
+        }
+        faces += word(0) + word(1) + word(2) + word(7) + word(0) + word(2) + word(3) + word(7) + chunk(0x4130, "Paint" + ZERO + word(2) + word(0) + word(1));
+        const std::string mesh = chunk(0x4110, places) + chunk(0x4140, at) + chunk(0x4120, faces);
+        const std::string painted = chunk(0xAFFF, chunk(0xA000, "Paint" + ZERO) + chunk(0xA200, chunk(0xA300, "A.PNG" + ZERO) + lies));
+        const auto all = imports::from3ds(bytes(chunk(0x4D4D, chunk(0x3D3D, chunk(0x4000, "One" + ZERO + chunk(0x4100, mesh)) + painted))), {1000, false, true}, [&](const std::string&) { return std::optional(png); });
+        const Mesh& made = all.model.root().mesh;
+        EXPECT_EQ(made.faces.size(), 1U);
+        const Id f = *made.faces.ids().begin();
+        const TexturePins pins = pinsOf(made.faces[f].plane, made.faces[f].look.frontPlacement, false);
+        const Vec3 right = pins.right - pins.origin, up = pins.up - pins.origin;
+        const double area = right.x * up.z - right.z * up.x;
+        const Material& paint = all.model.materials[all.model.findMaterial("Paint")];
+        std::vector<Vec2> uv;
+        for (const Vec3 p : {Vec3{0, 0, 0}, {1000, 0, 0}, {0, 0, 1000}})
+        {
+            const Vec3 d = p - pins.origin;
+            uv.push_back({(d.x * up.z - d.z * up.x) / area * 1000 / paint.width, (right.x * d.z - right.z * d.x) / area * 1000 / paint.height});
+        }
+        return uv;
+    };
+    const auto near = [](Vec2 a, Vec2 b) { return std::hypot(a.x - b.x, a.y - b.y) < 1e-5; };
+    const auto once = square(""), often = square(chunk(0xA354, real(2)) + chunk(0xA356, real(4)) + chunk(0xA358, real(0.25F))), turned = square(chunk(0xA35C, real(90)));
+    EXPECT_TRUE(near(once[1] - once[0], {1, 0}) && near(once[2] - once[0], {0, 1}));
+    EXPECT_TRUE(near(often[1] - often[0], {2, 0}) && near(often[2] - often[0], {0, 4}));
+    const auto whole = [](double v) { return std::abs(v - std::round(v)) < 1e-5; };
+    EXPECT_TRUE(whole(often[0].x) && whole(often[0].y + 0.5)) << "a quarter to the side, and half a picture up as four of them have the middle in common";
+    EXPECT_TRUE(near(turned[1] - turned[0], {0, -1}) && near(turned[2] - turned[0], {1, 0}));
+    const auto broken = square(chunk(0xA354, real(std::numeric_limits<float>::infinity())) + chunk(0xA356, real(0)));
+    EXPECT_TRUE(near(broken[1] - broken[0], {1, 0}));
+}
+
+TEST(ImportFiles, WhatAFileNamesIsFound)
+{
+    const auto at = std::filesystem::temp_directory_path() / ("cna-sketch-test-" + std::to_string(std::random_device{}()));
+    std::filesystem::create_directories(at / "Maps");
+    file::writeBytes(at / "Maps" / "Wall.jpg", Bytes{1});
+    file::writeBytes(at / "roof.png", Bytes{2});
+    file::writeBytes(at / "ROOF.png", Bytes{3});
+    const auto model = at / "model.3ds";
+    EXPECT_EQ(file::readNamed(model, "Maps/Wall.jpg"), Bytes{1});
+    EXPECT_EQ(file::readNamed(model, "MAPS/WALL.JPG"), Bytes{1});
+    EXPECT_EQ(file::readNamed(model, "roof.png"), Bytes{2}) << "the one that is written the same way";
+    EXPECT_EQ(file::readNamed(model, "ROOF.png"), Bytes{3});
+    EXPECT_EQ(file::readNamed(model, "C:/3DSMAX/MAPS/roof.png"), Bytes{2}) << "a place on another computer";
+    EXPECT_FALSE(file::readNamed(model, "wall.jpg"));
+    EXPECT_FALSE(file::readNamed(model, "Maps"));
+    EXPECT_FALSE(file::readNamed(model, "Maps/"));
+    EXPECT_FALSE(file::readNamed(model, ""));
+    std::filesystem::remove_all(at);
 }
 
 TEST(Import3ds, DamagedFilesAreRefused)

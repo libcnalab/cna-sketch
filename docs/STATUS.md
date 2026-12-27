@@ -14,7 +14,7 @@ SketchUp 8; the lists below say what is missing.
 
 ## How it was tested
 
-- 321 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
+- 323 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
 - By eye, in a private X server with software OpenGL (`tools/run_in_window.sh`): drawing and typed dimensions, most tools, all panels, styles,
   shadows, fog, sections, scenes and their animation, components, opening and saving.
 - By eye, for Materials, Components and Styles: choosing and applying from the library, the color wheel, tinted textures, opacity, both ways of
@@ -63,7 +63,7 @@ SketchUp 8; the lists below say what is missing.
 - By tests and by eye: radius and diameter dimensions go with a circle or an arc that gets another shape; freehand, polygons, arcs and their ends moved in the window.
 - By tests and by eye: COLLADA is written and read. SketchUp 8 takes a file of this program without complaint and shows the same model with the same textures, and its own export comes in as one group with
   its component; the files are valid by the schema of COLLADA 1.4.1. Not tried: files of other programs, more than a small model.
-- By tests and by eye: 3DS is read. A house written by Assimp looks the same here and in SketchUp 8, where its colors are missing. Not tried: textures of a 3DS file, files of other programs.
+- By tests and by eye: 3DS is read. A house written by Assimp looks the same here and in SketchUp 8, where its colors are missing. Not tried: files of other programs.
 - By tests and by eye: Generate Report, a table of components, groups and materials with sizes, areas and volumes. Its columns are fixed.
 - By tests and by eye: DXF. The example house comes back whole, and Assimp reads the same size out of it. Not tried: files of CAD programs, AutoCAD itself.
 - By tests and by eye: ground from heights. A hill written for the test has the same shape here and in SketchUp 8; 1201 x 1201 heights take a few seconds. Not tried: files of a surveying office.
@@ -121,7 +121,7 @@ Known limits of what is new:
 - Import reads faces, lines, materials, textures, groups and smooth edges of OBJ. Curved surfaces (`curv`, `surf`) are left out.
 - DXF is read and written as text. Left out when reading: texts, dimensions, hatches, bodies of ACIS, binary files; lines lose their own colors. Written are faces and lines with the nearest of 255 colors, no textures, texts or dimensions.
 - Ground is read from digital elevation models of the USGS in their old form (`.dem`) and from Esri ASCII grids (`.asc`), not from SDTS (`.ddf`) or GeoTIFF.
-- Of 3DS files the meshes and materials are read; no cameras, lights, movement or hierarchy.
+- Of 3DS files the meshes and materials are read; no cameras, lights, movement or hierarchy. A texture is repeated, moved and turned as the material says, which SketchUp 8 does not do; where one lies that is both moved and turned was not confirmed by another program.
 - COLLADA says nothing of layers, guides, texts and scenes, so they are not written. Read are polygons, lines, places, materials and textures; no cameras, lights, animation, skins or splines.
 - Ground is worked on along the blue axis. Smoove, Add Detail and Flip Edge work in the group that is open, Stamp and Drape also from outside.
 - A stamp has to lie wholly over the ground. Holes in what is stamped are filled.
@@ -131,5 +131,5 @@ Geo-location, Building Maker, Photo Textures, LayOut, Ruby scripts, dynamic comp
 
 ## Before a release
 
-- `CnaView` is on the branch `cna-view` of cna-ui, not in its main line. `SKETCH_CNAUI_ROOT` points to a worktree of it until it is merged.
+- `CnaView` comes from the branch `cna-view` of cna-ui, which is merged into `claude/cnaui-2d-parity` but not into `develop`. Built from `../cna-ui`, whatever is checked out there.
 - There is no installer or package; what has to go with a binary is in `THIRD_PARTY_NOTICES.md`.

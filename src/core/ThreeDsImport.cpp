@@ -2,6 +2,8 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <map>
+#include <numbers>
 #include <span>
 #include <stdexcept>
 
@@ -16,7 +18,8 @@ namespace sketch::imports
         {
             Color = 0x0010, Color24 = 0x0011, Linear24 = 0x0012, LinearColor = 0x0013, Percent = 0x0030, PercentFloat = 0x0031,
             Main = 0x4D4D, Editor = 0x3D3D, Object = 0x4000, Triangles = 0x4100, Places = 0x4110, Faces = 0x4120, FaceMaterial = 0x4130, TexturePlaces = 0x4140, Smoothing = 0x4150,
-            MaterialEntry = 0xAFFF, MaterialName = 0xA000, Diffuse = 0xA020, Transparency = 0xA050, TextureMap = 0xA200, TextureFile = 0xA300
+            MaterialEntry = 0xAFFF, MaterialName = 0xA000, Diffuse = 0xA020, Transparency = 0xA050, TextureMap = 0xA200, TextureFile = 0xA300,
+            ScaleU = 0xA354, ScaleV = 0xA356, OffsetU = 0xA358, OffsetV = 0xA35A, Turn = 0xA35C
         };
 
         /// A piece of the file. Reading beyond its end throws.
@@ -135,11 +138,30 @@ namespace sketch::imports
             }
 
         private:
+            /// How often the texture is on what the coordinates call one piece, and where: all of it about the middle of the picture.
+            struct Lies
+            {
+                Vec2 scale{1, 1}, offset{};
+                double turn = 0;
+                [[nodiscard]] bool isSound() const
+                {
+                    const auto fine = [](double v) { return std::isfinite(v) && std::abs(v) < 1e6; };
+                    return fine(scale.x) && fine(scale.y) && fine(offset.x) && fine(offset.y) && fine(turn) && std::abs(scale.x) > 1e-6 && std::abs(scale.y) > 1e-6;
+                }
+                [[nodiscard]] Vec2 operator()(Vec2 p) const
+                {
+                    const double u = p.x - 0.5 - offset.x, v = p.y - 0.5 - offset.y, c = std::cos(turn), s = std::sin(turn);
+                    return {(u * c + v * s) * scale.x + 0.5, (v * c - u * s) * scale.y + 0.5};
+                }
+            };
+            std::map<Id, Lies> lies_;
+
             void material(Piece piece)
             {
                 Material read;
                 read.color = {200, 200, 200, 255};
                 std::string name, picture;
+                Lies lies;
                 const auto part = [](double v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0, 1.0) * 255)); };
                 piece.eachChunk([&](std::uint16_t kind, Piece one) {
                     if (kind == MaterialName)
@@ -169,6 +191,16 @@ namespace sketch::imports
                         one.eachChunk([&](std::uint16_t how, Piece file) {
                             if (how == TextureFile)
                                 picture = readable(file.text());
+                            else if (how == ScaleU)
+                                lies.scale.x = file.real();
+                            else if (how == ScaleV)
+                                lies.scale.y = file.real();
+                            else if (how == OffsetU)
+                                lies.offset.x = file.real();
+                            else if (how == OffsetV)
+                                lies.offset.y = file.real();
+                            else if (how == Turn)
+                                lies.turn = file.real() * std::numbers::pi / 180;
                         });
                 });
                 const Id id = materialOf(name);
@@ -177,6 +209,8 @@ namespace sketch::imports
                 std::ranges::replace(picture, '\\', '/');
                 if (!picture.empty())
                     texture(to, picture);
+                if (!to.texture.empty() && lies.isSound())
+                    lies_[id] = lies;
             }
 
             void triangles(Piece piece)
@@ -233,11 +267,24 @@ namespace sketch::imports
                         });
                     }
                 });
+                // The same point may be there in several materials, each with its own way to lie.
+                std::map<std::pair<Id, int>, int> laid;
+                const auto coordinates = [&](Id used, int at) {
+                    if (at >= textureCount)
+                        return -1;
+                    const auto lies = lies_.find(used);
+                    if (lies == lies_.end())
+                        return textured + at;
+                    const auto [there, fresh] = laid.try_emplace({used, at}, static_cast<int>(textured_.size()));
+                    if (fresh)
+                        textured_.push_back(lies->second(textured_[static_cast<std::size_t>(textured + at)]));
+                    return there->second;
+                };
                 for (const Triangle& one : all)
                 {
                     std::vector<Corner> corners;
                     for (const int at : one.corners)
-                        corners.push_back({at < placeCount ? places + at : -1, at < textureCount ? textured + at : -1, -1});
+                        corners.push_back({at < placeCount ? places + at : -1, coordinates(one.material, at), -1});
                     material_ = one.material;
                     smoothing_ = static_cast<int>(one.smoothing);
                     addPolygon(corners);
