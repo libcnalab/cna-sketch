@@ -14,7 +14,7 @@ SketchUp 8; the lists below say what is missing.
 
 ## How it was tested
 
-- 234 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
+- 237 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
 - By eye, in a private X server with software OpenGL (`tools/run_in_window.sh`): drawing and typed dimensions, most tools, all panels, styles,
   shadows, fog, sections, scenes and their animation, components, opening and saving.
 - By eye, for Materials, Components and Styles: choosing and applying from the library, the color wheel, tinted textures, opacity, both ways of
@@ -31,6 +31,7 @@ SketchUp 8; the lists below say what is missing.
   Entity Info of a circle, turning a group with the crosses of Move, moving tool bars.
 - By eye: export of a PDF; printing, with a program in the place of `lp` that only keeps the file. A box of 2000 mm printed 1 : 20 measures
   100 mm on the page. Nothing was sent to a real printer.
+- By eye: Follow Me ending on an edge and around a corner, with what it shows before; guides from Tape Measure and Protractor as far as the horizon, their dashes from near and from below; a section plane.
 - By eye: texts on both sides of what they point at, the line of a dimension moved by itself, the menus for arrow, leader and place of a text.
 - By eye: a photo of a box matched with the mouse, the box drawn over it, and the photo projected onto its faces.
 - By eye: a font for dimensions; a picture that another program (a stand-in) changes comes back into the material.
@@ -41,7 +42,7 @@ SketchUp 8; the lists below say what is missing.
   hiding texts, dimensions, guides and section planes; From Contours, Drape, Add Detail, Flip Edge; OBJ files from other programs than this one were not tried but for small ones
   written by hand.
 - Only by tests: replacing components, `.cskm` and `.csks`, unique textures, Outer Shell, Trim, Split, Intersect (of solids), the axes of a group.
-- Only by tests, not in the window: Follow Me, Protractor, freehand and arcs, Hide Rest of Model, Hide Similar Components.
+- Only by tests, not in the window: freehand and arcs, Hide Rest of Model, Hide Similar Components.
 - Not tested at all: Windows and macOS, other renderers of CNA than OpenGL ES 3, graphics tablets, very large models, speed.
 
 ## Missing compared with SketchUp 8

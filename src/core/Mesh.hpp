@@ -251,6 +251,17 @@ namespace sketch
         /// Moves a face along its normal; what is swept gets sides, and what lies in the plane of a side grows or shrinks with it.
         /// @return the moved face, or NONE if it was used up
         Id pushPull(Id face, double by, bool keepStart = false);
+        /// What sweep() is going to do.
+        struct Sweep
+        {
+            std::string problem;     ///< why it cannot be done; empty if it can
+            std::vector<Vec3> path;  ///< from where the profile is
+            std::vector<char> soft;
+            std::vector<Vec3> profile;
+            std::vector<std::size_t> next;           ///< for every corner of the profile the one after it
+            std::vector<std::vector<Vec3>> sections; ///< the profile at every corner of the path
+        };
+        [[nodiscard]] Sweep planSweep(Id face, std::vector<Vec3> path, bool closed, std::vector<char> soft) const;
         /// Carries a face along a path, which makes a pipe, a moulding or a body of revolution. Of a body, whose wall the face
         /// is a piece of, it adds or cuts away. The path may be anywhere; the face is carried from its beginning, or from
         /// where a closed path passes it.

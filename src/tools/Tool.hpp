@@ -27,6 +27,7 @@ namespace sketch
             Color color;
             double width = 1; ///< pixels
             bool dashed = false;
+            bool endless = false; ///< goes on beyond both ends, as a guide does
         };
         struct Dot
         {

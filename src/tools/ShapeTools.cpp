@@ -361,7 +361,7 @@ namespace sketch
         return count == edges.size() ? std::optional(way) : std::nullopt;
     }
 
-    std::optional<FollowMeTool::Way> FollowMeTool::wayTo(Id edge) const
+    std::optional<FollowMeTool::Route> FollowMeTool::routeTo(Id edge) const
     {
         const Mesh& mesh = editor_.document.activeContent().mesh;
         const Face& profile = mesh.faces[profile_];
@@ -369,14 +369,22 @@ namespace sketch
         const std::set<Id> border(own.begin(), own.end());
         if (border.contains(edge))
             return std::nullopt;
-        // From both ends of the edge to the corners in the plane of the profile; the nearest to it is where the way begins.
+        if (const auto at = std::ranges::find(route_.edges, edge); at != route_.edges.end())
+            return Route{route_.start, {route_.edges.begin(), at + 1}};
+        std::map<Id, std::size_t> passed; // vertices of the route until now, and how many edges lead to them
+        if (!route_.edges.empty())
+        {
+            Id v = route_.start;
+            passed.emplace(v, 0);
+            for (std::size_t i = 0; i < route_.edges.size(); ++i)
+                passed.emplace(v = mesh.edges[route_.edges[i]].other(v), i + 1);
+        }
+        // From both ends of the edge to the route, or to the corners in the plane of the profile, of which the nearest to it is best.
         std::map<Id, double> away;
         std::map<Id, Id> cameBy;
         using Entry = std::pair<double, Id>;
         std::priority_queue<Entry, std::vector<Entry>, std::greater<>> open;
         const Edge& to = mesh.edges[edge];
-        const auto inPlane = [&](Id v) { return profile.plane.contains(mesh.position(v)); };
-        // The edge that is pointed at belongs to the way as a whole: it is entered from either side.
         for (const Id v : {to.a, to.b})
         {
             away[v] = 0;
@@ -384,26 +392,38 @@ namespace sketch
             open.emplace(0, v);
         }
         Id begin = NONE;
+        std::optional<std::size_t> goesOn;
         double best = INFINITY;
-        std::vector<Vec3> corners = mesh.points(profile.outer);
+        const std::vector<Vec3> corners = mesh.points(profile.outer);
         while (!open.empty())
         {
             const auto [d, v] = open.top();
             open.pop();
             if (d > away[v] || d > best)
                 continue;
-            if (inPlane(v))
+            if (const auto at = passed.find(v); at != passed.end())
+            {
+                if (d < best || !goesOn || at->second > *goesOn)
+                {
+                    best = d;
+                    begin = v;
+                    goesOn = at->second;
+                }
+                continue;
+            }
+            if (const Vec3 p = mesh.position(v); profile.plane.contains(p))
             {
                 double beside = INFINITY;
                 for (std::size_t i = 0; i < corners.size(); ++i)
                 {
                     const Vec3 a = corners[i], b = corners[(i + 1) % corners.size()];
-                    beside = std::min(beside, distance(mesh.position(v), lerp(a, b, nearestOnSegment(a, b, mesh.position(v)))));
+                    beside = std::min(beside, distance(p, lerp(a, b, nearestOnSegment(a, b, p))));
                 }
                 if (d + 4 * beside < best)
                 {
                     best = d + 4 * beside;
                     begin = v;
+                    goesOn.reset();
                 }
                 continue; // the way leaves the plane of the profile at once
             }
@@ -423,14 +443,46 @@ namespace sketch
         }
         if (begin == NONE)
             return std::nullopt;
-        std::set<Id> edges{edge};
+        Route route{begin, {}};
+        if (goesOn)
+            route = {route_.start, {route_.edges.begin(), route_.edges.begin() + static_cast<std::ptrdiff_t>(*goesOn)}};
         for (Id v = begin; cameBy[v] != NONE;)
         {
             const Id e = cameBy[v];
-            edges.insert(e);
+            route.edges.push_back(e);
             v = mesh.edges[e].other(v);
         }
-        return chain(mesh, edges);
+        route.edges.push_back(edge);
+        return route;
+    }
+
+    std::optional<FollowMeTool::Way> FollowMeTool::wayAlong(const Mesh& mesh, const Route& route, Vec3 upTo)
+    {
+        const auto isSmooth = [&](Id a, Id b) {
+            const Id curve = mesh.edges[a].curve;
+            return static_cast<char>(curve != NONE && curve == mesh.edges[b].curve && mesh.curves.has(curve) && mesh.curves[curve].kind != Curve::Kind::Polygon ? 1 : 0);
+        };
+        Way way{{mesh.position(route.start)}, {0}, false};
+        Id v = route.start;
+        for (std::size_t i = 0; i + 1 < route.edges.size(); ++i)
+        {
+            v = mesh.edges[route.edges[i]].other(v);
+            way.points.push_back(mesh.position(v));
+            way.soft.push_back(isSmooth(route.edges[i], route.edges[i + 1]));
+        }
+        if (same(upTo, way.points.back()))
+            way.soft.back() = 0;
+        else if (way.points.size() > 2 && mesh.edges[route.edges.back()].other(v) == route.start && same(upTo, way.points.front()))
+        {
+            way.closed = true;
+            way.soft.front() = isSmooth(route.edges.back(), route.edges.front());
+        }
+        else
+        {
+            way.points.push_back(upTo);
+            way.soft.push_back(0);
+        }
+        return way.points.size() > 1 ? std::optional(std::move(way)) : std::nullopt;
     }
 
     void FollowMeTool::moved()
@@ -451,9 +503,14 @@ namespace sketch
         }
         for (const EdgeHit& edge : editor_.view().edgesNear(pixel_, 14))
             if (edge.isActive() && editor_.view().isVisible(edge.point))
-                if (auto way = wayTo(edge.edge))
+                if (auto route = routeTo(edge.edge))
                 {
-                    way_ = std::move(way);
+                    // Corners and middles of edges draw the mouse to them here, too.
+                    const Vec3 a = mesh.position(mesh.edges[edge.edge].a), b = mesh.position(mesh.edges[edge.edge].b);
+                    const Vec3 seen = local(edge.point), found = local(snap_.point);
+                    const auto on = [&](Vec3 p) { return lerp(a, b, nearestOnSegment(a, b, p)); };
+                    way_ = wayAlong(mesh, *route, hasSnap_ && same(on(found), found) ? on(found) : on(seen));
+                    route_ = std::move(*route);
                     return;
                 }
     }
@@ -476,6 +533,7 @@ namespace sketch
         }
         profile_ = hovered_;
         way_.reset();
+        route_ = {};
         // What is selected already is the path: edges, or the border of a face.
         std::set<Id> edges = editor_.document.selected(Entity::Kind::Edge);
         const auto faces = editor_.document.selected(Entity::Kind::Face);
@@ -523,6 +581,7 @@ namespace sketch
             editor_.tell(problem);
         }
         way_.reset();
+        route_ = {};
         hovered_ = NONE;
     }
 
@@ -531,12 +590,23 @@ namespace sketch
         PointTool::cancel();
         profile_ = NONE;
         way_.reset();
+        route_ = {};
+    }
+
+    std::string FollowMeTool::measure() const
+    {
+        if (profile_ == NONE || !way_)
+            return "";
+        double all = 0;
+        for (std::size_t i = 0; i + (way_->closed ? 0 : 1) < way_->points.size(); ++i)
+            all += distance(way_->points[i], way_->points[(i + 1) % way_->points.size()]);
+        return formatLength(all, editor_.units());
     }
 
     std::string FollowMeTool::status() const
     {
         return profile_ == NONE ? "Click the face to carry along a path. Edges that are selected already are the path."
-                                : "Move along the edges to follow and click at the end. Alt = all around the face under the mouse.";
+                                : "Move along the edges to follow and click where to end. Alt = all around the face under the mouse.";
     }
 
     void FollowMeTool::draw(Overlay& overlay) const
@@ -546,10 +616,26 @@ namespace sketch
             overlay.hovered = {{Entity::Kind::Face, face}};
         if (profile_ == NONE || !way_)
             return;
-        std::vector<Vec3> points;
-        for (const Vec3 p : way_->points)
-            points.push_back(world.point(p));
-        overlay.add(points, way_->closed, colors::RED, 3);
+        const auto placed = [&](std::vector<Vec3> points) {
+            for (Vec3& p : points)
+                p = world.point(p);
+            return points;
+        };
+        // What it is going to be: the profile at every corner, and its corners along the way.
+        const Mesh::Sweep plan = editor_.document.activeContent().mesh.planSweep(profile_, way_->points, way_->closed, way_->soft);
+        for (std::size_t s = 1; s < plan.sections.size(); ++s)
+        {
+            const auto before = placed(plan.sections[s - 1]), here = placed(plan.sections[s]);
+            for (std::size_t i = 0; i < here.size(); ++i)
+            {
+                overlay.lines.push_back({before[i], here[i], colors::BLACK, 1});
+                overlay.lines.push_back({here[i], here[plan.next[i]], colors::BLACK, 1});
+            }
+        }
+        const auto points = placed(way_->points);
+        overlay.add(points, way_->closed, colors::RED, 2.5);
+        if (!way_->closed)
+            overlay.dots.push_back({points.back(), colors::RED, Overlay::Dot::Shape::Square});
     }
 
     // ---- Tape Measure ------------------------------------------------------------------------------
@@ -703,7 +789,8 @@ namespace sketch
         if (!from_ || length(by_) <= TOLERANCE)
             return;
         const Vec3 to = *from_ + by_;
-        overlay.lines.push_back({*from_, to, colors::BLACK, 1, false});
+        const Color color = colorAlong(editor_.axes(), by_);
+        overlay.lines.push_back({*from_, to, color, 1.5, false});
         // An arrow at both ends, as large as it looks best; beside the line as the viewer sees it.
         const Projection projection = editor_.projection();
         const Vec3 way = normalized(by_), aside = normalized(cross(way, editor_.camera().forward()));
@@ -711,13 +798,10 @@ namespace sketch
         {
             const double size = std::min(9 * projection.pixelSize(end), length(by_) / 3);
             for (const double side : {-0.5, 0.5})
-                overlay.lines.push_back({end, end + (back + aside * side) * size, colors::BLACK, 1, false});
+                overlay.lines.push_back({end, end + (back + aside * side) * size, color, 1.5, false});
         }
         if (along_)
-        {
-            const double reach = 1000 * editor_.projection().pixelSize(*from_ + by_);
-            overlay.lines.push_back({*from_ + by_ - *along_ * reach, *from_ + by_ + *along_ * reach, colors::BLACK, 1, true});
-        }
+            overlay.lines.push_back({to, to + *along_, colors::PREVIEW, 1, true, true});
         overlay.tip = Overlay::Label{{pixel_.x + 18, pixel_.y + 20}, formatLength(length(by_), editor_.units()) + (snap_.tip.empty() ? "" : " - " + snap_.tip)};
     }
 }

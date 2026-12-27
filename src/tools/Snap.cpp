@@ -3,6 +3,11 @@
 
 namespace sketch
 {
+    Color colorAlong(const Transform& axes, Vec3 direction)
+    {
+        return parallel(direction, axes.x, 1e-3) ? colors::RED : parallel(direction, axes.y, 1e-3) ? colors::GREEN : parallel(direction, axes.z, 1e-3) ? colors::BLUE : colors::BLACK;
+    }
+
     namespace
     {
         constexpr double POINT_RADIUS = 10, LINE_RADIUS = 8, EDGE_RADIUS = 7;

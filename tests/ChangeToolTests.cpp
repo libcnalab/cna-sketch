@@ -264,10 +264,76 @@ TEST(FollowMeTool, FollowsTheMouseAlongEdges)
     hand.click({20, 0, 80});
     hand.use(ToolKind::FollowMe);
     hand.click({6, 0, 74});
-    hand.move({0, 50, 80});
-    hand.click({0, 50, 80});
+    hand.move({0, 100, 80});
+    hand.click({0, 100, 80});
     EXPECT_TRUE(hand.mesh().isSolid());
     EXPECT_NEAR(hand.mesh().volume(), 200 * 100 * 80 - 0.5 * 20 * 20 * 100, 1);
+    expectSound(hand);
+}
+
+TEST(FollowMeTool, EndsWhereTheMouseIs)
+{
+    Hand hand;
+    hand.box(200, 100, 80);
+    hand.use(ToolKind::Line);
+    hand.click({0, 0, 60});
+    hand.click({20, 0, 80});
+    hand.use(ToolKind::FollowMe);
+    hand.click({6, 0, 74});
+    hand.move({0, 30, 80});
+    EXPECT_EQ(hand.editor.tool().measure().substr(0, 2), "30");
+    const Overlay seen = hand.editor.overlay();
+    ASSERT_EQ(seen.dots.size(), 1U);
+    EXPECT_NEAR(distance(seen.dots[0].at, {0, 30, 80}), 0, 0.5);
+    EXPECT_EQ(seen.lines.size(), 7U) << "three corners along the way, the profile at its end, and the way";
+    // The middle of the edge draws the mouse to it.
+    hand.move({0, 50, 80});
+    EXPECT_EQ(hand.editor.tool().measure(), "50 mm");
+    hand.click({0, 50, 80});
+    EXPECT_TRUE(hand.mesh().isSolid());
+    EXPECT_NEAR(hand.mesh().volume(), 200 * 100 * 80 - 0.5 * 20 * 20 * 50, 1);
+    expectSound(hand);
+}
+
+TEST(FollowMeTool, GoesTheWayTheMouseWent)
+{
+    Hand hand;
+    hand.box(200, 100, 80);
+    hand.use(ToolKind::Line);
+    hand.click({0, 0, 60});
+    hand.click({20, 0, 80});
+    hand.use(ToolKind::FollowMe);
+    hand.click({6, 0, 74});
+    // Around three sides, though the shortest way to the last one begins at the other end of the front.
+    hand.move({0, 40, 80});
+    hand.move({60, 100, 80});
+    EXPECT_NEAR(std::stod(hand.editor.tool().measure()), 160, 1);
+    hand.move({200, 50, 80});
+    EXPECT_EQ(hand.editor.tool().measure(), "350 mm");
+    // And back again.
+    hand.move({100, 100, 80});
+    EXPECT_EQ(hand.editor.tool().measure(), "200 mm");
+    hand.move({200, 50, 80});
+    hand.click({200, 50, 80});
+    EXPECT_TRUE(hand.mesh().isSolid());
+    expectSound(hand);
+}
+
+TEST(FollowMeTool, AltGoesAllAroundAFace)
+{
+    Hand hand;
+    hand.box(200, 100, 80);
+    hand.use(ToolKind::Line);
+    hand.click({0, 0, 60});
+    hand.click({20, 0, 80});
+    hand.use(ToolKind::FollowMe);
+    hand.click({6, 0, 74});
+    hand.move({100, 50, 80}, {.alt = true});
+    EXPECT_EQ(hand.editor.tool().measure(), "600 mm");
+    hand.click({100, 50, 80}, {.alt = true});
+    EXPECT_TRUE(hand.mesh().isSolid());
+    const double low = 200 * 100, high = 160 * 60, middle = 180 * 80;
+    EXPECT_NEAR(hand.mesh().volume(), low * 60 + 20.0 / 6 * (low + 4 * middle + high), 1);
     expectSound(hand);
 }
 
@@ -278,6 +344,9 @@ TEST(TapeMeasureTool, MeasuresAndLeavesGuides)
     hand.use(ToolKind::TapeMeasure);
     hand.click({60, 0, 0}); // on an edge: a guide beside it
     hand.move({60, -50, 0});
+    const auto lines = hand.editor.overlay().lines;
+    EXPECT_EQ(lines.front().color, colors::GREEN) << "it is measured along the green axis";
+    EXPECT_TRUE(lines.back().endless && lines.back().dashed) << "the guide that comes";
     EXPECT_TRUE(hand.type("70"));
     const auto& guides = hand.editor.document.activeContent().guides;
     ASSERT_EQ(guides.size(), 1U);

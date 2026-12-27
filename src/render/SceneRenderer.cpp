@@ -612,7 +612,8 @@ namespace sketch
             for (const auto& line : picture.overlay->lines)
             {
                 reach(line.a);
-                reach(line.b);
+                if (!line.endless)
+                    reach(line.b);
             }
             for (const auto& fill : picture.overlay->fills)
                 for (const Vec3 p : fill.first)
@@ -882,12 +883,33 @@ namespace sketch
             }
             drawLoose(axes, clip, pull);
         };
-        // The axes go on beyond everything. What of them is behind the model it covers afterwards.
-        if (style.showAxes)
-        {
-            const double far = std::max(1e7, farthest * 50);
-            drawAxes(cropped(turn * projection.projectionMatrix(camera.perspective ? 1.0 : -far, far)), far, 0);
-        }
+        // The dashes begin at the point of a guide, so that they are at the same places however far it goes.
+        const auto drawGuides = [&](const Matrix& clip, double far, double pull) {
+            if (!style.showGuides)
+                return;
+            Loose guides{eye, {}, {}};
+            for (const Place& place : places)
+                for (const Definition& definition = model.definition(place.definition); const Id g : definition.guides.ids())
+                {
+                    const Guide& guide = definition.guides[g];
+                    if (!guide.isLine() || !isShown(model, guide))
+                        continue;
+                    const bool chosen = place.where == Place::Where::Active && marked.contains({Entity::Kind::Guide, g});
+                    const Vec3 p = place.world.point(guide.point), way = normalized(place.world.vector(guide.direction)) * (far * 0.4 + distance(p, eye));
+                    for (const Vec3 half : {way, -way})
+                        guides.line(p, p + half, chosen ? selected : style.guides, scale, true);
+                }
+            drawLoose(guides, clip, pull);
+        };
+        // Axes and guides go on beyond everything. What of them is behind the model it covers afterwards.
+        const double beyondAll = std::max(1e7, farthest * 50);
+        const Matrix toHorizon = cropped(turn * projection.projectionMatrix(camera.perspective ? 1.0 : -beyondAll, beyondAll));
+        const auto drawEndless = [&] {
+            if (style.showAxes)
+                drawAxes(toHorizon, beyondAll, 0);
+            drawGuides(toHorizon, beyondAll, 0);
+        };
+        drawEndless();
 
         // ---- faces ----
         struct Draw
@@ -1040,11 +1062,7 @@ namespace sketch
         if (picture.photo != nullptr && picture.model && picture.photo->cover > 0)
         {
             drawPhoto(picture.photo->cover / 100.0);
-            if (style.showAxes)
-            {
-                const double far = std::max(1e7, farthest * 50);
-                drawAxes(cropped(turn * projection.projectionMatrix(1.0, far)), far, 0);
-            }
+            drawEndless();
         }
 
         // ---- edges ----
@@ -1117,12 +1135,7 @@ namespace sketch
                     const Vec3 p = place.world.point(guide.point);
                     const bool chosen = place.where == Place::Where::Active && marked.contains({Entity::Kind::Guide, g});
                     const Color color = chosen ? selected : style.guides;
-                    if (guide.isLine())
-                    {
-                        const Vec3 way = normalized(place.world.vector(guide.direction)) * (farthest + distance(p, eye));
-                        loose.line(p - way, p + way, color, scale, true);
-                    }
-                    else
+                    if (!guide.isLine())
                     {
                         const Vec3 u = camera.right() * (5 * projection.pixelSize(p) * scale), v = camera.upward() * (5 * projection.pixelSize(p) * scale);
                         loose.line(p - u - v, p + u + v, color, scale);
@@ -1302,6 +1315,7 @@ namespace sketch
         if (style.showAxes)
             drawAxes(toClip, farthest, 0);
         graphics.setDepthStencilStateProperty(reading);
+        drawGuides(toClip, farthest * 2.5, 0.00001);
         drawLoose(loose, toClip, 0.00001);
 
         // ---- the selection ----
@@ -1346,9 +1360,14 @@ namespace sketch
             for (const auto& [triangles, color] : picture.overlay->fills)
                 for (std::size_t i = 0; i + 2 < triangles.size(); i += 3)
                     over.triangle(triangles[i], triangles[i + 1], triangles[i + 2], color);
+            Loose endless{eye, {}, {}};
             for (const auto& line : picture.overlay->lines)
-                over.line(line.a, line.b, line.color, line.width * scale, line.dashed);
+                if (const Vec3 way = normalized(line.b - line.a) * (beyondAll * 0.4 + distance(line.a, eye)); line.endless)
+                    endless.line(line.a - way, line.a + way, line.color, line.width * scale, line.dashed);
+                else
+                    over.line(line.a, line.b, line.color, line.width * scale, line.dashed);
             graphics.setDepthStencilStateProperty(gfx::DepthStencilState::None);
+            drawLoose(endless, toHorizon, 0);
             drawLoose(over, toClip, 0);
             if (!picture.overlay->cubes.empty())
             {

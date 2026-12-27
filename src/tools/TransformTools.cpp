@@ -46,8 +46,7 @@ namespace sketch
         {
             const Vec3 center = frame.to3D({0, 0}), normal = cross(frame.u, frame.v);
             const double radius = DISC * editor.projection().pixelSize(center);
-            const Transform axes = editor.axes();
-            const Color color = parallel(normal, axes.x, 1e-3) ? colors::RED : parallel(normal, axes.y, 1e-3) ? colors::GREEN : parallel(normal, axes.z, 1e-3) ? colors::BLUE : colors::BLACK;
+            const Color color = colorAlong(editor.axes(), normal);
             const auto on = [&](double r, double angle) { return frame.to3D({r * std::cos(angle), r * std::sin(angle)}); };
             for (const double part : {1.0, 0.68})
             {
@@ -792,7 +791,7 @@ namespace sketch
         {
             const double reach = std::max(radius, distance(center, snap_.point));
             overlay.lines.push_back({center, on(reach, 0), colors::BLACK, 1, true});
-            overlay.lines.push_back({center, on(reach, angle_), colors::BLACK, 1.5, guides_});
+            overlay.lines.push_back(guides_ ? Overlay::Line{center, on(radius, angle_), colors::PREVIEW, 1, true, true} : Overlay::Line{center, on(reach, angle_), colors::BLACK, 1.5});
         }
     }
 

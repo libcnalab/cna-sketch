@@ -59,6 +59,8 @@ namespace sketch
         void cancel() override;
         [[nodiscard]] bool isBusy() const override { return profile_ != NONE; }
         [[nodiscard]] std::string status() const override;
+        [[nodiscard]] std::string measureLabel() const override { return "Length"; }
+        [[nodiscard]] std::string measure() const override;
         [[nodiscard]] Cursor cursor() const override { return Cursor::Follow; }
         void draw(Overlay& overlay) const override;
 
@@ -76,11 +78,20 @@ namespace sketch
         };
         /// Edges that follow one another, in whatever order they are given.
         [[nodiscard]] static std::optional<Way> chain(const Mesh& mesh, const std::set<Id>& edges);
-        /// The shortest way along edges from the profile to an edge.
-        [[nodiscard]] std::optional<Way> wayTo(Id edge) const;
+        /// Edges one after the other, as the mouse went along them.
+        struct Route
+        {
+            Id start = NONE; ///< a vertex
+            std::vector<Id> edges;
+        };
+        /// The route to an edge: the one until now shortened or continued, or a new one from the profile, whichever leaves out less.
+        [[nodiscard]] std::optional<Route> routeTo(Id edge) const;
+        /// As far as a place on its last edge.
+        [[nodiscard]] static std::optional<Way> wayAlong(const Mesh& mesh, const Route& route, Vec3 upTo);
         void make(const Way& way);
         Id profile_ = NONE, hovered_ = NONE;
         std::optional<Way> way_;
+        Route route_;
     };
 
     /// Measures, and leaves guides behind.

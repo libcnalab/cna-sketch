@@ -1333,15 +1333,20 @@ namespace sketch
         return NONE;
     }
 
-    std::string Mesh::sweep(Id face, std::vector<Vec3> path, bool closed, std::vector<char> soft)
+    Mesh::Sweep Mesh::planSweep(Id face, std::vector<Vec3> path, bool closed, std::vector<char> soft) const
     {
+        const auto failed = [](const char* why) {
+            Sweep none;
+            none.problem = why;
+            return none;
+        };
         if (closed && path.size() > 1 && same(path.front(), path.back()))
         {
             path.pop_back();
             soft.pop_back();
         }
         if (!faces.has(face) || path.size() < (closed ? 3U : 2U) || soft.size() != path.size())
-            return "There is no path to follow.";
+            return failed("There is no path to follow.");
         const Face start = faces[face];
         const Vec3 normal = start.plane.normal;
         const auto direction = [&](std::size_t i) { return normalized(path[(i + 1) % path.size()] - path[i % path.size()]); };
@@ -1396,7 +1401,7 @@ namespace sketch
         const std::size_t legs = closed ? path.size() : path.size() - 1;
         const Vec3 first = direction(0);
         if (std::abs(dot(normal, first)) < 1e-3)
-            return "The profile has to stand across the path.";
+            return failed("The profile has to stand across the path.");
 
         // The profile at every corner of the path: carried there along the leg, onto the plane between two legs.
         std::vector<const Loop*> loops{&start.outer};
@@ -1427,11 +1432,11 @@ namespace sketch
         {
             const auto plane = planeAt(corner);
             if (!plane)
-                return "The path turns back on itself.";
+                return failed("The path turns back on itself.");
             const Vec3 way = corner == 0 ? first : direction(corner - 1);
             const double slope = dot(plane->normal, way);
             if (std::abs(slope) < 1e-6)
-                return "The profile has to stand across the path.";
+                return failed("The profile has to stand across the path.");
             auto& section = sections.emplace_back();
             for (const Vec3 p : corner == 0 ? profile : sections[corner - 1])
                 section.push_back(plane->contains(p) ? p : p - way * (plane->distance(p) / slope));
@@ -1440,9 +1445,25 @@ namespace sketch
         {
             for (std::size_t i = 0; i < profile.size(); ++i)
                 if (!same(sections.front()[i], sections.back()[i], 10 * TOLERANCE))
-                    return "A path that is closed has to be flat.";
+                    return failed("A path that is closed has to be flat.");
             sections.back() = sections.front();
         }
+        return {"", std::move(path), std::move(soft), std::move(profile), std::move(next), std::move(sections)};
+    }
+
+    std::string Mesh::sweep(Id face, std::vector<Vec3> along, bool closed, std::vector<char> smooth)
+    {
+        const auto [problem, path, soft, profile, next, sections] = planSweep(face, std::move(along), closed, std::move(smooth));
+        if (!problem.empty())
+            return problem;
+        const Face start = faces[face];
+        const Vec3 normal = start.plane.normal;
+        const auto direction = [&path](std::size_t i) { return normalized(path[(i + 1) % path.size()] - path[i % path.size()]); };
+        const std::size_t legs = closed ? path.size() : path.size() - 1;
+        const Vec3 first = direction(0);
+        std::vector<const Loop*> loops{&start.outer};
+        for (const auto& hole : start.holes)
+            loops.push_back(&hole);
 
         struct Strip
         {

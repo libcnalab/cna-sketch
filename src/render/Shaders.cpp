@@ -191,6 +191,27 @@ void main()
         else if (ca.w < least) { float t = (least - ca.w) / (cb.w - ca.w); ca = mix(ca, cb, t); a = mix(a, b, t); }
         else if (cb.w < least) { float t = (least - cb.w) / (ca.w - cb.w); cb = mix(cb, ca, t); b = mix(b, a, t); }
     }
+    if (aInfo.w < 0.0)
+    {
+        // Dashes are counted in pixels from the beginning. Near the eye that would be so far outside that they could not be told apart.
+        const float around = 8.0;
+        float from = 0.0, to = 1.0;
+        for (int i = 0; i < 4; ++i)
+        {
+            float way = i % 2 == 0 ? 1.0 : -1.0;
+            float ia = around * ca.w + way * (i < 2 ? ca.x : ca.y), ib = around * cb.w + way * (i < 2 ? cb.x : cb.y);
+            if (ia < 0.0 && ib < 0.0) to = -1.0;
+            else if (ia < 0.0) from = max(from, ia / (ia - ib));
+            else if (ib < 0.0) to = min(to, ia / (ia - ib));
+        }
+        if (from < to)
+        {
+            vec4 na = mix(ca, cb, from), nb = mix(ca, cb, to);
+            vec3 ma = mix(a, b, from), mb = mix(a, b, to);
+            ca = na; cb = nb; a = ma; b = mb;
+        }
+        else ca = cb = vec4(2.0, 2.0, 2.0, 1.0);
+    }
     vec2 pa = ca.xy / ca.w * Viewport * 0.5, pb = cb.xy / cb.w * Viewport * 0.5;
     bool ofModel = aInfo.w == 0.0;
     if (Shake > 0.0 && ofModel)
