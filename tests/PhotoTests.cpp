@@ -212,6 +212,102 @@ TEST(Photo, EscapeTakesADragBackAndUndoTheWholePhoto)
     EXPECT_FALSE(editor.isMatchingPhoto());
 }
 
+TEST(Photo, WhereTheLinesMeetIsMoved)
+{
+    PhotoMatch m = Photographer().lines();
+    const PhotoMatch before = m;
+    const Vec2 red = m.vanishing(false).value(), green = m.vanishing(true).value();
+    EXPECT_LT(red.x, green.x);
+    m.moveVanishing(false, red + Vec2{-0.2, 0.1});
+    EXPECT_NEAR(length(m.vanishing(false).value() - (red + Vec2{-0.2, 0.1})), 0, 1e-9);
+    EXPECT_EQ(m.green, before.green);
+    for (std::size_t i = 0; i < 2; ++i)
+    {
+        EXPECT_EQ(m.red[i][1], before.red[i][1]) << "the end at the corner stays";
+        EXPECT_NEAR(length(m.red[i][0] - m.red[i][1]), length(before.red[i][0] - before.red[i][1]), 1e-9);
+    }
+    m.red = {PhotoMatch::Line{Vec2{0, 0}, Vec2{1, 0}}, PhotoMatch::Line{Vec2{0, 0.1}, Vec2{1, 0.1}}};
+    EXPECT_FALSE(m.vanishing(false));
+}
+
+TEST(Photo, TheAxesAreTurnedAllTheWayAround)
+{
+    const PhotoMatch before = Photographer().lines();
+    const Camera from = before.camera({}).value();
+    PhotoMatch m = before;
+    for (int i = 1; i <= 4; ++i)
+    {
+        const Vec3 was = m.camera({})->eye;
+        m.turn(true);
+        const Camera now = m.camera({}).value();
+        EXPECT_NEAR(distance(now.eye, {was.y, -was.x, was.z}), 0, 1e-3) << i;
+        EXPECT_NEAR(now.fieldOfView, from.fieldOfView, 1e-6);
+    }
+    EXPECT_EQ(m, before);
+    m.turn(false);
+    EXPECT_NEAR(distance(m.camera({})->eye, {-from.eye.y, from.eye.x, from.eye.z}), 0, 1e-3);
+    m.turn(true);
+    EXPECT_EQ(m, before);
+}
+
+TEST(Photo, TheHorizonIsDraggedAndAClickBesideThePhotoEndsIt)
+{
+    Hand hand;
+    Editor& editor = hand.editor;
+    const std::size_t scene = addPhoto(editor);
+    editor.matchPhoto(scene, true);
+    const auto now = [&] { return *editor.document.model().scenes[scene].photo; };
+    const auto drag = [&](Vec2 a, Vec2 b) {
+        editor.mouseMove(a, {});
+        editor.mouseDown(a, {});
+        editor.mouseMove((a + b) * 0.5, {});
+        editor.mouseMove(b, {});
+        editor.mouseUp(b, {});
+    };
+    const PhotoMatch before = now();
+    const Vec2 red = before.vanishing(false).value(), green = before.vanishing(true).value();
+    const auto pixel = [&](Vec2 place) { return editor.projection().fromPhoto(place); };
+    drag(pixel({0.25, red.y}), pixel({0.4, red.y + 0.1}));
+    EXPECT_NEAR(length(now().vanishing(false).value() - (red + Vec2{0, 0.1})), 0, 1e-6);
+    EXPECT_NEAR(length(now().vanishing(true).value() - (green + Vec2{0, 0.1})), 0, 1e-6);
+    editor.undo();
+    EXPECT_EQ(now(), before);
+    auto& tool = dynamic_cast<PhotoTool&>(editor.tool());
+    tool.zoomVanishing();
+    for (const Vec2 p : {pixel(red), pixel(green)})
+        EXPECT_TRUE(p.x > 0 && p.x < editor.projection().width() && p.y > 0 && p.y < editor.projection().height());
+    drag(pixel(green), pixel(green + Vec2{0.3, 0}));
+    EXPECT_NEAR(length(now().vanishing(true).value() - (green + Vec2{0.3, 0})), 0, 1e-6);
+    ASSERT_TRUE(editor.isMatchingPhoto());
+    const Vec2 beside = pixel({0.9, 0.9});
+    editor.mouseMove(beside, {});
+    editor.mouseDown(beside, {});
+    editor.mouseUp(beside, {});
+    EXPECT_FALSE(editor.isMatchingPhoto());
+    EXPECT_NE(now(), before);
+}
+
+TEST(Photo, GivingUp)
+{
+    Hand hand;
+    Editor& editor = hand.editor;
+    const Camera from = editor.camera();
+    const std::size_t scene = addPhoto(editor);
+    editor.matchPhoto(scene);
+    const PhotoMatch before = *editor.document.model().scenes[scene].photo;
+    dynamic_cast<PhotoTool&>(editor.tool()).turn(true);
+    EXPECT_NE(*editor.document.model().scenes[scene].photo, before);
+    dynamic_cast<PhotoTool&>(editor.tool()).giveUp();
+    EXPECT_FALSE(editor.isMatchingPhoto());
+    EXPECT_EQ(*editor.document.model().scenes[scene].photo, before) << "it was there already";
+    editor.setCamera(from);
+    editor.matchPhoto(scene, true);
+    dynamic_cast<PhotoTool&>(editor.tool()).giveUp();
+    EXPECT_TRUE(editor.document.model().scenes.empty()) << "it was new";
+    EXPECT_TRUE(editor.camera().seesLike(from));
+    EXPECT_FALSE(editor.isMatchingPhoto());
+}
+
 TEST(Photo, FacesGetWhatIsInFrontOfThem)
 {
     Hand hand;
@@ -260,6 +356,10 @@ TEST(Photo, ItIsKeptInTheFile)
     Editor& editor = hand.editor;
     const std::size_t scene = addPhoto(editor);
     commands::purge(editor.document);
+    commands::change(editor.document, "Turn", [&](Model& m) {
+        m.scenes[scene].photo->turned = true;
+        m.scenes[scene].camera = m.scenes[scene].photo->camera(m.axes).value();
+    });
     editor.setCamera(editor.document.model().scenes[scene].camera);
     editor.zoom(0.7, {200, 300});
     const file::Contents back = file::read(file::write({editor.document.model(), editor.camera(), {}}));

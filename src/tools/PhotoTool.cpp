@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "tools/PhotoTool.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -15,7 +16,10 @@ namespace sketch
         Color fainter(Color c, std::uint8_t a) { return {c.r, c.g, c.b, a}; }
     }
 
-    PhotoTool::PhotoTool(Editor& editor, std::size_t scene) : Tool(editor), scene_(scene), seen_(editor.document.model().scenes.at(scene).camera) {}
+    PhotoTool::PhotoTool(Editor& editor, std::size_t scene, std::optional<Camera> before)
+        : Tool(editor), scene_(scene), seen_(editor.document.model().scenes.at(scene).camera), added_(before), first_(editor.document.model().scenes[scene].photo.value_or(PhotoMatch{}))
+    {
+    }
 
     const PhotoMatch* PhotoTool::match() const
     {
@@ -66,11 +70,28 @@ namespace sketch
             return {Grip::Kind::Origin, 0};
         if (const Grip near = end(11); near.kind != Grip::Kind::None)
             return near;
+        const auto red = now.vanishing(false), green = now.vanishing(true);
+        for (const bool ofGreen : {false, true})
+            if (const auto& at = ofGreen ? green : red; at && away(*at) <= 10)
+                return {Grip::Kind::Vanishing, ofGreen ? 1 : 0};
         for (const int i : {2, 0, 1})
             if (const auto t = along(i, pixel))
                 if (const auto on = seen.toPixel(editor_.document.model().axes.t + axis(i) * *t); on && length(*on - pixel) <= 6)
                     return {Grip::Kind::Axis, i};
+        if (red && green)
+        {
+            const Vec2 a = seen.fromPhoto(*red), b = seen.fromPhoto(*green), way = b - a;
+            const double t = length(way) > 1 ? std::clamp(dot(pixel - a, way) / dot(way, way), 0.0, 1.0) : 0;
+            if (length(a + way * t - pixel) <= 5)
+                return {Grip::Kind::Horizon, 0};
+        }
         return {};
+    }
+
+    bool PhotoTool::isOutside(Vec2 pixel) const
+    {
+        const Vec2 place = editor_.projection().toPhoto(pixel);
+        return match() != nullptr && (std::abs(place.x) > match()->aspect / 2 || std::abs(place.y) > 0.5);
     }
 
     void PhotoTool::apply(Model& model, const PhotoMatch& match)
@@ -97,6 +118,7 @@ namespace sketch
         if (!dragging_)
         {
             hovered_ = gripAt(pixel);
+            outside_ = hovered_.kind == Grip::Kind::None && isOutside(pixel);
             return;
         }
         if (match() == nullptr)
@@ -107,6 +129,15 @@ namespace sketch
             endOf(now, grip_.which) = place;
         else if (grip_.kind == Grip::Kind::Origin)
             now.origin = place;
+        else if (grip_.kind == Grip::Kind::Vanishing)
+            now.moveVanishing(grip_.which == 1, place);
+        else if (grip_.kind == Grip::Kind::Horizon)
+        {
+            // Up and down only, the whole of it.
+            for (const bool ofGreen : {false, true})
+                if (const auto at = before_.vanishing(ofGreen))
+                    now.moveVanishing(ofGreen, *at + Vec2{0, place.y - grabbed_});
+        }
         else
         {
             const auto to = along(grip_.which, pixel);
@@ -130,12 +161,15 @@ namespace sketch
             return;
         grip_ = gripAt(pixel);
         mark_.reset();
+        clicked_ = grip_.kind == Grip::Kind::None && isOutside(pixel);
         if (grip_.kind == Grip::Kind::None)
             return;
         before_ = *match();
         from_ = editor_.projection();
         dragging_ = true;
         moved_ = false;
+        if (grip_.kind == Grip::Kind::Horizon)
+            grabbed_ = from_.toPhoto(pixel).y;
         if (grip_.kind == Grip::Kind::Axis)
         {
             grabbed_ = along(grip_.which, pixel).value_or(0);
@@ -143,11 +177,13 @@ namespace sketch
         }
     }
 
-    void PhotoTool::up(Vec2, Modifiers)
+    void PhotoTool::up(Vec2 pixel, Modifiers)
     {
         dragging_ = false;
         if (std::exchange(moved_, false))
             editor_.document.commit();
+        if (std::exchange(clicked_, false) && isOutside(pixel))
+            editor_.use(ToolKind::Line);
     }
 
     bool PhotoTool::key(Key key, bool pressed, Modifiers)
@@ -199,6 +235,56 @@ namespace sketch
         look();
     }
 
+    void PhotoTool::turn(bool right)
+    {
+        if (match() == nullptr)
+            return;
+        cancel();
+        PhotoMatch next = *match();
+        next.turn(right);
+        mark_.reset();
+        commands::change(editor_.document, "Match Photo", [&](Model& m) { apply(m, next); });
+        look();
+    }
+
+    void PhotoTool::zoomVanishing()
+    {
+        if (match() == nullptr)
+            return;
+        cancel();
+        Vec2 low{-match()->aspect / 2, -0.5}, high{match()->aspect / 2, 0.5};
+        for (const bool ofGreen : {false, true})
+            if (const auto at = match()->vanishing(ofGreen))
+            {
+                low = {std::min(low.x, at->x), std::min(low.y, at->y)};
+                high = {std::max(high.x, at->x), std::max(high.y, at->y)};
+            }
+        const Projection seen = editor_.projection();
+        Camera camera = editor_.camera();
+        const double whole = seen.photoHeight() / camera.enlarged;
+        camera.moved = (low + high) * 0.5;
+        camera.enlarged = std::clamp(0.9 * std::min(seen.width() / (high.x - low.x), seen.height() / (high.y - low.y)) / whole, 0.05, 1.0);
+        editor_.setCamera(camera);
+    }
+
+    void PhotoTool::giveUp()
+    {
+        cancel();
+        leaving_ = true;
+        if (match() != nullptr && added_)
+        {
+            const Camera back = *added_;
+            commands::removeScenes(editor_.document, {scene_});
+            editor_.setCamera(back);
+        }
+        else if (match() != nullptr && !(*match() == first_))
+        {
+            commands::change(editor_.document, "Cancel Match", [&](Model& m) { apply(m, first_); });
+            look();
+        }
+        editor_.use(ToolKind::Select);
+    }
+
     void PhotoTool::cancel()
     {
         dragging_ = false;
@@ -237,6 +323,8 @@ namespace sketch
         case Grip::Kind::End: return (dragging_ ? grip_ : hovered_).which < 4 ? "Move the red lines onto edges that run along the red axis." : "Move the green lines onto edges that run along the green axis.";
         case Grip::Kind::Origin: return "Move the origin to a corner, best on the ground.";
         case Grip::Kind::Axis: return "Drag along the axis to change the scale, or click and type a length.";
+        case Grip::Kind::Vanishing: return (dragging_ ? grip_ : hovered_).which == 0 ? "Move the place where all lines along the red axis meet." : "Move the place where all lines along the green axis meet.";
+        case Grip::Kind::Horizon: return "Drag the horizon up or down.";
         case Grip::Kind::None: break;
         }
         return "Move the ends of the lines onto edges of the photo. Then set the origin and drag an axis for the scale. Enter = done.";
@@ -286,7 +374,7 @@ namespace sketch
         {
             const double left = seen.toPhoto({0, 0}).x, right = seen.toPhoto({seen.width(), 0}).x;
             const auto on = [&](double across) { return at({across, -(x * across + z * f) / y}); };
-            overlay.lines.push_back({on(left), on(right), YELLOW, 1.5, false});
+            overlay.lines.push_back({on(left), on(right), YELLOW, (dragging_ ? grip_ : hovered_).kind == Grip::Kind::Horizon ? 3.0 : 1.5, false});
         }
         const Grip& taken = dragging_ ? grip_ : hovered_;
         for (int i = 0; i < 3; ++i)
@@ -302,6 +390,11 @@ namespace sketch
         overlay.dots.push_back({o, YELLOW, Overlay::Dot::Shape::Square, taken.kind == Grip::Kind::Origin ? 19.0 : 16.0});
         for (int i = 0; i < 8; ++i)
             overlay.dots.push_back({at(endOf(now, i)), i < 4 ? colors::RED : colors::GREEN, Overlay::Dot::Shape::Square, taken == Grip{Grip::Kind::End, i} ? 12.0 : 9.0});
+        for (const int i : {0, 1})
+            if (const auto place = now.vanishing(i == 1))
+                overlay.dots.push_back({at(*place), i == 0 ? colors::RED : colors::GREEN, Overlay::Dot::Shape::Square, taken == Grip{Grip::Kind::Vanishing, i} ? 15.0 : 12.0});
+        if (outside_ && !dragging_)
+            overlay.tip = {editor_.mouse(), "Click here when done"};
         if (mark_)
         {
             const Ray ray = seen.ray(seen.fromPhoto(mark_->at));

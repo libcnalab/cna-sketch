@@ -14,7 +14,7 @@ SketchUp 8; the lists below say what is missing.
 
 ## How it was tested
 
-- 323 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
+- 327 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
 - By eye, in a private X server with software OpenGL (`tools/run_in_window.sh`): drawing and typed dimensions, most tools, all panels, styles,
   shadows, fog, sections, scenes and their animation, components, opening and saving.
 - By eye, for Materials, Components and Styles: choosing and applying from the library, the color wheel, tinted textures, opacity, both ways of
@@ -85,6 +85,7 @@ SketchUp 8; the lists below say what is missing.
 - By eye: the pages of Preferences, a copy made by itself and offered after the program was ended by force, crosshairs, large buttons. Only by tests: backups, drawing lines by dragging or clicking only, Push/Pull of the selected face. By eye, too: exporting shortcuts and importing them again, putting the workspace back. Not tried: another program for pictures.
 - By eye: Follow Me ending on an edge and around a corner, with what it shows before; guides from Tape Measure and Protractor as far as the horizon, their dashes from near and from below; a section plane.
 - By eye: texts on both sides of what they point at, the line of a dimension moved by itself, the menus for arrow, leader and place of a text.
+- Side by side with SketchUp 8, Match Photo: the places where the lines meet can be dragged, the axes turned by 90°, the match given up; a click beside the photo ends it. By tests alone: dragging the horizon. The Match Photo window of SketchUp could not be opened under Wine, so its content was not compared.
 - By eye: a photo of a box matched with the mouse, the box drawn over it, and the photo projected onto its faces.
 - By eye: a font for dimensions; a picture that another program (a stand-in) changes comes back into the material.
 - By eye: a texture laid in perspective and projected onto other faces, what Rotate, Offset, Push/Pull and Arc show, the grips of Scale, pictures of scenes, shadows of the figure and of a single line, the Shadows window, the menu of the Outliner, the File page of Model Info.

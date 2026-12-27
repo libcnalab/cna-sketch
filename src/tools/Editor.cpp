@@ -178,16 +178,17 @@ namespace sketch
         return scene ? &*document.model().scenes[*scene].photo : nullptr;
     }
 
-    void Editor::matchPhoto(std::size_t scene)
+    void Editor::matchPhoto(std::size_t scene, bool fresh)
     {
         const auto& scenes = document.model().scenes;
         if (scene >= scenes.size() || !scenes[scene].photo)
             return;
         tool_->cancel();
         document.select({});
+        const Camera before = camera_;
         if (!camera_.seesLike(scenes[scene].camera))
             setCamera(scenes[scene].camera, true);
-        use(std::make_unique<PhotoTool>(*this, scene), ToolKind::Select);
+        use(std::make_unique<PhotoTool>(*this, scene, fresh ? std::optional(before) : std::nullopt), ToolKind::Select);
     }
 
     void Editor::projectPhoto()

@@ -176,6 +176,7 @@ namespace sketch::app
         bool saveTo(const std::filesystem::path& path);
         void takeRecent(const std::filesystem::path& path);
         void fillRecent();
+        void fillPhotos();
 
         stage::Stage& stage_;
         Editor editor_;
@@ -190,7 +191,8 @@ namespace sketch::app
         std::shared_ptr<ComboBox<std::string>> layerBox_;
         std::vector<std::string> layerNames_;
         std::vector<Id> layerIds_;
-        std::shared_ptr<Menu> selectionMenu_;
+        std::shared_ptr<Menu> selectionMenu_, photosMenu_;
+        std::vector<std::pair<std::size_t, std::string>> photos_; ///< in the menu
         std::pair<std::uint64_t, std::uint64_t> selectionShown_{};
         std::pair<Id, Selection> hiddenLast_{NONE, {}}; ///< in which definition
         std::shared_ptr<Label> status_, measureLabel_, measure_;

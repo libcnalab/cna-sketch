@@ -346,7 +346,9 @@ namespace sketch::file
                     all.push_back({out(line[0]), out(line[1])});
                 return all;
             };
-            return {{"texture", m.texture}, {"aspect", m.aspect}, {"red", lines(m.red)}, {"green", lines(m.green)}, {"origin", out(m.origin)}, {"distance", m.distance}, {"spacing", m.spacing}, {"grid", m.grid}, {"cover", m.cover}};
+            Json j = {{"texture", m.texture}, {"aspect", m.aspect}, {"red", lines(m.red)}, {"green", lines(m.green)}, {"origin", out(m.origin)}, {"distance", m.distance}, {"spacing", m.spacing}, {"grid", m.grid}, {"cover", m.cover}};
+            put(j, "turned", m.turned, false);
+            return j;
         }
         Json out(const Style& s)
         {
@@ -461,6 +463,7 @@ namespace sketch::file
             get(j, "distance", m.distance);
             get(j, "spacing", m.spacing);
             get(j, "grid", m.grid);
+            get(j, "turned", m.turned);
             get(j, "cover", m.cover);
             m.cover = std::clamp(m.cover, 0, 100);
             if (!(m.aspect > 0) || !(m.distance > 0) || !(m.spacing > 0))

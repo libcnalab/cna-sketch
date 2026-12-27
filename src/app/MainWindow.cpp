@@ -359,6 +359,8 @@ namespace sketch::app
         undoItem_ = item("Undo", "Shortcut+Z", [this] { editor_.undo(); }, [this] { return editor_.document.canUndo() || editor_.tool().isBusy(); });
         redoItem_ = item("Redo", "Shortcut+Y", [this] { editor_.redo(); }, [this] { return editor_.document.canRedo(); });
         selectionMenu_ = std::make_shared<Menu>("No Selection");
+        photosMenu_ = std::make_shared<Menu>("Edit Matched Photo");
+        photosMenu_->setDisable(true);
         selectionMenu_->setDisable(true);
         auto edit = menuOf("_Edit", {undoItem_, redoItem_, line(), item("Cut", "Shortcut+X", [this] { editor_.cutSelection(); }, selected), item("Copy", "Shortcut+C", [this] { editor_.copySelection(); update(); }, selected),
                                      item("Paste", "Shortcut+V", [this] { editor_.paste(); }, [this] { return editor_.canPaste(); }), item("Paste In Place", "", [this] { editor_.pasteInPlace(); }, [this] { return editor_.canPaste(); }),
@@ -395,7 +397,7 @@ namespace sketch::app
                                                                    viewItem("Right", StandardView::Right, "F4"), viewItem("Iso", StandardView::Iso, "F5")}), line(),
                                          check("Parallel Projection", "", [this] { editor_.setPerspective(false); }, [this] { return !editor_.camera().perspective; }), check("Perspective", "", [this] { editor_.setPerspective(true); }, [this] { return editor_.camera().perspective && !editor_.camera().twoPoint; }),
                                          check("Two-Point Perspective", "", [this] { editor_.setTwoPoint(); }, [this] { return editor_.camera().perspective && editor_.camera().twoPoint; }), line(),
-                                         item("Match New Photo...", "", later([this] { addPhoto(); })), item("Edit Matched Photo", "", [this] { editor_.matchPhoto(scene_); }, [this] { return scene_ < editor_.document.model().scenes.size() && editor_.document.model().scenes[scene_].photo; }), line(),
+                                         item("Match New Photo...", "", later([this] { addPhoto(); })), photosMenu_, line(),
                                          toolItem(ToolKind::Orbit, "O"), toolItem(ToolKind::Pan, "H"), toolItem(ToolKind::Zoom, "Z"),
                                          item("Field of View...", "", [this] { askFieldOfView(); }, [this] { return editor_.camera().perspective; }), toolItem(ToolKind::ZoomWindow, "Shortcut+Shift+W"), item("Zoom Extents", "Shortcut+Shift+E", [this] { editor_.zoomExtents(); }),
                                          item("Zoom to Photo", "", [this] { editor_.setCamera(editor_.document.model().scenes[scene_].camera, true); }, [this] { return scene_ < editor_.document.model().scenes.size() && editor_.document.model().scenes[scene_].photo; }), line(),
@@ -418,7 +420,7 @@ namespace sketch::app
         auto help = menuOf("_Help", {item("About CNA Sketch", "", later([this] { showAbout(); }))});
         auto bar = menuBar_ = std::make_shared<MenuBar>();
         bar->getMenus().addAll(std::vector<std::shared_ptr<Menu>>{file, edit, view, camera, draw, tools, window, help});
-        shortcuts_ = shortcuts::of(*bar, {recent_, selectionMenu_});
+        shortcuts_ = shortcuts::of(*bar, {recent_, selectionMenu_, photosMenu_});
         shortcuts::load(shortcuts_);
         showShortcuts();
         return bar;
@@ -572,8 +574,24 @@ namespace sketch::app
                 if (auto* tool = dynamic_cast<PhotoTool*>(&editor_.tool()))
                     tool->startOver();
             });
+            const auto tool = [this](void (*what)(PhotoTool&)) {
+                return [this, what] {
+                    if (auto* one = dynamic_cast<PhotoTool*>(&editor_.tool()))
+                        what(*one);
+                };
+            };
+            add("Cancel Match", tool([](PhotoTool& t) { t.giveUp(); }));
             separate();
             add("Zoom to Photo", [this, n = photo->scene()] { editor_.setCamera(editor_.document.model().scenes[n].camera); });
+            add("Zoom to Vanishing Points", tool([](PhotoTool& t) { t.zoomVanishing(); }));
+            separate();
+            add("Rotate Axes 90° Right", tool([](PhotoTool& t) { t.turn(true); }));
+            add("Rotate Axes 90° Left", tool([](PhotoTool& t) { t.turn(false); }));
+            separate();
+            add("Undo", [this] { editor_.undo(); });
+            menu->getItems().get(menu->getItems().size() - 1)->setDisable(!document.canUndo());
+            add("Redo", [this] { editor_.redo(); });
+            menu->getItems().get(menu->getItems().size() - 1)->setDisable(!document.canRedo());
             return menu;
         }
         if (const auto* texture = dynamic_cast<const TextureTool*>(&editor_.tool()))
@@ -1199,7 +1217,7 @@ namespace sketch::app
             return;
         }
         panel(PanelKind::MatchPhoto).show();
-        editor_.matchPhoto(scene_);
+        editor_.matchPhoto(scene_, true);
         update();
     }
 
@@ -1492,6 +1510,7 @@ namespace sketch::app
             for (const auto& button : buttons)
                 button->setSelected(kind == editor_.toolKind());
         const std::string undo = editor_.document.undoName(), redo = editor_.document.redoName();
+        fillPhotos();
         undoItem_->setText(undo.empty() ? "Undo" : "Undo " + undo);
         redoItem_->setText(redo.empty() ? "Redo" : "Redo " + redo);
         viewport_->refresh();
@@ -1698,6 +1717,31 @@ namespace sketch::app
         std::ofstream out(file); // if it cannot be written, the list ends with the program
         for (const auto& one : recentPaths_)
             out << utf8(one) << '\n';
+    }
+
+    void MainWindow::fillPhotos()
+    {
+        std::vector<std::pair<std::size_t, std::string>> photos;
+        const auto& scenes = editor_.document.model().scenes;
+        for (std::size_t i = 0; i < scenes.size(); ++i)
+            if (scenes[i].photo)
+                photos.emplace_back(i, scenes[i].name);
+        if (photos == photos_)
+            return;
+        photos_ = photos;
+        photosMenu_->getItems().clear();
+        for (const auto& [scene, name] : photos_)
+        {
+            auto entry = std::make_shared<MenuItem>(name);
+            entry->setMnemonicParsing(false);
+            entry->setOnAction([this, scene] {
+                scene_ = scene;
+                editor_.matchPhoto(scene);
+                update();
+            });
+            photosMenu_->getItems().add(entry);
+        }
+        photosMenu_->setDisable(photos_.empty());
     }
 
     void MainWindow::fillRecent()

@@ -90,7 +90,7 @@ in its `hiddenIn`, whether it is `hidden` now or not (at most 64 scenes can do s
 The `photo` of a scene is a photograph that its camera is matched to. Places on it are pairs of numbers: from its middle to the right and up, in
 heights of the photograph. `texture` (a file in `textures/`), `aspect` (width by height), `red` and `green` (two lines each, given by their ends,
 that run along these axes), `origin` (where the origin of the axes is), `distance` (of the origin from the eye), `grid`, `spacing` (of the grid),
-`cover` (how much of the photograph is seen over the faces, 0 to 100). `camera` is what follows from it. A camera that shows a photograph has a
+`cover` (how much of the photograph is seen over the faces, 0 to 100), `turned` (the green axis runs towards the viewer; usually false). `camera` is what follows from it. A camera that shows a photograph has a
 `photo`, too: `aspect`, `enlarged` (1: all of it is seen) and `middle` (which place of it is in the middle of the view); its `fieldOfView` is
 from the lower to the upper edge of the photograph. Programs that do not know photographs show the model from the same place.
 

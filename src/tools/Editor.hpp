@@ -61,7 +61,8 @@ namespace sketch
         [[nodiscard]] const PhotoMatch* photoOf(const Camera& camera) const;
         [[nodiscard]] std::optional<std::size_t> photoScene(const Camera& camera) const;
         /// Lets the user match the camera of a scene to its photograph.
-        void matchPhoto(std::size_t scene);
+        /// @param fresh the photograph was just added, and goes again if the user gives up
+        void matchPhoto(std::size_t scene, bool fresh = false);
         [[nodiscard]] bool isMatchingPhoto() const { return tool_->holdsView(); }
         bool modelWhileMatching = true; ///< whether the model is shown meanwhile
         /// Paints the selected faces of the open group, or all that are seen, with the photograph that is shown.

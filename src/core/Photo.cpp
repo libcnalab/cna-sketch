@@ -57,6 +57,11 @@ namespace sketch
             x = -x;
             z = -z;
         }
+        if (turned)
+        {
+            x = -x;
+            y = -y;
+        }
         const Vec3 right{x.x, y.x, z.x}, up{x.y, y.y, z.y}, back{x.z, y.z, z.z};
         const Vec3 eye = -normalized(right * origin.x + up * origin.y - back * f) * distance;
         Camera camera;
@@ -66,6 +71,42 @@ namespace sketch
         camera.fieldOfView = 2 * std::atan(0.5 / f) * 180 / std::numbers::pi;
         camera.aspect = aspect;
         return camera;
+    }
+
+    std::optional<Vec2> PhotoMatch::vanishing(bool ofGreen) const
+    {
+        constexpr double FARTHEST = 50; // in heights of the picture
+        const Vec3 p = meeting(ofGreen ? green : red);
+        if (length(p) < 1e-9 || std::hypot(p.x, p.y) >= FARTHEST * std::abs(p.z))
+            return std::nullopt;
+        return Vec2{p.x / p.z, p.y / p.z};
+    }
+
+    void PhotoMatch::moveVanishing(bool ofGreen, Vec2 to)
+    {
+        const auto from = vanishing(ofGreen);
+        if (!from)
+            return;
+        for (Line& line : ofGreen ? green : red)
+        {
+            const bool first = length(line[0] - *from) > length(line[1] - *from);
+            const Vec2 stays = line[first ? 0 : 1], way = to - stays;
+            Vec2& goes = line[first ? 1 : 0];
+            if (length(way) > 1e-6)
+                goes = stays + way * (length(goes - stays) / length(way));
+        }
+    }
+
+    void PhotoMatch::turn(bool right)
+    {
+        const auto before = camera({});
+        std::swap(red, green);
+        if (!before)
+            return;
+        // The viewer goes around the axes the other way.
+        const Vec3 f = before->forward(), wanted = right ? Vec3{f.y, -f.x, f.z} : Vec3{-f.y, f.x, f.z};
+        if (const auto now = camera({}); now && dot(now->forward() - Vec3{0, 0, f.z}, wanted - Vec3{0, 0, f.z}) < 0)
+            turned = !turned;
     }
 
     Placement thrownFrom(const Camera& camera, const Plane& plane, const Transform& place, Vec3 at)
