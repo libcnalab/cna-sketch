@@ -628,9 +628,15 @@ namespace sketch
         changed();
     }
 
-    void Editor::middleDown(Vec2 pixel, Modifiers modifiers)
+    void Editor::middleDown(Vec2 pixel, Modifiers modifiers, int clicks)
     {
         rememberView();
+        if (clicks == 2)
+        {
+            middle_ = false;
+            centerOn(pixel);
+            return;
+        }
         middle_ = true;
         middlePans_ = modifiers.shift;
         middleAt_ = pixel;

@@ -25,7 +25,7 @@ namespace sketch
     void OrbitTool::multiClick(Vec2 pixel, int, Modifiers)
     {
         isDown_ = false;
-        editor_.pan(pixel, editor_.size() * 0.5, editor_.pointAt(pixel));
+        editor_.centerOn(pixel);
     }
 
     // ---- Pan ---------------------------------------------------------------------------------------
@@ -41,6 +41,11 @@ namespace sketch
     {
         if (isDown_)
             editor_.pan(std::exchange(at_, pixel), pixel, grabbed_);
+    }
+    void PanTool::multiClick(Vec2 pixel, int, Modifiers)
+    {
+        isDown_ = false;
+        editor_.centerOn(pixel);
     }
 
     // ---- Zoom --------------------------------------------------------------------------------------
@@ -64,6 +69,11 @@ namespace sketch
         }
         else
             editor_.zoom(std::pow(0.995, up), editor_.size() * 0.5);
+    }
+    void ZoomTool::multiClick(Vec2 pixel, int, Modifiers)
+    {
+        isDown_ = false;
+        editor_.centerOn(pixel);
     }
     bool ZoomTool::enter(const std::string& text)
     {

@@ -484,6 +484,33 @@ TEST(Tools, Walking)
     EXPECT_NEAR(hand.editor.camera().forward().z, 0, 1e-9);
 }
 
+TEST(Tools, ADoubleClickBringsAPlaceToTheMiddle)
+{
+    Hand hand;
+    hand.box(400, 300, 200);
+    Editor& editor = hand.editor;
+    const Vec3 corner{400, 0, 200};
+    const Camera before = editor.camera();
+    for (const ToolKind kind : {ToolKind::Orbit, ToolKind::Pan, ToolKind::Zoom, ToolKind::Select})
+    {
+        editor.setCamera(before);
+        ASSERT_GT(length(hand.at(corner) - editor.size() * 0.5), 5);
+        hand.use(kind);
+        if (kind == ToolKind::Select) // the middle button does it with every tool
+        {
+            const Vec2 at = hand.at(corner);
+            editor.middleDown(at, {});
+            editor.middleUp(at);
+            editor.middleDown(at, {}, 2);
+            editor.middleUp(at);
+        }
+        else
+            hand.doubleClick(corner);
+        EXPECT_LT(length(hand.at(corner) - editor.size() * 0.5), 1);
+        EXPECT_LT(distance(editor.camera().forward(), before.forward()), 1e-9);
+    }
+}
+
 TEST(Tools, TheEyeIsWhereDraggingBegins)
 {
     Hand hand;

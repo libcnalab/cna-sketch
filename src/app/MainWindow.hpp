@@ -43,6 +43,7 @@ namespace sketch::app
             std::shared_ptr<MenuItem> item;
             std::function<bool()> enabled;
             std::function<bool()> checked;
+            bool ofView = false; ///< depends on where the model is seen from
         };
         [[nodiscard]] std::shared_ptr<MenuBar> buildMenu();
         /// The buttons of the tools say which keys do the same.
@@ -95,6 +96,8 @@ namespace sketch::app
         void enterTyped();
 
         void update();
+        /// The marks of the menus, and what can be chosen there. @param onlyOfView those that depend on the camera, after every movement
+        void updateEntries(bool onlyOfView);
         void updateTitle();
         void updateMeasure();
         void showStatus(const std::string& message);
@@ -185,6 +188,7 @@ namespace sketch::app
         std::shared_ptr<Label> status_, measureLabel_, measure_;
         std::shared_ptr<Menu> recent_;
         std::vector<Entry> entries_;
+        bool ofView_ = false; ///< of the entries that are being made
         std::vector<Shortcut> shortcuts_;
         std::vector<std::pair<std::shared_ptr<Button>, std::function<bool()>>> buttons_;
         std::map<ToolKind, std::vector<std::shared_ptr<ToggleButton>>> toolButtons_;

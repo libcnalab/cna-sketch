@@ -141,6 +141,7 @@ namespace sketch::app
                 photo->second->refresh();
             for (const auto& [button, enabled] : buttons_)
                 button->setDisable(!enabled());
+            updateEntries(true);
         };
         editor_.onMessage = [this](const std::string& message) { showStatus(message); };
         const auto part = [](const char* key, double usual) { return std::clamp(parseNumber(settings::get(key, "")).value_or(usual * 100) / 100, 0.0, 0.95); };
@@ -212,7 +213,7 @@ namespace sketch::app
             result->setAccelerator(KeyCombination::valueOf(keys));
         result->setOnAction([action = std::move(action)] { action(); });
         if (enabled)
-            entries_.push_back({result, std::move(enabled), {}});
+            entries_.push_back({result, std::move(enabled), {}, ofView_});
         return result;
     }
 
@@ -225,7 +226,7 @@ namespace sketch::app
             action();
             update(); // the mark shows what is, even if the action did nothing
         });
-        entries_.push_back({result, std::move(enabled), std::move(checked)});
+        entries_.push_back({result, std::move(enabled), std::move(checked), ofView_});
         return result;
     }
 
@@ -363,6 +364,7 @@ namespace sketch::app
                                                                    panel(PanelKind::ModelInfo).showAnimation();
                                                                })})});
 
+        ofView_ = true;
         auto camera = menuOf("_Camera", {item("Previous", "", [this] { editor_.previousView(); }, [this] { return editor_.hasPreviousView(); }), item("Next", "", [this] { editor_.nextView(); }, [this] { return editor_.hasNextView(); }), line(),
                                          menuOf("Standard Views", {viewItem("Top", StandardView::Top, "F2"), viewItem("Bottom", StandardView::Bottom), viewItem("Front", StandardView::Front, "F3"), viewItem("Back", StandardView::Back), viewItem("Left", StandardView::Left),
                                                                    viewItem("Right", StandardView::Right, "F4"), viewItem("Iso", StandardView::Iso, "F5")}), line(),
@@ -374,6 +376,7 @@ namespace sketch::app
                                          item("Zoom to Photo", "", [this] { editor_.setCamera(editor_.document.model().scenes[scene_].camera, true); }, [this] { return scene_ < editor_.document.model().scenes.size() && editor_.document.model().scenes[scene_].photo; }), line(),
                                          toolItem(ToolKind::PositionCamera, ""), toolItem(ToolKind::Walk, ""), toolItem(ToolKind::LookAround, "")});
 
+        ofView_ = false;
         auto draw = menuOf("_Draw", {toolItem(ToolKind::Line, "L"), toolItem(ToolKind::Arc, "A"), toolItem(ToolKind::Freehand, ""), line(), toolItem(ToolKind::Rectangle, "R"), toolItem(ToolKind::Circle, "C"), toolItem(ToolKind::Polygon, ""), line(),
                                      menuOf("Sandbox", {item("From Contours", "", [this] { groundFromContours(); }, selected), toolItem(ToolKind::FromScratch, "")})});
         auto tools = menuOf("_Tools", {toolItem(ToolKind::Select, "Space"), toolItem(ToolKind::Eraser, "E"), toolItem(ToolKind::PaintBucket, "B"), line(), toolItem(ToolKind::Move, "M"), toolItem(ToolKind::Rotate, "Q"), toolItem(ToolKind::Scale, "S"), line(), toolItem(ToolKind::PushPull, "P"), toolItem(ToolKind::FollowMe, ""), toolItem(ToolKind::Offset, "F"), line(), toolItem(ToolKind::OuterShell, ""),
@@ -1368,18 +1371,25 @@ namespace sketch::app
 
     // ---- what is shown -----------------------------------------------------------------------------
 
-    void MainWindow::update()
+    void MainWindow::updateEntries(bool onlyOfView)
     {
-        if (updating_ || !viewport_)
-            return;
-        updating_ = true;
-        for (const auto& [item, enabled, checked] : entries_)
+        for (const auto& [item, enabled, checked, ofView] : entries_)
         {
+            if (onlyOfView && !ofView)
+                continue;
             if (enabled)
                 item->setDisable(!enabled());
             if (checked)
                 static_cast<CheckMenuItem&>(*item).setSelected(checked());
         }
+    }
+
+    void MainWindow::update()
+    {
+        if (updating_ || !viewport_)
+            return;
+        updating_ = true;
+        updateEntries(false);
         for (const auto& [button, enabled] : buttons_)
             button->setDisable(!enabled());
         for (const auto& [kind, buttons] : toolButtons_)

@@ -144,7 +144,7 @@ namespace sketch::app
                 editor_.mouseDown(at, modifiersOf(event));
             }
             else if (event.getButton() == MouseButton::MIDDLE)
-                editor_.middleDown(at, modifiersOf(event));
+                editor_.middleDown(at, modifiersOf(event), event.getClickCount());
             event.consume();
         });
         setOnMouseReleased([this](MouseEvent& event) {

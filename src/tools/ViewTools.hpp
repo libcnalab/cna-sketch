@@ -31,6 +31,7 @@ namespace sketch
         void move(Vec2 pixel, Modifiers modifiers) override;
         void down(Vec2 pixel, Modifiers modifiers) override;
         void up(Vec2, Modifiers) override { isDown_ = false; }
+        void multiClick(Vec2 pixel, int clicks, Modifiers modifiers) override;
         [[nodiscard]] std::string status() const override { return "Drag to pan."; }
         [[nodiscard]] Cursor cursor() const override { return Cursor::Pan; }
 
@@ -47,6 +48,7 @@ namespace sketch
         void move(Vec2 pixel, Modifiers modifiers) override;
         void down(Vec2 pixel, Modifiers modifiers) override;
         void up(Vec2, Modifiers) override { isDown_ = false; }
+        void multiClick(Vec2 pixel, int clicks, Modifiers modifiers) override;
         bool enter(const std::string& text) override;
         [[nodiscard]] std::string status() const override { return "Drag up to zoom in, down to zoom out. Shift = change the field of view."; }
         [[nodiscard]] std::string measureLabel() const override { return "Field of View"; }

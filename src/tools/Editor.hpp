@@ -39,6 +39,8 @@ namespace sketch
         void orbit(Vec2 from, Vec2 to, bool roll = false);
         /// Moves the view so that @p grabbed, a point of the model, stays under the mouse.
         void pan(Vec2 from, Vec2 to, Vec3 grabbed);
+        /// What is under a pixel comes to the middle of the view.
+        void centerOn(Vec2 pixel) { pan(pixel, size_ * 0.5, pointAt(pixel)); }
         /// Nearer (factor below 1) or farther, towards what is under a pixel.
         void zoom(double factor, Vec2 pixel);
         void zoomExtents();
@@ -86,7 +88,7 @@ namespace sketch
         void mouseUp(Vec2 pixel, Modifiers modifiers);
         void multiClick(Vec2 pixel, int clicks, Modifiers modifiers);
         /// The wheel or the middle button: turn, move and zoom, whatever the tool.
-        void middleDown(Vec2 pixel, Modifiers modifiers);
+        void middleDown(Vec2 pixel, Modifiers modifiers, int clicks = 1);
         void middleUp(Vec2 pixel);
         void wheel(double notches, Vec2 pixel);
         bool key(Key key, bool pressed, Modifiers modifiers);
