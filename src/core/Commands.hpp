@@ -97,7 +97,10 @@ namespace sketch::commands
 
     /// @name The selection
     /// @{
+    /// What is locked is not hidden.
     void setHidden(Document& document, bool hidden);
+    /// Whether something selected is locked: it can neither be hidden nor become a part of something else.
+    [[nodiscard]] bool isLocked(const Document& document);
     /// Whether the selected faces and instances cast shadows, and whether shadows fall on them.
     void setCastsShadows(Document& document, bool casts);
     void setReceivesShadows(Document& document, bool receives);

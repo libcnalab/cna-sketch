@@ -303,7 +303,8 @@ namespace sketch::app
                 }
                 if (std::ranges::all_of(selection, [](const Entity& e) { return e.kind == Entity::Kind::Note || e.kind == Entity::Kind::Dimension; }))
                     look(*box, first, std::ranges::any_of(selection, [](const Entity& e) { return e.kind == Entity::Kind::Note; }));
-                flag("Hidden", isHidden(first), [this](bool on) { commands::setHidden(document(), on); }, differs(selection, isHidden));
+                if (!commands::isLocked(document()) || isHidden(first))
+                    flag("Hidden", isHidden(first), [this](bool on) { commands::setHidden(document(), on); }, differs(selection, isHidden));
                 if (!instances.empty() || !faces.empty())
                 {
                     const bool ofFace = instances.empty();

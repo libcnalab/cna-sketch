@@ -229,7 +229,7 @@ namespace sketch::commands
         Id make(Document& document, Definition::Kind kind, const NewComponent& wanted)
         {
             const Selection selection = document.selection();
-            if (selection.empty() || boundsOf(document, selection).isEmpty())
+            if (selection.empty() || isLocked(document) || boundsOf(document, selection).isEmpty())
                 return NONE;
             Id made = NONE;
             run(document, kind == Definition::Kind::Group ? "Make Group" : "Make Component", [&] {
@@ -725,9 +725,17 @@ namespace sketch::commands
 
     // ---- the selection -----------------------------------------------------------------------------
 
+    bool isLocked(const Document& document)
+    {
+        const auto& instances = document.activeContent().instances;
+        return std::ranges::any_of(document.selected(Entity::Kind::Instance), [&](Id i) { return instances.has(i) && instances[i].locked; });
+    }
+
     void setHidden(Document& document, bool hidden)
     {
-        const Selection selection = document.selection();
+        Selection selection = document.selection();
+        if (hidden)
+            std::erase_if(selection, [&](const Entity& e) { return e.kind == Entity::Kind::Instance && document.activeContent().instances[e.id].locked; });
         if (selection.empty())
             return;
         run(document, hidden ? "Hide" : "Unhide", [&] {

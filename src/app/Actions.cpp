@@ -28,6 +28,8 @@ namespace sketch::app
     void MainWindow::hide()
     {
         editor_.tool().cancel();
+        if (commands::isLocked(editor_.document))
+            showStatus("What is locked is not hidden: Edit > Unlock.");
         hiddenLast_ = {editor_.document.activeDefinition(), editor_.document.selection()};
         commands::setHidden(editor_.document, true);
     }

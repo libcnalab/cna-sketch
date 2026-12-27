@@ -320,6 +320,7 @@ namespace sketch::app
         const auto later = [](std::function<void()> action) { return [action = std::move(action)] { application::Platform::runLater(action); }; };
         const auto selected = [this] { return !editor_.document.selection().empty(); };
         const auto instances = [this] { return !editor_.document.selected(Entity::Kind::Instance).empty(); };
+        const auto unlocked = [this] { return !editor_.document.selection().empty() && !commands::isLocked(editor_.document); };
         const auto touching = [this] { return canIntersect(); };
         // A command comes instead of what the tool is in the middle of.
         const auto command = [this](std::function<void(Document&)> what) {
@@ -366,11 +367,11 @@ namespace sketch::app
                                      item("Paste", "Shortcut+V", [this] { editor_.paste(); }, [this] { return editor_.canPaste(); }), item("Paste In Place", "", [this] { editor_.pasteInPlace(); }, [this] { return editor_.canPaste(); }),
                                      item("Delete", "", [this] { editor_.deleteSelection(); }, selected), item("Delete Guides", "", command(commands::deleteGuides), [this] { return !editor_.document.activeContent().guides.empty(); }), line(),
                                      item("Select All", "Shortcut+A", [this] { editor_.selectAll(); }), item("Select None", "Shortcut+T", [this] { editor_.selectNone(); }, selected), line(),
-                                     item("Hide", "", [this] { hide(); }, selected),
+                                     item("Hide", "", [this] { hide(); }, unlocked),
                                      menuOf("Unhide", {item("Selected", "", command([](Document& d) { commands::setHidden(d, false); }), selected), item("Last", "", [this] { unhideLast(); }, [this] { return !hiddenLast_.second.empty(); }), item("All", "", command(commands::showAll))}),
                                      item("Lock", "", command([](Document& d) { commands::setLocked(d, true); }), instances),
-                                     menuOf("Unlock", {item("Selected", "", command([](Document& d) { commands::setLocked(d, false); }), instances), item("All", "", [this] { unlockAll(); })}), line(), item("Make Component...", "G", later([this] { makeComponent(); }), selected),
-                                     item("Make Group", "", command([](Document& d) { (void)commands::makeInstance(d, Definition::Kind::Group); }), selected),
+                                     menuOf("Unlock", {item("Selected", "", command([](Document& d) { commands::setLocked(d, false); }), instances), item("All", "", [this] { unlockAll(); })}), line(), item("Make Component...", "G", later([this] { makeComponent(); }), unlocked),
+                                     item("Make Group", "", command([](Document& d) { (void)commands::makeInstance(d, Definition::Kind::Group); }), unlocked),
                                      item("Close Group/Component", "", command([](Document& d) { d.close(); }), [this] { return !editor_.document.path().empty(); }), line(), menuOf("Intersect Faces", {item("With Model", "", [this] { intersectFaces(commands::With::Model); }, touching), item("With Selection", "", [this] { intersectFaces(commands::With::Selection); }, touching),
                                                                 item("With Context", "", [this] { intersectFaces(commands::With::Context); }, touching)}), line(), selectionMenu_});
 
@@ -618,8 +619,11 @@ namespace sketch::app
         if (!selection.empty())
         {
             add("Entity Info", [this] { panel(PanelKind::EntityInfo).show(); });
-            add("Erase", [this] { editor_.deleteSelection(); });
-            add("Hide", [this] { hide(); });
+            if (!commands::isLocked(document))
+            {
+                add("Erase", [this] { editor_.deleteSelection(); });
+                add("Hide", [this] { hide(); });
+            }
         }
         const auto makeThem = [&] {
             add("Make Component...", [this] { application::Platform::runLater([this] { makeComponent(); }); });
@@ -636,7 +640,7 @@ namespace sketch::app
                 add(group ? "Edit Group" : "Edit Component", command([first](Document& d) { d.open(first); }));
             if (commands::canExplode(document))
                 add("Explode", command(commands::explode));
-            if (edges.empty() && faces.empty())
+            if (edges.empty() && faces.empty() && !commands::isLocked(document))
                 makeThem();
             separate();
             if (instances.size() == 1 && !locked && picture == NONE)
@@ -717,7 +721,7 @@ namespace sketch::app
                     add("Convert to Polygon", command(commands::convertToPolygons));
             }
         }
-        if (edges.size() + faces.size() > (instances.empty() ? 1U : 0U))
+        if (edges.size() + faces.size() > (instances.empty() ? 1U : 0U) && !commands::isLocked(document))
             makeThem();
         if (faces.size() == 1 && instances.empty())
         {
@@ -1004,6 +1008,11 @@ namespace sketch::app
         editor_.tool().cancel();
         if (editor_.document.selection().empty())
             return;
+        if (commands::isLocked(editor_.document))
+        {
+            showStatus("What is locked cannot become a part of something: Edit > Unlock.");
+            return;
+        }
         makeComponent(commands::suggestComponent(editor_.document));
     }
 

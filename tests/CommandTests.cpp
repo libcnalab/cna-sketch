@@ -215,6 +215,10 @@ TEST(Commands, HideAndLock)
     hand.editor.deleteSelection();
     EXPECT_TRUE(document.activeContent().instances.has(made)) << "locked";
     commands::setHidden(document, true);
+    EXPECT_TRUE(hand.editor.view().pick(hand.at({50, 50, 50}))) << "not hidden either";
+    EXPECT_EQ(commands::makeInstance(document, Definition::Kind::Group), NONE) << "nor a part of something";
+    commands::setLocked(document, false);
+    commands::setHidden(document, true);
     EXPECT_FALSE(hand.editor.view().pick(hand.at({50, 50, 50})));
     commands::showAll(document);
     EXPECT_TRUE(hand.editor.view().pick(hand.at({50, 50, 50})));
