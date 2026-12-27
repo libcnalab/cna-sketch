@@ -8,12 +8,14 @@
 #include <cstring>
 #include <format>
 #include <map>
+#include <numbers>
 #include <set>
 #include <tuple>
 
 #include <nlohmann/json.hpp>
 
 #include "core/Colors.hpp"
+#include "core/Dxf.hpp"
 #include "core/Image.hpp"
 #include "core/Openings.hpp"
 #include "core/Smooth.hpp"
@@ -35,6 +37,7 @@ namespace sketch::exports
             Id material = NONE;
             bool twoSided = true; ///< whether it stands for the other side, too
             std::vector<Corner> corners; ///< counter-clockwise from the side that is meant
+            Id layer = 0;
         };
 
         bool isConvex(const std::vector<Vec3>& loop, Vec3 normal)
@@ -95,7 +98,7 @@ namespace sketch::exports
                     const double width = model.materials.has(material) ? model.materials[material].width : 1000, height = model.materials.has(material) ? model.materials[material].height : 1000;
                     for (const auto& piece : pieces)
                     {
-                        Polygon& one = all.emplace_back(Polygon{material, twoSided, {}});
+                        Polygon& one = all.emplace_back(Polygon{material, twoSided, {}, face.look.layer});
                         for (const auto& [p, n] : piece)
                         {
                             const Vec2 at = placement.at(onPlane(frame, p));
@@ -771,8 +774,173 @@ namespace sketch::exports
             std::string geometries_, nodes_;
             int shapes_ = 0, components_ = 0;
         };
+
+        // ---- DXF ---------------------------------------------------------------------------------------
+
+        class DxfWriter
+        {
+        public:
+            DxfWriter(const Model& model, const DxfOptions& options) : model_(model), options_(options) {}
+
+            std::vector<File> write(const std::string& name)
+            {
+                std::string root;
+                content(root, Model::ROOT, {}, BY_LAYER, 0);
+                std::string text = "999\nCNA Sketch, one unit is " + number(options_.unit, 3) + " mm\n" + group(0, "SECTION") + group(2, "HEADER") + group(9, "$ACADVER") + group(1, "AC1009");
+                if (const Box box = model_.bounds(Model::ROOT, true); !box.isEmpty())
+                    text += group(9, "$EXTMIN") + point(10, box.low) + group(9, "$EXTMAX") + point(10, box.high);
+                text += group(0, "ENDSEC") + group(0, "SECTION") + group(2, "TABLES") + group(0, "TABLE") + group(2, "LTYPE") + group(70, "1") + group(0, "LTYPE") + group(2, "CONTINUOUS") + group(70, "0") + group(3, "Solid line") + group(72, "65") + group(73, "0") + group(40, "0") + group(0, "ENDTAB");
+                std::string layers = layer("0", 7);
+                std::size_t count = 1;
+                for (const auto& [id, called] : layers_)
+                    if (called != "0")
+                    {
+                        layers += layer(called, dxf::nearestTo(model_.layers[id].color));
+                        ++count;
+                    }
+                text += group(0, "TABLE") + group(2, "LAYER") + group(70, std::to_string(count)) + layers + group(0, "ENDTAB") + group(0, "ENDSEC");
+                text += group(0, "SECTION") + group(2, "BLOCKS") + blocks_ + group(0, "ENDSEC") + group(0, "SECTION") + group(2, "ENTITIES") + root + group(0, "ENDSEC") + group(0, "EOF");
+                std::vector<File> files;
+                files.push_back({name + ".dxf", bytesOf(text)});
+                return files;
+            }
+
+        private:
+            static constexpr int BY_BLOCK = 0, BY_LAYER = 256;
+
+            static std::string group(int code, const std::string& value) { return std::to_string(code) + "\n" + value + "\n"; }
+            static std::string plainPoint(int code, Vec3 p) { return group(code, number(p.x, 6)) + group(code + 10, number(p.y, 6)) + group(code + 20, number(p.z, 6)); }
+            [[nodiscard]] std::string point(int code, Vec3 p) const { return plainPoint(code, p / options_.unit); }
+            static std::string layer(const std::string& name, int color) { return group(0, "LAYER") + group(2, name) + group(70, "0") + group(62, std::to_string(color)) + group(6, "CONTINUOUS"); }
+
+            /// Old programs take letters, digits and three signs, thirty-one at most.
+            static std::string called(std::set<std::string>& taken, const std::string& name, const std::string& otherwise)
+            {
+                std::string one = plain(name, otherwise).substr(0, 26);
+                std::ranges::replace(one, '.', '_');
+                // Upper and lower case are the same there.
+                std::string same = one;
+                std::ranges::transform(same, same.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+                const std::string free = unused(taken, same);
+                return one + free.substr(same.size());
+            }
+            const std::string& layerOf(Id layer)
+            {
+                const auto [at, fresh] = layers_.try_emplace(layer, "0");
+                if (fresh && layer != 0 && model_.layers.has(layer))
+                    at->second = called(layerNames_, model_.layers[layer].name, "Layer");
+                return at->second;
+            }
+            std::string begin(const char* kind, Id layer, int color)
+            {
+                std::string text = group(0, kind) + group(8, layerOf(layer));
+                return color == BY_LAYER ? text : text + group(62, std::to_string(color));
+            }
+            [[nodiscard]] int colorOf(Id material, int around) const { return model_.materials.has(material) ? dxf::nearestTo(model_.materials[material].color) : around; }
+
+            /// @param around what faces without a material get
+            void content(std::string& to, Id definition, const Transform& at, int around, int deep)
+            {
+                const Definition& d = model_.definition(definition);
+                if (options_.faces)
+                {
+                    using Ends = std::array<double, 6>;
+                    const auto between = [](Vec3 a, Vec3 b) {
+                        const std::array<double, 3> p{a.x, a.y, a.z}, q{b.x, b.y, b.z};
+                        const auto& [low, high] = std::minmax(p, q);
+                        return Ends{low[0], low[1], low[2], high[0], high[1], high[2]};
+                    };
+                    std::set<Ends> seen;
+                    if (!options_.edges)
+                        for (const auto& [a, b] : linesOf(model_, d.mesh))
+                            seen.insert(between(a, b));
+                    for (const Polygon& one : polygonsOf(model_, d, NONE, false, false))
+                    {
+                        const std::string head = begin("3DFACE", one.layer, colorOf(one.material, around));
+                        const std::size_t n = one.corners.size();
+                        const auto piece = [&](std::array<std::size_t, 4> of) {
+                            if (at.isMirrored())
+                                of = {of[0], of[3], of[2], of[1]};
+                            if (of[2] != of[3] && of[1] == of[2])
+                                of = {of[0], of[1], of[3], of[3]};
+                            int hidden = 0;
+                            std::string places;
+                            for (int i = 0; i < 4; ++i)
+                            {
+                                const Vec3 p = one.corners[of[static_cast<std::size_t>(i)]].at, q = one.corners[of[static_cast<std::size_t>((i + 1) % 4)]].at;
+                                places += point(10 + i, at.point(p));
+                                hidden |= seen.contains(between(p, q)) ? 0 : 1 << i;
+                            }
+                            to += head + places + (hidden == 0 ? "" : group(70, std::to_string(hidden)));
+                        };
+                        if (n == 4)
+                            piece({0, 1, 2, 3});
+                        else
+                            for (std::size_t i = 1; i + 1 < n; ++i)
+                                piece({0, i, i + 1, i + 1});
+                    }
+                }
+                if (options_.edges)
+                    for (const Id e : d.mesh.edges.ids())
+                        if (const Edge& edge = d.mesh.edges[e]; !edge.hidden && !edge.soft && model_.isLayerVisible(edge.layer))
+                        {
+                            const auto [a, b] = d.mesh.ends(e);
+                            to += begin("LINE", edge.layer, BY_LAYER) + point(10, at.point(a)) + point(11, at.point(b));
+                        }
+                if (deep >= DEEPEST)
+                    return;
+                for (const Id i : d.instances.ids())
+                {
+                    const Instance& one = d.instances[i];
+                    if (one.hidden || !model_.isLayerVisible(one.layer))
+                        continue;
+                    const Transform there = at * one.at;
+                    const int color = colorOf(one.material, around);
+                    const double x = length(there.x), y = length(there.y), z = length(there.z);
+                    if (std::abs(dot(there.x, there.y)) > 1e-7 * x * y || std::abs(dot(there.y, there.z)) > 1e-7 * y * z || std::abs(dot(there.x, there.z)) > 1e-7 * x * z)
+                    {
+                        content(to, one.definition, there, color, deep + 1); // a block can be turned and scaled, but not skewed
+                        continue;
+                    }
+                    const std::string& block = blockOf(one.definition, deep);
+                    if (block.empty())
+                        continue;
+                    const Transform frame = dxf::frameOf(there.z);
+                    const Vec3 along = there.x / x;
+                    to += begin("INSERT", one.layer, color) + group(2, block) + point(10, Vec3{dot(there.t, frame.x), dot(there.t, frame.y), dot(there.t, frame.z)});
+                    to += group(41, number(x, 9)) + group(42, number(there.isMirrored() ? -y : y, 9)) + group(43, number(z, 9)) + group(50, number(std::atan2(dot(along, frame.y), dot(along, frame.x)) * 180 / std::numbers::pi, 9));
+                    if (frame.z.z < 1 - 1e-12)
+                        to += group(210, number(frame.z.x, 12)) + group(220, number(frame.z.y, 12)) + group(230, number(frame.z.z, 12));
+                }
+            }
+
+            /// The name of the block with the content of a definition, or nothing if it is empty.
+            const std::string& blockOf(Id definition, int deep)
+            {
+                const auto [at, fresh] = names_.try_emplace(definition);
+                if (!fresh)
+                    return at->second;
+                std::string inside;
+                content(inside, definition, {}, BY_BLOCK, deep + 1);
+                if (inside.empty())
+                    return names_[definition];
+                const Definition& d = model_.definition(definition);
+                // Those with a star have no name for the user.
+                const std::string name = d.kind == Definition::Kind::Component ? called(blockNames_, d.name, "Component") : "*U" + std::to_string(++groups_);
+                blocks_ += group(0, "BLOCK") + group(8, "0") + group(2, name) + group(70, name.starts_with('*') ? "1" : "0") + plainPoint(10, {}) + group(3, name) + inside + group(0, "ENDBLK") + group(8, "0");
+                return names_[definition] = name;
+            }
+
+            const Model& model_;
+            DxfOptions options_;
+            std::string blocks_;
+            std::map<Id, std::string> layers_, names_;
+            std::set<std::string> layerNames_{"0"}, blockNames_;
+            int groups_ = 0;
+        };
     }
 
+    std::vector<File> toDxf(const Model& model, const std::string& name, const DxfOptions& options) { return DxfWriter(model, options).write(name); }
     std::vector<File> toObj(const Model& model, const std::string& name, const ObjOptions& options) { return ObjWriter(model, options).write(name); }
     std::vector<File> toCollada(const Model& model, const std::string& name, const ColladaOptions& options) { return ColladaWriter(model, options).write(name); }
     std::vector<File> toGltf(const Model& model, const std::string& name, const GltfOptions& options) { return GltfWriter(model, options).write(name); }

@@ -127,6 +127,11 @@ namespace sketch::imports
         }
         part.known[key] = f;
         Face& face = part.mesh.faces[f];
+        face.look.layer = layer_;
+        if (layer_ != 0)
+            for (const Id e : part.mesh.faceEdges(f))
+                if (part.mesh.edges[e].faces.size() == 1 && !part.drawn.contains(e))
+                    part.mesh.edges[e].layer = layer_;
         face.look.front = face.look.back = material_;
         face.look.frontPlacement = placement(corners, loop, face.plane, false);
         face.look.backPlacement = placement(corners, loop, face.plane, true);
@@ -178,7 +183,10 @@ namespace sketch::imports
     void Builder::addLine(Id from, Id to)
     {
         if (const Id e = parts_.back().mesh.addEdge(from, to); e != NONE)
+        {
             parts_.back().drawn.insert(e);
+            parts_.back().mesh.edges[e].layer = layer_;
+        }
     }
 
     Id Builder::materialOf(const std::string& name)
@@ -251,7 +259,7 @@ namespace sketch::imports
     bool Builder::lieAlike(const Mesh& mesh, Id a, Id b) const
     {
         const Face &p = mesh.faces[a], &q = mesh.faces[b];
-        if (p.look.front != q.look.front || p.look.back != q.look.back)
+        if (p.look.front != q.look.front || p.look.back != q.look.back || p.look.layer != q.look.layer)
             return false;
         for (const bool back : {false, true})
         {

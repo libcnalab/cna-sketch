@@ -348,7 +348,7 @@ namespace sketch::app
                                                       item("Animation...", "", later([this] {
                                                                play(false);
                                                                exports_->animation(path_);
-                                                           }), [this] { return std::ranges::count_if(editor_.document.model().scenes, &Scene::inAnimation) > 1; }), line(), item("COLLADA...", "", later([this] { exports_->collada(path_); })), item("Wavefront OBJ...", "", later([this] { exports_->obj(path_); })), item("glTF...", "", later([this] { exports_->gltf(path_); }))}), line(), item("Print...", "Shortcut+P", later([this] { exports_->print(path_); })), line(),
+                                                           }), [this] { return std::ranges::count_if(editor_.document.model().scenes, &Scene::inAnimation) > 1; }), line(), item("COLLADA...", "", later([this] { exports_->collada(path_); })), item("Wavefront OBJ...", "", later([this] { exports_->obj(path_); })), item("glTF...", "", later([this] { exports_->gltf(path_); })), item("DXF...", "", later([this] { exports_->dxf(path_); }))}), line(), item("Print...", "Shortcut+P", later([this] { exports_->print(path_); })), line(),
                                      item("Exit", "Shortcut+Q", later([this] {
                                               if (!mayClose())
                                                   return;

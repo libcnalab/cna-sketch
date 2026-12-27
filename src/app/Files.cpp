@@ -109,7 +109,7 @@ namespace sketch::app::files
     }
     const Kind& imports()
     {
-        static const Kind kind{"Models and pictures", {}, "imports", {{"Models", {".csk", ".dae", ".3ds", ".obj"}}, {"Ground", {".dem", ".asc"}}, {"Pictures", pictures().extensions}, {"All files", {}}}};
+        static const Kind kind{"Models and pictures", {}, "imports", {{"Models", {".csk", ".dae", ".3ds", ".obj", ".dxf"}}, {"Ground", {".dem", ".asc"}}, {"Pictures", pictures().extensions}, {"All files", {}}}};
         return kind;
     }
     const Kind& pictures()

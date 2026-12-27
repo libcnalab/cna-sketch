@@ -34,6 +34,8 @@ namespace sketch::app::dialogs
     [[nodiscard]] std::optional<imports::ObjOptions> askObj(stage::Window& owner, const std::string& title, bool& yUp);
     /// How ground is made of a file with heights.
     [[nodiscard]] std::optional<imports::GroundOptions> askGround(stage::Window& owner);
+    /// @param said what the file says about its unit, in millimetres
+    [[nodiscard]] std::optional<imports::DxfOptions> askDxf(stage::Window& owner, std::optional<double> said);
     [[nodiscard]] std::optional<commands::SceneParts> askSceneParts(stage::Window& owner, std::size_t scenes);
     /// @}
 }

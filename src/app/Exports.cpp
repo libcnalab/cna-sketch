@@ -509,6 +509,31 @@ namespace sketch::app
         });
     }
 
+    void Exports::dxf(const std::filesystem::path& model)
+    {
+        const auto& units = dialogs::units();
+        std::vector<std::string> names;
+        for (const auto& one : units)
+            names.push_back(one.first);
+        auto unit = dialogs::choice(names, dxfUnit_);
+        const bool any = !editor_.document.selection().empty();
+        auto only = option("Only what is selected", false), faces = option("Faces", dxf_.faces), edges = option("Edges", dxf_.edges);
+        only->setDisable(!any);
+        auto box = std::make_shared<VBox>(8);
+        box->getChildren().addAll(line("Units", unit), only, faces, edges);
+        if (!dialogs::ask(stage_, "Export DXF", box))
+            return;
+        dxfUnit_ = dialogs::chosenIn(*unit);
+        dxf_ = {units[static_cast<std::size_t>(dxfUnit_)].second, faces->isSelected(), edges->isSelected()};
+        editor_.tool().cancel();
+        write("Export DXF", "DXF", {".dxf"}, model, [&](const std::filesystem::path& path) {
+            std::vector<std::pair<std::string, Bytes>> all;
+            for (auto& one : exports::toDxf(content(any && only->isSelected()), utf8(path.stem()), dxf_))
+                all.emplace_back(std::move(one.name), std::move(one.data));
+            return all;
+        });
+    }
+
     void Exports::collada(const std::filesystem::path& model)
     {
         const bool any = !editor_.document.selection().empty();

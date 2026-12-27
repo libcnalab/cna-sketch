@@ -197,6 +197,30 @@ namespace sketch::app::dialogs
         return last;
     }
 
+    std::optional<imports::DxfOptions> askDxf(stage::Window& owner, std::optional<double> said)
+    {
+        static imports::DxfOptions last;
+        static int unit = 0;
+        std::vector<std::string> names;
+        if (said)
+            names.emplace_back("As the file says");
+        for (const auto& one : units())
+            names.push_back(one.first);
+        auto units_ = choice(names, said ? 0 : unit);
+        auto merged = option("Join the pieces of flat surfaces", last.merge), fill = option("Make faces between closed lines", last.fill), keep = option("Keep the place, however far from the origin it is", last.keepPlace);
+        auto box = std::make_shared<VBox>(8);
+        if (!said)
+            box->getChildren().add(std::make_shared<Label>("The file does not say in what it is measured."));
+        box->getChildren().addAll(line("Units", units_), merged, fill, keep);
+        if (!ask(owner, "Import DXF", box))
+            return std::nullopt;
+        const int chosen = chosenIn(*units_) - (said ? 1 : 0);
+        if (chosen >= 0)
+            unit = chosen;
+        last = {chosen < 0 ? *said : units()[static_cast<std::size_t>(chosen)].second, merged->isSelected(), fill->isSelected(), keep->isSelected()};
+        return last;
+    }
+
     std::optional<commands::SceneParts> askSceneParts(stage::Window& owner, std::size_t scenes)
     {
         static commands::SceneParts last{.camera = false};

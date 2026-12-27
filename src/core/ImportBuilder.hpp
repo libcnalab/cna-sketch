@@ -67,6 +67,7 @@ namespace sketch::imports
         std::vector<Vec2> textured_;
         std::map<std::string, Id> materials_;
         Id material_ = NONE;
+        Id layer_ = 0; ///< of what is added
         int smoothing_ = 0;
         bool manySmoothings_ = false; ///< each bit is a group of its own, and a face may be in several
 

@@ -26,6 +26,7 @@ namespace sketch::app
         void obj(const std::filesystem::path& model);
         void gltf(const std::filesystem::path& model);
         void collada(const std::filesystem::path& model);
+        void dxf(const std::filesystem::path& model);
         /// A page of paper with the view, as a file or for a printer.
         void pdf(const std::filesystem::path& model);
         void print(const std::filesystem::path& model);
@@ -71,5 +72,7 @@ namespace sketch::app
         bool white_ = true;
         bool yUp_ = true, triangles_ = false, bothSides_ = false, objEdges_ = false, gltfEdges_ = false;
         exports::ColladaOptions collada_;
+        exports::DxfOptions dxf_;
+        int dxfUnit_ = 0;
     };
 }

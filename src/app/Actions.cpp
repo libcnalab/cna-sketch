@@ -223,8 +223,8 @@ namespace sketch::app
                 return;
             }
             const Bytes data = file::readBytes(*path);
-            const bool isGround = extension == ".dem" || extension == ".asc";
-            if (extension != ".obj" && extension != ".3ds" && extension != ".dae" && !isGround)
+            const bool isGround = extension == ".dem" || extension == ".asc", isDxf = extension == ".dxf";
+            if (extension != ".obj" && extension != ".3ds" && extension != ".dae" && !isGround && !isDxf)
             {
                 if (!decodeImage(data))
                     throw std::runtime_error("It is no picture that can be read.");
@@ -240,9 +240,10 @@ namespace sketch::app
             // COLLADA says itself in what it is measured.
             static bool objUp = true, threeUp = false;
             const auto ground = isGround ? dialogs::askGround(stage_) : std::nullopt;
-            const auto options = extension == ".dae" || isGround ? imports::ObjOptions{} : extension == ".3ds" ? dialogs::askObj(stage_, "Import 3DS", threeUp) : dialogs::askObj(stage_, "Import Wavefront OBJ", objUp);
+            const auto dxf = isDxf ? dialogs::askDxf(stage_, imports::unitOfDxf(data)) : std::nullopt;
+            const auto options = extension == ".dae" || isGround || isDxf ? imports::ObjOptions{} : extension == ".3ds" ? dialogs::askObj(stage_, "Import 3DS", threeUp) : dialogs::askObj(stage_, "Import Wavefront OBJ", objUp);
             viewport_->requestFocus();
-            if (!options || (isGround && !ground))
+            if (!options || (isGround && !ground) || (isDxf && !dxf))
                 return;
             const auto fileBeside = [&](const std::string& other) -> std::optional<Bytes> {
                 std::error_code error;
@@ -258,7 +259,7 @@ namespace sketch::app
                     return std::nullopt;
                 }
             };
-            const imports::Imported read = isGround ? imports::fromHeights(data, *ground) : extension == ".dae" ? imports::fromCollada(data, options->merge, fileBeside) : extension == ".3ds" ? imports::from3ds(data, *options, fileBeside) : imports::fromObj(data, *options, fileBeside);
+            const imports::Imported read = isGround ? imports::fromHeights(data, *ground) : isDxf ? imports::fromDxf(data, *dxf) : extension == ".dae" ? imports::fromCollada(data, options->merge, fileBeside) : extension == ".3ds" ? imports::from3ds(data, *options, fileBeside) : imports::fromObj(data, *options, fileBeside);
             Document& document = editor_.document;
             const commands::Clip clip = commands::clipOf(read.model, name);
             document.begin("Import");
@@ -277,6 +278,15 @@ namespace sketch::app
             editor_.zoomExtents();
             update();
             std::string told = "Imported: " + std::to_string(read.faces) + (read.faces == 1 ? " face." : " faces.");
+            if (read.faces == 0)
+                told = "Imported: " + std::to_string(read.edges) + (read.edges == 1 ? " edge." : " edges.");
+            if (!read.unread.empty())
+            {
+                told += " Left out:";
+                for (const std::string& kind : read.unread)
+                    told += (told.ends_with(':') ? " " : ", ") + kind;
+                told += ".";
+            }
             if (read.skipped > 0)
                 told += " Without an area and left out: " + std::to_string(read.skipped) + ".";
             if (!read.missing.empty())

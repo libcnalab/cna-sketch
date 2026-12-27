@@ -39,6 +39,15 @@ namespace sketch::exports
         bool bothSides = true;  ///< a face with two materials is written twice
         bool triangles = false; ///< otherwise faces that every program can read stay whole
     };
+    struct DxfOptions
+    {
+        double unit = 1; ///< millimetres of one unit in the file
+        bool faces = true, edges = true;
+    };
+    /// DXF as text, of the kind that AutoCAD 12 wrote and every program reads: faces of three and four corners, lines, layers. Groups
+    /// and components are blocks. The colours are the nearest of 255; textures are not in it.
+    [[nodiscard]] std::vector<File> toDxf(const Model& model, const std::string& name, const DxfOptions& options = {});
+
     /// COLLADA 1.4.1 (.dae): metres, the blue axis up. Components are there once, however often they are used; the textures lie beside the file.
     [[nodiscard]] std::vector<File> toCollada(const Model& model, const std::string& name, const ColladaOptions& options = {});
 }
