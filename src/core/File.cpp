@@ -713,6 +713,9 @@ namespace sketch::file
             for (const auto& [key, value] : {std::pair{"dimensionColor", n.dimensionColor}, {"textColor", n.textColor}, {"screenColor", n.screenColor}})
                 if (value)
                     one[key] = out(*value);
+            put(one, "dimensionFont", n.dimensionFont);
+            put(one, "textFont", n.textFont);
+            put(one, "screenFont", n.screenFont);
             j["notation"] = std::move(one);
         }
         j["camera"] = out(contents.camera);
@@ -806,6 +809,9 @@ namespace sketch::file
                     get(*one, key, *value);
                     *value = std::clamp(*value, 6, 96);
                 }
+                get(*one, "dimensionFont", n.dimensionFont);
+                get(*one, "textFont", n.textFont);
+                get(*one, "screenFont", n.screenFont);
                 for (const auto& [key, value] : {std::pair{"dimensionColor", &n.dimensionColor}, {"textColor", &n.textColor}, {"screenColor", &n.screenColor}})
                     if (const auto it = one->find(key); it != one->end())
                         *value = color(*it);

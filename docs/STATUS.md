@@ -31,6 +31,7 @@ SketchUp 8; the lists below say what is missing.
   Entity Info of a circle, turning a group with the crosses of Move, moving tool bars.
 - By eye: export of a PDF; printing, with a program in the place of `lp` that only keeps the file. A box of 2000 mm printed 1 : 20 measures
   100 mm on the page. Nothing was sent to a real printer.
+- By eye: a font for dimensions; a picture that another program (a stand-in) changes comes back into the material.
 - By eye: a texture laid in perspective and projected onto other faces, what Rotate, Offset, Push/Pull and Arc show, the grips of Scale, pictures of scenes, shadows of the figure and of a single line, the Shadows window, the menu of the Outliner, the File page of Model Info.
 - By eye: dividing a circle, what Move shows under the mouse, the lines of a selected component, the shadow of the figure from two sides.
 - Only by tests: things that cast or receive no shadows, Smoove along selected edges, Create Group from Slice, dividing edges, Reset Scale, Reset Skew, another radius or number of segments for a curve,
@@ -45,7 +46,6 @@ SketchUp 8; the lists below say what is missing.
 
 Left out of 1.0 although it belongs to its subjects:
 
-- editing the picture of a texture in another program
 - what a menu entry does as a sentence in the status line
 
 Known limits of what is new:
@@ -56,7 +56,7 @@ Known limits of what is new:
 - Exports have no texts, dimensions, shadows or section cuts, but for the picture, which shows what the view shows.
 - Printing puts one page on paper, as a picture of 200 dots per inch; there is no printing over several sheets. It needs CUPS, so not on Windows,
   where a PDF can be exported and printed by another program.
-- Dimensions and texts have a size and a color, one for all of a model, but always the same font.
+- Dimensions, texts with a line and texts on the screen have one font, size and color each for all of a model.
 - Two-point perspective ends when the view is turned.
 - 3D text uses the fonts that are installed. Fonts are not kept in the file: the letters are faces like others.
 - Import reads faces, lines, materials, textures, groups and smooth edges of OBJ. Curved surfaces (`curv`, `surf`) are left out.

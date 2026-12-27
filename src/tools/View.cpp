@@ -279,26 +279,39 @@ namespace sketch
 
     // ---- choosing ----------------------------------------------------------------------------------
 
-    Vec2 labelSize(const std::string& text, double height)
+    namespace
     {
-        double lines = 1, widest = 0, line = 0;
-        const auto widthOf = [](char c) { return std::string_view("mwMW~%@").contains(c) ? 11.0 : std::string_view("il.,:;'|!jtfrI ").contains(c) ? 4.8 : c >= '0' && c <= '9' ? 7.8 : 7.6; };
-        for (const char c : text)
+        std::function<double(const std::string&, double, const std::string&)>& measuring()
         {
-            if (c == '\n')
-            {
-                ++lines;
-                line = 0;
-            }
-            else if ((static_cast<unsigned char>(c) & 0xc0U) != 0x80U)
-                widest = std::max(widest, line += widthOf(c));
+            static std::function<double(const std::string&, double, const std::string&)> measure = [](const std::string& line, double height, const std::string&) {
+                double wide = 0;
+                for (const char c : line)
+                    if ((static_cast<unsigned char>(c) & 0xc0U) != 0x80U)
+                        wide += std::string_view("mwMW~%@").contains(c) ? 11.0 : std::string_view("il.,:;'|!jtfrI ").contains(c) ? 4.8 : c >= '0' && c <= '9' ? 7.8 : 7.6;
+                return wide * height / 13;
+            };
+            return measure;
         }
-        return {widest * height / 13 + 6, lines * std::round(height * 17 / 13) + 2};
+    }
+
+    void measureLinesWith(std::function<double(const std::string&, double, const std::string&)> measure) { measuring() = std::move(measure); }
+
+    Vec2 labelSize(const std::string& text, double height, const std::string& font)
+    {
+        double lines = 0, widest = 0;
+        for (std::size_t at = 0; at <= text.size(); ++lines)
+        {
+            const std::size_t end = std::min(text.find('\n', at), text.size());
+            if (end > at)
+                widest = std::max(widest, measuring()(text.substr(at, end - at), height, font));
+            at = end + 1;
+        }
+        return {widest + 6, lines * std::round(height * 17 / 13) + 2};
     }
 
     std::optional<LabelBox> labelOf(const Note& note, const Transform& world, const Projection& projection, const Notation& notation)
     {
-        const Vec2 size = labelSize(note.text, note.onScreen ? notation.screenSize : notation.textSize);
+        const Vec2 size = labelSize(note.text, note.onScreen ? notation.screenSize : notation.textSize, note.onScreen ? notation.screenFont : notation.textFont);
         if (note.onScreen)
             return LabelBox{{note.place.x * projection.width(), note.place.y * projection.height()}, size};
         const auto at = projection.toPixel(world.point(note.anchor + note.offset));
@@ -328,7 +341,7 @@ namespace sketch
     std::optional<LabelBox> labelOf(const Dimension& dimension, const Transform& world, const Projection& projection, const Model& model)
     {
         const Notation& notation = model.notation;
-        const Vec2 size = labelSize(textOf(dimension, world, model.units), notation.dimensionSize);
+        const Vec2 size = labelSize(textOf(dimension, world, model.units), notation.dimensionSize, notation.dimensionFont);
         const auto [p, q] = lineOf(dimension, world);
         const bool isLinear = dimension.kind == Dimension::Kind::Linear;
         const auto at = projection.toPixel(isLinear ? lerp(p, q, 0.5) : world.point(dimension.b + dimension.offset));

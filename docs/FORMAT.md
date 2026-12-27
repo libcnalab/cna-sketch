@@ -20,7 +20,7 @@ The JSON is UTF-8. Lengths are millimetres, whatever units the user sees; z poin
 |---|---|
 | `title`, `description` | |
 | `units` | what the user sees: `length` (`"mm"`, `"cm"`, `"m"`, `"in"`, `"ft"`, `"ft-in"`), `decimals` (for feet and inches: the fraction as a power of 1/2), `angleDecimals` |
-| `notation` | how texts and dimensions look: `dimensionEnd` and `textEnd` (`"none"`, `"slash"`, `"dot"`, `"arrow"`, `"openArrow"`), `place` of the numbers (`"level"` as the screen, or along the line `"above"`, `"within"` or `"beyond"` it), `dimensionSize`, `textSize`, `screenSize` in pixels, `dimensionColor`, `textColor`, `screenColor` |
+| `notation` | how texts and dimensions look: `dimensionEnd` and `textEnd` (`"none"`, `"slash"`, `"dot"`, `"arrow"`, `"openArrow"`), `place` of the numbers (`"level"` as the screen, or along the line `"above"`, `"within"` or `"beyond"` it), `dimensionSize`, `textSize`, `screenSize` in pixels, `dimensionColor`, `textColor`, `screenColor`, `dimensionFont`, `textFont`, `screenFont` (names of families; without one, that of the program) |
 | `camera` | `eye`, `target`, `up`, `perspective`, and `fieldOfView` in degrees or, without perspective, the `height` that is seen. With two-point perspective `shift`: how far the middle of the picture is above the horizon, in heights of the picture; programs that do not know it show the same place with a level view |
 | `style`, `shadows`, `fog` | see below |
 | `styles`, `activeStyle` | the styles of the model: `name`, `description`, `style`; and the index of the one that `style` began as |

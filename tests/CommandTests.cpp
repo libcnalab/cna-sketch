@@ -403,6 +403,7 @@ TEST(MarkTools, RoundDimensions)
     document.begin("Move");
     transformEntities(document, circle, Transform::translation({0, 0, 30}));
     document.change().notation.place = Notation::Place::Within;
+    document.change().notation.textFont = "Serif";
     document.change().notation.dimensionColor = Color{200, 0, 0, 255};
     document.commit();
     EXPECT_NEAR(document.activeContent().dimensions[0].b.z, 30, 1e-9);

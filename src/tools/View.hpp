@@ -152,7 +152,9 @@ namespace sketch
             return q.x >= at.x && q.y >= at.y && q.x <= at.x + size.x && q.y <= at.y + size.y;
         }
     };
-    [[nodiscard]] Vec2 labelSize(const std::string& text, double height = 13);
+    [[nodiscard]] Vec2 labelSize(const std::string& text, double height = 13, const std::string& font = "");
+    /// Whoever can draw letters says how wide a line of them is; until then it is guessed.
+    void measureLinesWith(std::function<double(const std::string& line, double height, const std::string& font)> measure);
     [[nodiscard]] std::optional<LabelBox> labelOf(const Note& note, const Transform& world, const Projection& projection, const Notation& notation);
     [[nodiscard]] std::optional<LabelBox> labelOf(const Dimension& dimension, const Transform& world, const Projection& projection, const Model& model);
     /// The line with the number, in the model.

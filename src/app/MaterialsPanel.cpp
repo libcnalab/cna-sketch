@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: MIT
 #include <algorithm>
+#include <condition_variable>
+#include <mutex>
+#include <random>
 #include <sstream>
+#include <thread>
 
+#include "CNAUI/application/HostServices.hpp"
 #include "CNAUI/scene/image/ImageView.hpp"
 #include "CNAUI/scene/shape/Rectangle.hpp"
 #include "app/Browser.hpp"
@@ -37,6 +42,56 @@ namespace sketch::app
                     p[3] = 255;
                 }
         }
+
+        /// A picture that is open in another program: tells whenever it was saved there.
+        class OpenPicture
+        {
+        public:
+            OpenPicture(std::filesystem::path path, std::function<void()> saved)
+                : path_(std::move(path)), watch_([path = path_, saved = std::move(saved)](const std::stop_token& stop) {
+                      std::mutex mutex;
+                      std::condition_variable_any sleeping;
+                      std::error_code error;
+                      auto known = std::filesystem::last_write_time(path, error);
+                      bool waiting = false;
+                      for (auto last = known; !stop.stop_requested();)
+                      {
+                          std::unique_lock lock(mutex);
+                          sleeping.wait_for(lock, stop, std::chrono::milliseconds(700), [] { return false; });
+                          const auto now = std::filesystem::last_write_time(path, error);
+                          if (error)
+                              continue; // some programs put a new file in the place of the old one
+                          // Not while it is still being written.
+                          waiting = waiting || now != known;
+                          if (waiting && now == last && !stop.stop_requested())
+                          {
+                              known = now;
+                              waiting = false;
+                              application::Platform::runLater(saved);
+                          }
+                          last = now;
+                      }
+                  })
+            {
+            }
+            ~OpenPicture()
+            {
+                watch_.request_stop();
+                watch_.join();
+                std::error_code error;
+                std::filesystem::remove(path_, error);
+                std::filesystem::remove(path_.parent_path(), error); // only if it is empty
+            }
+            OpenPicture(const OpenPicture&) = delete;
+            OpenPicture& operator=(const OpenPicture&) = delete;
+            [[nodiscard]] const std::filesystem::path& path() const { return path_; }
+            /// The pictures that it has given to the material, and the first one.
+            std::vector<std::shared_ptr<const Bytes>> versions;
+
+        private:
+            std::filesystem::path path_;
+            std::jthread watch_;
+        };
 
         class Materials final : public Browser
         {
@@ -284,7 +339,8 @@ namespace sketch::app
                     name->setEditable(false);
                     HBox::setHgrow(name, Priority::ALWAYS);
                     box->getChildren().add(line({name, tool(Icon::Open, "Another picture...", [this, id] { application::Platform::runLater([this, id] { choosePictureFor(id); }); }),
-                                                 tool(Icon::Save, "Export the picture...", [this, id] { application::Platform::runLater([this, id] { exportPicture(id); }); })}));
+                                                 tool(Icon::Save, "Export the picture...", [this, id] { application::Platform::runLater([this, id] { exportPicture(id); }); }),
+                                                 tool(Icon::Edit, "Edit the picture in another program", [this, id] { editElsewhere(id); })}));
                     const auto size = [&](const char* tip, double Material::*member, double Material::*other) {
                         auto text = field(formatLength(now.*member, model().units), [this, id, member, other](const std::string& typed) {
                             run([&] {
@@ -502,6 +558,71 @@ namespace sketch::app
                     commands::changeMaterial(document(), id, to, picture->second);
                 });
             }
+            /// Opens the picture with the program of the system for it. What is saved there comes into the model.
+            void editElsewhere(Id id)
+            {
+                const auto source = model().textures.find(model().materials[id].texture);
+                if (source == model().textures.end())
+                    return;
+                const auto isOf = [&](const std::shared_ptr<OpenPicture>& one) { return std::ranges::find(one->versions, source->second) != one->versions.end(); };
+                auto open = std::ranges::find_if(open_, isOf);
+                if (open == open_.end())
+                    trying("The picture cannot be opened.", [&] {
+                        const std::string& name = source->first;
+                        const auto folder = std::filesystem::temp_directory_path() / ("cna-sketch-" + std::to_string(std::random_device{}()));
+                        std::filesystem::create_directory(folder);
+                        std::filesystem::permissions(folder, std::filesystem::perms::owner_all);
+                        const auto path = folder / std::filesystem::path(std::u8string(name.begin(), name.end())).filename();
+                        file::writeBytes(path, *source->second);
+                        const auto index = opened_++;
+                        const auto one = std::make_shared<OpenPicture>(path, [this, alive = std::weak_ptr(alive_), id, index] {
+                            if (!alive.expired())
+                                takeBack(id, index);
+                        });
+                        one->versions.push_back(source->second);
+                        numbers_.push_back(index);
+                        open = open_.insert(open_.end(), one);
+                    });
+                if (open == open_.end())
+                    return;
+                application::HostServices{}.showDocument(utf8((*open)->path()));
+                context_.editor.tell("The picture opens in another program. Save it there, and the material shows it.");
+            }
+            void takeBack(Id id, std::size_t index)
+            {
+                const auto number = std::ranges::find(numbers_, index);
+                if (number == numbers_.end() || !model().materials.has(id))
+                    return;
+                OpenPicture& open = *open_[static_cast<std::size_t>(number - numbers_.begin())];
+                // Another drawing may be open by now, or the material has got another picture.
+                const auto source = model().textures.find(model().materials[id].texture);
+                if (source == model().textures.end() || std::ranges::find(open.versions, source->second) == open.versions.end())
+                    return;
+                trying("The picture cannot be read.", [&] {
+                    const Bytes picture = file::readBytes(open.path());
+                    const auto image = decodeImage(picture), before = decodeImage(*source->second);
+                    if (!image)
+                        throw std::runtime_error("This is not a picture in a format that is known here (PNG, JPEG, BMP, GIF, TGA).");
+                    if (picture == *source->second)
+                        return;
+                    context_.editor.tool().cancel();
+                    run([&] {
+                        Material to = model().materials[id];
+                        if (!to.isTinted() && !to.colorize)
+                        {
+                            const auto a = to.color.a;
+                            to.color = image->mean();
+                            to.color.a = a;
+                        }
+                        if (before && before->width * image->height != before->height * image->width)
+                            to.height = to.width * image->height / image->width;
+                        edited_ = NONE;
+                        commands::changeMaterial(document(), id, to, picture);
+                    });
+                    if (const auto now = model().textures.find(model().materials[id].texture); now != model().textures.end())
+                        open.versions.push_back(now->second);
+                });
+            }
             void exportPicture(Id id)
             {
                 if (!model().materials.has(id))
@@ -513,6 +634,10 @@ namespace sketch::app
                     trying("\"" + utf8(path->filename()) + "\" cannot be saved.", [&] { file::writeBytes(*path, bytesOf(model().materials[id])); });
             }
 
+            std::vector<std::shared_ptr<OpenPicture>> open_;
+            std::vector<std::size_t> numbers_; ///< of these
+            std::size_t opened_ = 0;
+            std::shared_ptr<int> alive_ = std::make_shared<int>(0);
             ColorEditor::Mode mode_ = ColorEditor::Mode::Wheel;
             bool linked_ = true;
             Id edited_ = NONE;

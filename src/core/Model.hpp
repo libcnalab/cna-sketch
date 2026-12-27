@@ -92,6 +92,7 @@ namespace sketch
         End dimensionEnd = End::Arrow, textEnd = End::Arrow;
         Place place = Place::Level;
         int dimensionSize = 13, textSize = 13, screenSize = 13; ///< in pixels
+        std::string dimensionFont, textFont, screenFont; ///< names of families; empty: that of the program
         std::optional<Color> dimensionColor, textColor, screenColor; ///< none: what is seen best before the background
         friend bool operator==(const Notation&, const Notation&) = default;
     };

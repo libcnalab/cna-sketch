@@ -11,7 +11,9 @@
 #include "CNAUI/scene/text/Text.hpp"
 #include "app/Icons.hpp"
 
+#include <map>
 #include <numbers>
+#include <tuple>
 
 namespace sketch::app
 {
@@ -32,8 +34,30 @@ namespace sketch::app
         };
     }
 
+    namespace
+    {
+        text::Font fontOf(const std::string& family, double size) { return family.empty() ? text::Font::font(size) : text::Font::font(family, size); }
+
+        /// The width of a line of letters. The same ones are asked for again and again.
+        double widthOf(const std::string& line, double height, const std::string& family)
+        {
+            static std::map<std::tuple<std::string, double, std::string>, double> known;
+            if (known.size() > 5000)
+                known.clear();
+            const auto [at, isNew] = known.try_emplace({line, height, family}, 0);
+            if (isNew)
+            {
+                text::Text measured(line);
+                measured.setFont(fontOf(family, height));
+                at->second = measured.getLayoutBounds().getWidth();
+            }
+            return at->second;
+        }
+    }
+
     Viewport::Viewport(Editor& editor) : editor_(editor), view_(std::make_shared<cna::CnaView>()), over_(std::make_shared<canvas::Canvas>(100, 100))
     {
+        measureLinesWith(widthOf);
         setFocusTraversable(true);
         setInputMethodRequests(std::make_shared<Typing>(*this));
         setMinSize(100, 100);
@@ -327,11 +351,11 @@ namespace sketch::app
             for (const Id n : d.notes.ids())
                 if (isShown(model, d.notes[n]))
                     if (const auto box = labelOf(d.notes[n], place.world, projection, model.notation))
-                        all.push_back({*box, d.notes[n].text, active && editor_.document.isSelected({Entity::Kind::Note, n}), d.notes[n].onScreen ? model.notation.screenSize : model.notation.textSize, d.notes[n].onScreen ? model.notation.screenColor : model.notation.textColor});
+                        all.push_back({*box, d.notes[n].text, active && editor_.document.isSelected({Entity::Kind::Note, n}), d.notes[n].onScreen ? model.notation.screenSize : model.notation.textSize, d.notes[n].onScreen ? model.notation.screenColor : model.notation.textColor, d.notes[n].onScreen ? model.notation.screenFont : model.notation.textFont});
             for (const Id n : d.dimensions.ids())
                 if (isShown(model, d.dimensions[n]))
                     if (const auto box = labelOf(d.dimensions[n], place.world, projection, model))
-                        all.push_back({*box, textOf(d.dimensions[n], place.world, model.units), active && editor_.document.isSelected({Entity::Kind::Dimension, n}), model.notation.dimensionSize, model.notation.dimensionColor});
+                        all.push_back({*box, textOf(d.dimensions[n], place.world, model.units), active && editor_.document.isSelected({Entity::Kind::Dimension, n}), model.notation.dimensionSize, model.notation.dimensionColor, model.notation.dimensionFont});
         });
         return all;
     }
@@ -342,7 +366,7 @@ namespace sketch::app
         for (const Label& label : all)
         {
             g.save();
-            g.setFont(text::Font::font(label.size));
+            g.setFont(fontOf(label.font, label.size));
             if (label.box.angle != 0)
             {
                 const Vec2 middle = label.box.middle();
@@ -425,9 +449,8 @@ namespace sketch::app
         }
         if (overlay.tip && !overlay.tip->text.empty())
         {
-            text::Text measured(overlay.tip->text);
-            measured.setFont(text::Font::font(13));
-            const double w = std::ceil(measured.getLayoutBounds().getWidth()) + 12, h = labelSize(overlay.tip->text).y + 4;
+            const Vec2 size = labelSize(overlay.tip->text);
+            const double w = std::ceil(size.x) + 6, h = size.y + 4;
             const double x = std::clamp(overlay.tip->at.x, 0.0, std::max(0.0, over_->getWidth() - w)), y = std::clamp(overlay.tip->at.y, 0.0, std::max(0.0, over_->getHeight() - h));
             g.setFont(text::Font::font(13));
             g.setTextBaseline(VPos::CENTER);

@@ -858,11 +858,18 @@ namespace sketch::app
                 if (!none)
                     say("Size", size < 1024 * 1024 ? formatNumber(static_cast<double>(size) / 1024, 1) + " KB" : formatNumber(static_cast<double>(size) / 1024 / 1024, 1) + " MB");
             }
-            /// The size and the color of some writing.
-            void writing(VBox& box, int Notation::* size, std::optional<Color> Notation::* ink)
+            /// The font, the size and the color of some writing.
+            void writing(VBox& box, std::string Notation::* font, int Notation::* size, std::optional<Color> Notation::* ink)
             {
                 static constexpr std::array SIZES{9, 10, 11, 12, 13, 14, 16, 18, 20, 24, 30, 36, 48};
                 const Notation& now = model().notation;
+                std::vector<std::string> fonts{"Usual"};
+                std::ranges::copy(text::Font::getFamilies(), std::back_inserter(fonts));
+                const auto known = std::ranges::find(fonts, now.*font);
+                if (known == fonts.end() && !(now.*font).empty())
+                    fonts.push_back(now.*font); // not on this computer
+                const int at = (now.*font).empty() ? 0 : static_cast<int>(std::ranges::find(fonts, now.*font) - fonts.begin());
+                box.getChildren().add(row("Font", choice(fonts, at, [this, font, fonts](int i) { change("Font of Texts", [&](Model& m) { m.notation.*font = i <= 0 ? "" : fonts[static_cast<std::size_t>(i)]; }); })));
                 std::vector<std::string> names;
                 int chosen = -1;
                 for (const int s : SIZES)
@@ -884,7 +891,7 @@ namespace sketch::app
             void dimensions(VBox& box)
             {
                 box.getChildren().add(heading("Numbers"));
-                writing(box, &Notation::dimensionSize, &Notation::dimensionColor);
+                writing(box, &Notation::dimensionFont, &Notation::dimensionSize, &Notation::dimensionColor);
                 box.getChildren().add(row("Place", choice({"Level with the screen", "Above the line", "In the line", "Beyond the line"}, static_cast<int>(model().notation.place), [this](int i) { change("Place of Numbers", [&](Model& m) { m.notation.place = static_cast<Notation::Place>(i); }); })));
                 box.getChildren().add(heading("Lines"));
                 box.getChildren().add(row("Ends", ends(&Notation::dimensionEnd)));
@@ -911,10 +918,10 @@ namespace sketch::app
                     })});
                 };
                 box.getChildren().add(heading("Texts on the screen"));
-                writing(box, &Notation::screenSize, &Notation::screenColor);
+                writing(box, &Notation::screenFont, &Notation::screenSize, &Notation::screenColor);
                 box.getChildren().add(selecting("Select All of Them", true));
                 box.getChildren().add(heading("Texts with a line"));
-                writing(box, &Notation::textSize, &Notation::textColor);
+                writing(box, &Notation::textFont, &Notation::textSize, &Notation::textColor);
                 box.getChildren().add(row("End of the line", ends(&Notation::textEnd)));
                 box.getChildren().add(selecting("Select All of Them", false));
             }
