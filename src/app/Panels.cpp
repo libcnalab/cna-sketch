@@ -504,6 +504,7 @@ namespace sketch::app
                 std::shared_ptr<TreeItem<std::string>> selected;
                 fill(*root, Model::ROOT, {}, 0, selected);
                 auto tree = std::make_shared<TreeView<std::string>>(root);
+                tree->setCellFactory([this](auto&) { return std::make_shared<Entry>(*this); });
                 if (selected)
                     tree->getSelectionModel()->select(selected);
                 tree->getSelectionModel()->selectedItemProperty().addListener([this](const auto&, const auto&, const std::shared_ptr<TreeItem<std::string>>& item) {
@@ -540,6 +541,71 @@ namespace sketch::app
             }
 
         private:
+            /// Can be dragged onto another entry, into which the group or component is put then.
+            class Entry final : public TreeCell<std::string>
+            {
+            public:
+                explicit Entry(Outliner& of)
+                {
+                    setOnDragDetected([this, &of](MouseEvent& event) {
+                        const auto* place = of.placeOf(getTreeItem());
+                        if (!place || place->empty())
+                            return;
+                        of.dragged_ = *place;
+                        input::ClipboardContent content;
+                        content.putString(getItem());
+                        startDragAndDrop(input::TransferMode::MOVE).setContent(content);
+                        event.consume();
+                    });
+                    setOnDragOver([this, &of](input::DragEvent& event) {
+                        const auto* place = of.placeOf(getTreeItem());
+                        if (!place || of.dragged_.empty() || *place == of.dragged_)
+                            return;
+                        event.acceptTransferModes(input::TransferMode::MOVE);
+                        event.consume();
+                    });
+                    setOnDragEntered([this, &of](input::DragEvent&) {
+                        if (const auto* place = of.placeOf(getTreeItem()); place && !of.dragged_.empty() && *place != of.dragged_)
+                            setStyle("-fx-background-color: #cfe3ff; -fx-text-fill: black;");
+                    });
+                    setOnDragExited([this](input::DragEvent&) { setStyle(""); });
+                    setOnDragDropped([this, &of](input::DragEvent& event) {
+                        const auto* place = of.placeOf(getTreeItem());
+                        if (!place || of.dragged_.empty())
+                            return;
+                        event.setDropCompleted(true);
+                        event.consume();
+                        // Not now: the list is made anew, with this cell in it.
+                        application::Platform::runLater([&of, what = of.dragged_, into = *place] { of.put(what, into); });
+                    });
+                    setOnDragDone([&of](input::DragEvent&) { of.dragged_.clear(); });
+                }
+
+            protected:
+                void updateItem(const std::string& name, bool empty) override
+                {
+                    TreeCell::updateItem(name, empty);
+                    setText(empty ? "" : name);
+                    setGraphic(empty || !getTreeItem() ? nullptr : getTreeItem()->getGraphic());
+                }
+            };
+            [[nodiscard]] const std::vector<Id>* placeOf(const std::shared_ptr<TreeItem<std::string>>& item) const
+            {
+                const auto at = item ? places_.find(item.get()) : places_.end();
+                return at == places_.end() ? nullptr : &at->second;
+            }
+            void put(const std::vector<Id>& what, const std::vector<Id>& into)
+            {
+                std::string why;
+                run([&] {
+                    why = commands::regroup(document(), what, into);
+                    if (why.empty())
+                        expanded_.insert(into);
+                });
+                if (!why.empty())
+                    context_.editor.tell(why);
+            }
+            std::vector<Id> dragged_;
             [[nodiscard]] std::string nameOfFile() const
             {
                 const auto name = context_.file().stem().u8string();

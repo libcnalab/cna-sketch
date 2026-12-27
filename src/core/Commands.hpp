@@ -57,6 +57,10 @@ namespace sketch::commands
     /// Whether something selected can be exploded.
     [[nodiscard]] bool canExplode(const Document& document);
     void explode(Document& document);
+    /// Puts an instance into another group, where it stays in its place in the model; it is selected there then.
+    /// @param what the instances on the way to it, from the model inwards @param into the same for the group, empty for the model
+    /// @return why that cannot be; empty if it was done
+    std::string regroup(Document& document, const std::vector<Id>& what, const std::vector<Id>& into);
     /// Gives the selected components a definition of their own.
     void makeUnique(Document& document);
     void setLocked(Document& document, bool locked);

@@ -314,6 +314,73 @@ TEST(Commands, ScenesKeepTheViewWithoutSteps)
     EXPECT_EQ(document.undoName(), last);
 }
 
+TEST(Commands, RegroupingLeavesThingsInTheirPlace)
+{
+    Document document;
+    // A group that is turned and moved, with another one in it, and one beside it.
+    Id outer = NONE, inner = NONE, beside = NONE;
+    commands::change(document, "Groups", [&](Model& m) {
+        const auto add = [&m](Definition::Kind kind) {
+            Definition d;
+            d.kind = kind;
+            d.guides.add({{1, 2, 3}, {}});
+            return m.definitions.add(std::make_shared<const Definition>(std::move(d)));
+        };
+        const Id a = add(Definition::Kind::Group), b = add(Definition::Kind::Group), c = add(Definition::Kind::Component);
+        Definition content = m.definition(a);
+        Instance one;
+        one.definition = b;
+        one.at = Transform::translation({10, 0, 0});
+        inner = content.instances.add(one);
+        m.definitions[a] = std::make_shared<const Definition>(std::move(content));
+        Definition root = m.root();
+        one.definition = a;
+        one.at = Transform::translation({100, 200, 0}) * Transform::rotation({}, Z_AXIS, 1.0);
+        outer = root.instances.add(one);
+        one.definition = c;
+        one.at = Transform::translation({-50, 0, 7}) * Transform::rotation({}, X_AXIS, 0.5);
+        beside = root.instances.add(one);
+        m.definitions[Model::ROOT] = std::make_shared<const Definition>(std::move(root));
+    });
+    const auto worldOf = [&document](const std::vector<Id>& path) {
+        Transform t;
+        Id d = Model::ROOT;
+        for (const Id i : path)
+        {
+            t = t * document.model().definition(d).instances[i].at;
+            d = document.model().definition(d).instances[i].definition;
+        }
+        return t.point({1, 2, 3});
+    };
+    EXPECT_FALSE(commands::regroup(document, {outer}, {outer, inner}).empty()) << "it would contain itself";
+    EXPECT_FALSE(commands::regroup(document, {outer}, {outer}).empty());
+    EXPECT_FALSE(commands::regroup(document, {beside}, {}).empty()) << "it is there already";
+    EXPECT_FALSE(commands::regroup(document, {}, {outer}).empty());
+    EXPECT_FALSE(commands::regroup(document, {beside, 7}, {outer}).empty());
+
+    const Vec3 was = worldOf({beside});
+    ASSERT_EQ(commands::regroup(document, {beside}, {outer, inner}), "");
+    EXPECT_EQ(document.model().root().instances.size(), 1U);
+    ASSERT_EQ(document.path(), (std::vector<Id>{outer, inner}));
+    const Id made = onlyInstance(document);
+    EXPECT_TRUE(document.isSelected({Entity::Kind::Instance, made}));
+    EXPECT_NEAR(distance(worldOf({outer, inner, made}), was), 0, 1e-9);
+    // And out of everything.
+    ASSERT_EQ(commands::regroup(document, {outer, inner, made}, {}), "");
+    EXPECT_TRUE(document.path().empty());
+    ASSERT_EQ(document.model().root().instances.size(), 2U);
+    EXPECT_NEAR(distance(worldOf({document.selection().begin()->id}), was), 0, 1e-9);
+    document.undo();
+    document.undo();
+    EXPECT_NEAR(distance(worldOf({beside}), was), 0, 1e-12);
+    commands::change(document, "Lock", [&](Model& m) {
+        Definition root = m.root();
+        root.instances[outer].locked = true;
+        m.definitions[Model::ROOT] = std::make_shared<const Definition>(std::move(root));
+    });
+    EXPECT_FALSE(commands::regroup(document, {beside}, {outer}).empty()) << "it is locked";
+}
+
 TEST(Commands, ScenesAreMovedAndRemoved)
 {
     Document document;

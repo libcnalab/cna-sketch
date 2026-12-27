@@ -455,6 +455,58 @@ namespace sketch::commands
         });
     }
 
+    std::string regroup(Document& document, const std::vector<Id>& what, const std::vector<Id>& into)
+    {
+        struct Place
+        {
+            Id definition = Model::ROOT;
+            Transform world;
+            bool locked = false;
+        };
+        const Model& model = document.model();
+        // Nothing if there is no such place any more.
+        const auto placeOf = [&model](const std::vector<Id>& path) -> std::optional<Place> {
+            Place at;
+            for (const Id i : path)
+            {
+                const auto& all = model.definition(at.definition).instances;
+                if (!all.has(i))
+                    return std::nullopt;
+                at.world = at.world * all[i].at;
+                at.locked = at.locked || all[i].locked;
+                at.definition = all[i].definition;
+            }
+            return at;
+        };
+        if (what.empty())
+            return "The model itself cannot be put anywhere.";
+        const std::vector<Id> around(what.begin(), what.end() - 1);
+        const auto from = placeOf(around), to = placeOf(into);
+        if (!from || !to || !model.definition(from->definition).instances.has(what.back()))
+            return "It is not there any more.";
+        Instance moved = model.definition(from->definition).instances[what.back()];
+        if (from->definition == to->definition)
+            return around == into ? "It is there already." : "Both are copies of the same component.";
+        if (from->locked || to->locked || moved.locked)
+            return "What is locked cannot be changed.";
+        if (model.isWithin(to->definition, moved.definition))
+            return "Nothing can contain itself.";
+        if (std::abs(to->world.determinant()) < 1e-12)
+            return "That group is flat.";
+        moved.at = to->world.inverse() * from->world * moved.at;
+        moved.glued = false;
+        Id made = NONE;
+        run(document, "Move into Group", [&] {
+            document.edit(from->definition).instances.remove(what.back());
+            made = document.edit(to->definition).instances.add(moved);
+        });
+        document.closeAll();
+        for (const Id i : into)
+            document.open(i);
+        document.select({{Entity::Kind::Instance, made}});
+        return {};
+    }
+
     void makeUnique(Document& document)
     {
         std::vector<Id> shared;
