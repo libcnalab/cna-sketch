@@ -62,7 +62,8 @@ SketchUp 8; the lists below say what is missing.
 - By tests and by eye: radius and diameter dimensions go with a circle or an arc that gets another shape; freehand, polygons, arcs and their ends moved in the window.
 - By tests and by eye: COLLADA is written and read. SketchUp 8 takes a file of this program without complaint and shows the same model with the same textures, and its own export comes in as one group with
   its component; the files are valid by the schema of COLLADA 1.4.1. Not tried: files of other programs, more than a small model.
-- By tests and by eye: while a menu is open, the status line tells what the entry under the mouse does.
+- By tests and by eye: while a menu is open, also one of a window, the status line tells what the entry under the mouse does.
+- By eye: renaming a scene from its menu, deleting two at once, a dimension that changes from radius to diameter.
 - By tests and by eye: File > Import takes pictures, as a picture that lies on a face or the ground and goes with it, or as the texture of a face; by eye alone: as a photograph, the menu of a picture, exporting and reloading it, Ctrl while placing; not tried in the window: the arrow keys while placing.
 - By eye: the grips of Scale, of which those behind the model are hidden.
 - By eye: Move takes a corner of a box by itself, an edge, and a circle at its quarter. Only by tests: the end and the middle of an arc. Not tried: the corners of a polygon.
@@ -84,7 +85,7 @@ SketchUp 8; the lists below say what is missing.
 - By eye: a texture laid in perspective and projected onto other faces, what Rotate, Offset, Push/Pull and Arc show, the grips of Scale, pictures of scenes, shadows of the figure and of a single line, the Shadows window, the menu of the Outliner, the File page of Model Info.
 - By eye: dividing a circle, what Move shows under the mouse, the lines of a selected component, the shadow of the figure from two sides.
 - Only by tests: things that cast or receive no shadows, Smoove along selected edges, Create Group from Slice, dividing edges, Reset Scale, Reset Skew, another radius or number of segments for a curve,
-  dimensions of arcs, changing a dimension from radius to diameter,
+  dimensions of arcs,
   hiding texts, dimensions, guides and section planes; From Contours, Drape, Add Detail, Flip Edge; OBJ files from other programs than this one were not tried but for small ones
   written by hand.
 - Only by tests: replacing components, `.cskm` and `.csks`, unique textures, Outer Shell, Trim, Split, Intersect (of solids), the axes of a group.

@@ -216,6 +216,7 @@ namespace sketch::app
         std::map<PanelKind, std::unique_ptr<Panel>> panels_;
         std::shared_ptr<Clock> clock_;
         std::shared_ptr<Clock> menuWatch_; ///< runs while a menu is open
+        util::ScopedSubscription menusOpened_;
         std::shared_ptr<MenuBar> menuBar_;
         std::filesystem::path path_;
         std::vector<std::filesystem::path> recentPaths_;

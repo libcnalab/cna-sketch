@@ -498,14 +498,16 @@ namespace sketch::app
             }
             return names.has_value();
         });
-        for (const auto& one : menuBar_->getMenus())
-            one->setOnShown([this](event::Event&) { menuWatch_->begin(); });
+        menusOpened_ = stage::Window::getWindows().subscribe([this] {
+            for (const stage::Window* window : stage::Window::getWindows())
+                if (dynamic_cast<const ContextMenu*>(window) != nullptr)
+                    menuWatch_->begin();
+        });
     }
 
     std::shared_ptr<ContextMenu> MainWindow::buildContextMenu(bool pointed)
     {
         auto menu = std::make_shared<ContextMenu>();
-        menu->setOnShown([this](stage::WindowEvent&) { menuWatch_->begin(); });
         // What is clicked is meant, unless it belongs to what is selected already.
         const auto hit = pointed ? editor_.view().pick(editor_.mouse()) : std::nullopt;
         if (hit && !editor_.document.isSelected(*hit))
@@ -1233,7 +1235,6 @@ namespace sketch::app
     std::shared_ptr<ContextMenu> MainWindow::sceneMenu(std::size_t scene)
     {
         auto menu = std::make_shared<ContextMenu>();
-        menu->setOnShown([this](stage::WindowEvent&) { menuWatch_->begin(); });
         const auto add = [&](const std::string& text, std::function<void()> action, bool enabled = true) {
             auto entry = item(text, "", std::move(action));
             entry->setDisable(!enabled);

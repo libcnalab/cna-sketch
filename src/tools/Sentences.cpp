@@ -199,6 +199,27 @@ namespace sketch
                 {"Move Left", "Puts the scene before the one on its left."},
                 {"Move Right", "Puts the scene after the one on its right."},
                 {"Scenes...", "Shows all scenes with what they keep."},
+                // Menus of the windows
+                {"Go to Scene", "Shows the model as the scene has kept it."},
+                {"Rename Scene", "Gives the scene another name."},
+                {"Update the Picture", "Draws the small picture of the scene anew."},
+                {"Add Scene with a Photograph...", "Makes a scene in which the camera is matched with a photograph."},
+                {"Show Details", "Shows what each scene keeps, or the list alone."},
+                {"Expand All", "Shows what is in every group."},
+                {"Collapse All", "Shows only what is outermost."},
+                {"Purge", "Takes away what is used nowhere."},
+                {"Purge Unused", "Takes away what is used nowhere in the model."},
+                {"Add to Model", "Keeps it in the model, even before it is used."},
+                {"Duplicate", "Makes another one like it, to be changed."},
+                {"Export Texture Image...", "Writes the picture of the texture to a file."},
+                {"Open Collection...", "Shows what is in a folder."},
+                {"New Collection...", "Makes a folder for things to be kept."},
+                {"Save as New Collection...", "Writes everything that is shown here to a folder."},
+                {"Refresh", "Looks once more what is in the folder."},
+                {"Delete File", "Deletes the file from the folder. The model stays as it is."},
+                {"Load Component From File...", "Brings a component from a file into the model."},
+                {"Select Instances", "Selects all copies of the component in the open group."},
+                {"Show Groups, Too", "Lists groups beside the components."},
             };
             return all;
         }
