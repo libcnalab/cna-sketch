@@ -55,7 +55,7 @@ namespace sketch
     struct Surroundings
     {
         bool hideRest = false, hideSimilar = false;
-        double fadeRest = 0.55, fadeSimilar = 0.35; ///< how far towards white, 0 to 1
+        double fadeRest = 0.55, fadeSimilar = 0.35; ///< how far towards the background, 0 to 1
         bool componentAxes = false;                 ///< whether the axes of each component are shown
     };
 

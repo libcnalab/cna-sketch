@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include <gtest/gtest.h>
 
-#include <chrono>
+#include <ctime>
 #include <cstring>
 #include <filesystem>
 #include <limits>
@@ -198,12 +198,13 @@ TEST(ImportObj, LargeOnesInTime)
             const int a = y * (N + 1) + x + 1;
             text += "f " + std::to_string(a) + " " + std::to_string(a + 1) + " " + std::to_string(a + N + 2) + "\nf " + std::to_string(a) + " " + std::to_string(a + N + 2) + " " + std::to_string(a + N + 1) + "\n";
         }
-    const auto start = std::chrono::steady_clock::now();
+    // The time of the processor: others may keep the computer busy.
+    const std::clock_t start = std::clock();
     const auto all = read(text);
     EXPECT_GT(all.faces, 5000U);
     EXPECT_LT(all.faces, 45000U);
     EXPECT_NEAR(all.model.root().mesh.bounds().high.x, N * 100.0, 1e-6);
-    EXPECT_LT(std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(), 20);
+    EXPECT_LT(static_cast<double>(std::clock() - start) / CLOCKS_PER_SEC, 20);
 }
 
 namespace

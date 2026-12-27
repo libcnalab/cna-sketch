@@ -654,6 +654,13 @@ namespace sketch
             return place.hiddenShown ? 0.4 : 0.0;
         };
         bool veils = groundSide != 0;
+        // What is seen through that which is faded, below the horizon.
+        Color backdrop = model.fog.shown ? mist : style.background;
+        if (groundSide == 1)
+        {
+            const auto through = [&](std::uint8_t back, std::uint8_t over) { return static_cast<std::uint8_t>(std::lround(std::lerp(double(back), double(over), style.ground.a / 255.0))); };
+            backdrop = {through(backdrop.r, style.ground.r), through(backdrop.g, style.ground.g), through(backdrop.b, style.ground.b), 255};
+        }
         const auto common = [&](gfx::ShaderEffect& effect) {
             Device::set(effect, "Veil", veils ? style.ground : Color{0, 0, 0, 0});
             Device::set(effect, "EyeHeight", eye.z);
@@ -664,6 +671,8 @@ namespace sketch
             Device::set(effect, "FogOn", model.fog.shown ? 1 : 0);
             effect.SetUniformVec2("FogRange", static_cast<float>(begin + size * model.fog.from), static_cast<float>(begin + size * model.fog.to));
             Device::set(effect, "FogColor", mist);
+            Device::set(effect, "Behind", backdrop);
+            Device::set(effect, "Above", style.showSky && !model.fog.shown ? style.sky : Color{0, 0, 0, 0});
         };
         // What lies in the plane of a cut is cut away: numbers of single precision could not decide it.
         const double inPlane = 0.02 + farthest * 2e-6;
@@ -1360,7 +1369,9 @@ namespace sketch
         if (!document.path().empty())
             if (Box box = model.bounds(document.activeDefinition()); !box.isEmpty())
             {
-                const Vec3 room = Vec3{1, 1, 1} * (box.diagonal() * 0.03);
+                // As far around it on the screen however large it is.
+                const double pixel = 40 * scale * projection.pixelSize(world.point(box.center()));
+                const Vec3 room{pixel / std::max(1e-9, length(world.x)), pixel / std::max(1e-9, length(world.y)), pixel / std::max(1e-9, length(world.z))};
                 box.low -= room;
                 box.high += room;
                 loose.box(box, world, GROUP_BOX, scale, true);

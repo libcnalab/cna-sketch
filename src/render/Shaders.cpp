@@ -20,6 +20,16 @@ uniform vec4 FogColor;
 uniform vec4 Forward; // w: 1 without perspective
 uniform vec4 Veil;       // the color of the ground; a: how much of it covers what is on its other side
 uniform float EyeHeight; // above the ground
+uniform vec4 Behind;     // the color of the background
+uniform vec4 Above;      // that of the sky; a: whether there is one
+vec3 faded(vec3 color, vec3 p, float fade)
+{
+    // Towards what is behind the model, as if one could see through a little.
+    if (fade <= 0.0) return color;
+    float up = Forward.w > 0.5 ? Forward.z : normalize(p).z;
+    vec3 back = up >= 0.0 && Above.a > 0.0 ? mix(mix(Above.rgb, vec3(1.0), 0.8), Above.rgb, clamp(up * 5.0, 0.0, 1.0)) : Behind.rgb;
+    return mix(color, back, fade);
+}
 bool isCut(vec3 p)
 {
     vec4 at = vec4(p, 1.0);
@@ -138,7 +148,7 @@ void main()
     float flatLight = abs(dot(normalize(vFlat), Light));
     float sun = ShadowOn == 1 && toLight > 0.0 ? lit(vPosition, 1.7 * sqrt(max(0.0, 1.0 - flatLight * flatLight)) / max(flatLight, 0.05)) : 1.0;
     vec3 shaded = color.rgb * min(Ambient + Diffuse * toLight * sun, 1.0);
-    shaded = veiled(mix(fogged(shaded, vPosition), vec3(1.0), Fade), vPosition);
+    shaded = veiled(faded(fogged(shaded, vPosition), vPosition, Fade), vPosition);
     oColor = vec4(shaded, color.a);
 }
 )"};
@@ -273,7 +283,7 @@ void main()
     if (Stub > 0.0 && min(vAlong.x, vAlong.z - vAlong.x) / vAlong.y > Stub) discard;
     if (vDashed > 1.5) { if (mod(vAlong.x / vAlong.y, DashLength * 0.72) > DashLength * 0.3) discard; }
     else if (vDashed > 0.5 && mod(vAlong.x / vAlong.y, DashLength) > DashLength * 0.55) discard;
-    oColor = vec4(veiled(mix(fogged(vColor.rgb, vPosition), vec3(1.0), Fade), vPosition), vColor.a);
+    oColor = vec4(veiled(faded(fogged(vColor.rgb, vPosition), vPosition, Fade), vPosition), vColor.a);
 }
 )"};
     }

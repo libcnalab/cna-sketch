@@ -95,6 +95,7 @@ SketchUp 8; the lists below say what is missing.
   hiding guides and section planes.
 - By eye: a scene of Blender 4.3 (a textured box, a smooth cylinder, two heads, one of them mirrored) as OBJ, and written on as COLLADA by Assimp, looks right.
 - By eye: ground from contours with a bay in them.
+- Side by side with SketchUp 8: an open group has a frame that is as far around it on the screen however large it is, and what lies outside fades into the background.
 - Side by side with SketchUp 8: dimensions go where the mouse goes from the second point, onto the ground or upright. Unlike there never behind a face, nor in a plane that is
   seen from the side.
 - Side by side with SketchUp 8: guides by the Tape Measure and the Protractor, texts, a section plane on a side and the look of its cut.
