@@ -229,7 +229,13 @@ namespace sketch
                 break;
             case Entity::Kind::Section:
                 if (d.sections.has(e.id))
-                    box.add(inverse.point(d.sections[e.id].center));
+                {
+                    const Section& section = d.sections[e.id];
+                    const PlaneFrame frame(section.plane);
+                    for (const double u : {-0.5, 0.5})
+                        for (const double v : {-0.5, 0.5})
+                            box.add(inverse.point(section.center + (frame.u * u + frame.v * v) * section.size));
+                }
                 break;
             default: break;
             }

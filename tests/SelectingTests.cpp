@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "Hand.hpp"
+#include "core/Edit.hpp"
 #include "core/File.hpp"
 #include "core/Openings.hpp"
 
@@ -462,4 +463,34 @@ TEST(Surroundings, OthersOfTheOpenComponentAreToldFromTheRest)
     document.active().instances[second].hidden = true;
     document.commit();
     EXPECT_EQ(hand.editor.overlay().lines.size(), lines + 6);
+}
+
+TEST(Zoom, ASectionPlaneAndAPointAreSeenFromSomeDistance)
+{
+    Hand hand;
+    Document& document = hand.editor.document;
+    document.begin("Things");
+    Section section;
+    section.plane = Plane::through({50, 50, 50}, {1, 0, 0});
+    section.center = {50, 50, 50};
+    section.size = 400;
+    const Id s = document.active().sections.add(section);
+    Guide point;
+    point.point = {20, 30, 0};
+    const Id g = document.active().guides.add(point);
+    document.commit();
+    const Box plane = boundsOf(document, {{Entity::Kind::Section, s}});
+    EXPECT_NEAR(plane.size().y, 400, 1e-6);
+    EXPECT_NEAR(plane.size().z, 400, 1e-6);
+    hand.editor.zoomTo(plane);
+    EXPECT_GT(distance(hand.editor.camera().eye, section.center), 400);
+    const double before = distance(hand.editor.camera().eye, point.point);
+    hand.editor.zoomTo(boundsOf(document, {{Entity::Kind::Guide, g}}));
+    const double after = distance(hand.editor.camera().eye, point.point);
+    EXPECT_GT(after, before * 0.02);
+    EXPECT_LT(after, before * 0.5);
+    const auto pixel = hand.editor.projection().toPixel(point.point);
+    ASSERT_TRUE(pixel);
+    EXPECT_NEAR(pixel->x, 500, 1);
+    EXPECT_NEAR(pixel->y, 400, 1);
 }

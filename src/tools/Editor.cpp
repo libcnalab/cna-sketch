@@ -307,7 +307,13 @@ namespace sketch
         const auto corners = box.corners();
         next.shift = 0;
         const double room = 1.08; // a little air around
-        if (!camera_.perspective)
+        if (box.diagonal() < 1)
+        {
+            // A point has no size: ten times nearer than it is now.
+            next.height = camera_.height / 10;
+            next.eye = box.center() - forward * (distance(camera_.eye, box.center()) / (camera_.perspective ? 10 : 1));
+        }
+        else if (!camera_.perspective)
         {
             double x = 0, y = 0;
             for (const Vec3 c : corners)

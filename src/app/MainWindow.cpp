@@ -743,8 +743,11 @@ namespace sketch::app
             separate();
             const Id first = *sections.begin();
             const bool active = content.sections[first].active;
-            add(active ? "Do Not Cut" : "Active Cut", command([first, active](Document& d) { commands::activateSection(d, active ? NONE : first); }));
             add("Reverse", command(commands::reverseSections));
+            auto cuts = std::make_shared<CheckMenuItem>("Active Cut");
+            cuts->setSelected(active);
+            cuts->setOnAction([run = command([first, active](Document& d) { commands::activateSection(d, active ? NONE : first); })](auto&) { run(); });
+            menu->getItems().add(cuts);
             if (sections.size() == 1)
             {
                 add("Align View", [this, plane = document.activeTransform().plane(content.sections[first].plane)] { editor_.lookAt(plane, true); });

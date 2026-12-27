@@ -879,18 +879,17 @@ namespace sketch
             }
         };
 
-        // What is nearer than the depth buffer counts is put at its beginning. A line that goes through there would get a wrong
-        // depth all along, so it is drawn in two pieces.
+        // What is nearer or farther than the depth buffer counts is put at its beginning or end. A line that goes through there
+        // would get a wrong depth all along, so it is drawn in pieces.
         const auto longLine = [&](Loose& to, Vec3 a, Vec3 b, Color color, double lineWidth, bool dashed) {
-            const double from = dot(a - eye, forward) - nearest, until = dot(b - eye, forward) - nearest;
-            if (from * until >= 0)
-            {
-                to.line(a, b, color, lineWidth, dashed);
-                return;
-            }
-            const Vec3 between = a + (b - a) * (from / (from - until));
-            to.line(a, between, color, lineWidth, dashed);
-            to.line(between, b, color, lineWidth, dashed);
+            const double from = dot(a - eye, forward), until = dot(b - eye, forward);
+            std::vector<double> at{0, 1};
+            for (const double border : {nearest, farthest})
+                if ((from - border) * (until - border) < 0)
+                    at.push_back((border - from) / (until - from));
+            std::ranges::sort(at);
+            for (std::size_t i = 0; i + 1 < at.size(); ++i)
+                to.line(a + (b - a) * at[i], a + (b - a) * at[i + 1], color, lineWidth, dashed);
         };
         const Transform world = document.activeTransform();
         const auto length3 = [](Vec3 v) { return normalized(v); };
