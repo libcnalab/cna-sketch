@@ -792,6 +792,9 @@ namespace sketch::file
         put(j, "title", model.title);
         put(j, "description", model.description);
         j["units"] = {{"length", LENGTHS(model.units.length)}, {"decimals", model.units.decimals}, {"angleDecimals", model.units.angleDecimals}};
+        put(j["units"], "lengthStep", model.units.lengthStep);
+        put(j["units"], "angleStep", model.units.angleStep, Units{}.angleStep);
+        put(j["units"], "showsUnit", model.units.showsUnit, true);
         if (const Notation& n = model.notation; n != Notation{})
         {
             Json one = {{"dimensionEnd", ENDS(n.dimensionEnd)}, {"textEnd", ENDS(n.textEnd)}, {"place", PLACES(n.place)}, {"dimensionSize", n.dimensionSize}, {"textSize", n.textSize}, {"screenSize", n.screenSize}};
@@ -883,6 +886,11 @@ namespace sketch::file
                 LENGTHS.read(*units, "length", model.units.length);
                 get(*units, "decimals", model.units.decimals);
                 get(*units, "angleDecimals", model.units.angleDecimals);
+                get(*units, "lengthStep", model.units.lengthStep);
+                get(*units, "angleStep", model.units.angleStep);
+                get(*units, "showsUnit", model.units.showsUnit);
+                model.units.lengthStep = std::clamp(model.units.lengthStep, 0.0, 1e6);
+                model.units.angleStep = std::clamp(model.units.angleStep, 0.0, 90.0);
                 model.units.decimals = std::clamp(model.units.decimals, 0, 6);
                 model.units.angleDecimals = std::clamp(model.units.angleDecimals, 0, 6);
             }

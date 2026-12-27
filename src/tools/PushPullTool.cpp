@@ -30,7 +30,7 @@ namespace sketch
         }
         limited_ = false;
         // Where the mouse has not left the place of the click, a corner nearby means nothing yet.
-        by_ = length(pixel_ - pressed_) < 3 && !hasMoved_ ? 0 : dot(snap_.point - from_, direction_);
+        by_ = length(pixel_ - pressed_) < 3 && !hasMoved_ ? 0 : rounded(dot(snap_.point - from_, direction_));
         hasMoved_ = hasMoved_ || length(pixel_ - pressed_) >= 3;
         // Pushing cannot go farther than the other side; near it, the other side is meant.
         if (limit_ && !keepStart_ && by_ < -*limit_ + 4 * editor_.projection().pixelSize(snap_.point))

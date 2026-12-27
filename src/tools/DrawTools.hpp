@@ -73,6 +73,7 @@ namespace sketch
         void moved() override;
         void prepare(Inference::Request& request) const override;
         [[nodiscard]] std::optional<Vec3> basePoint() const override { return corner_; }
+        [[nodiscard]] bool roundsDistance() const override { return false; } // its sides are
 
     private:
         void make();

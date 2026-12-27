@@ -615,6 +615,61 @@ TEST(Instructions, ThereAreSomeForEachTool)
     }
 }
 
+TEST(Units, WhatIsDrawnByHandIsRounded)
+{
+    Hand hand;
+    Document& document = hand.editor.document;
+    document.adjust([](Model& m) { m.units.lengthStep = 10; });
+    hand.use(ToolKind::Rectangle);
+    hand.click({103, 104, 0});
+    hand.click({103 + 123, 104 + 87, 0});
+    ASSERT_EQ(hand.mesh().faces.size(), 1U);
+    Box box = document.model().bounds(Model::ROOT);
+    EXPECT_NEAR(box.size().x, 120, 1e-6);
+    EXPECT_NEAR(box.size().y, 90, 1e-6);
+    EXPECT_NEAR(box.low.x, 103, 1e-6) << "where it begins is not rounded";
+    hand.use(ToolKind::PushPull);
+    hand.click({160, 150, 0});
+    hand.click({160, 150, 47});
+    box = document.model().bounds(Model::ROOT);
+    EXPECT_NEAR(box.size().z, 50, 1e-6);
+    // A corner says more than the step.
+    hand.use(ToolKind::Line);
+    hand.click({400, 60, 0});
+    hand.click({223, 104, 0});
+    hand.press(Key::Escape);
+    EXPECT_EQ(hand.mesh().edges.size(), 13U);
+    double longest = 0;
+    for (const Id e : hand.mesh().edges.ids())
+    {
+        const auto [a, b] = hand.mesh().ends(e);
+        longest = std::max(longest, distance(a, b));
+    }
+    EXPECT_NEAR(longest, std::hypot(177, 44), 1e-6);
+    // Along an edge it is rounded, too.
+    hand.use(ToolKind::Line);
+    hand.click({103, 104, 50});
+    hand.click({103 + 46, 104, 50});
+    hand.press(Key::Escape);
+    bool found = false;
+    for (const Id v : hand.mesh().vertices.ids())
+        found = found || distance(hand.mesh().position(v), {153, 104, 50}) < 1e-6;
+    EXPECT_TRUE(found);
+    EXPECT_TRUE(hand.mesh().problems().empty());
+}
+
+TEST(Units, AreKeptWithTheirSteps)
+{
+    file::Contents contents;
+    contents.model.units = usualUnits(Units::Length::Meters);
+    contents.model.units.lengthStep = precisionOf(contents.model.units);
+    contents.model.units.angleStep = 0;
+    contents.model.units.showsUnit = false;
+    EXPECT_DOUBLE_EQ(contents.model.units.lengthStep, 1);
+    EXPECT_EQ(formatLength(2500, contents.model.units), "2.500");
+    EXPECT_EQ(file::read(file::write(contents)).model.units, contents.model.units);
+}
+
 TEST(Habits, LinesByDraggingOrByClicking)
 {
     Hand hand;

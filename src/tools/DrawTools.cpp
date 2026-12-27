@@ -212,6 +212,7 @@ namespace sketch
         }
         const PlaneFrame frame(plane_);
         size_ = frame.to2D(snap_.point) - frame.to2D(*corner_);
+        size_ = {rounded(size_.x), rounded(size_.y)};
         if (snap_.kind != Snap::Kind::Free && snap_.kind != Snap::Kind::Face && snap_.kind != Snap::Kind::Plane)
             return;
         const double w = std::abs(size_.x), h = std::abs(size_.y), golden = std::numbers::phi;
@@ -352,7 +353,9 @@ namespace sketch
             plane_ = planeFor(snap_);
             return;
         }
-        const Vec3 d = plane_.project(snap_.point) - plane_.project(*center_);
+        Vec3 d = plane_.project(snap_.point) - plane_.project(*center_);
+        if (const double r = rounded(length(d)); r > TOLERANCE)
+            d = normalized(d) * r;
         if (length(d) > TOLERANCE)
         {
             to_ = d;
@@ -568,6 +571,8 @@ namespace sketch
         leanOnAxis(middle, along);
         const Vec3 d = snap_.point - middle;
         bulge_ = d - along * dot(d, along);
+        if (const double round = rounded(length(bulge_)); round > TOLERANCE)
+            bulge_ = normalized(bulge_) * round;
         const double h = length(bulge_), half = distance(*a_, *b_) / 2;
         const double room = 6 * editor_.projection().pixelSize(snap_.point);
         if (h <= TOLERANCE)

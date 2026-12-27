@@ -25,6 +25,7 @@ namespace sketch
         void moved() override;
         void prepare(Inference::Request& request) const override;
         [[nodiscard]] std::optional<Vec3> basePoint() const override { return side_ ? side_ : corner_; }
+        [[nodiscard]] bool roundsDistance() const override { return false; }
 
     private:
         void take(double length);

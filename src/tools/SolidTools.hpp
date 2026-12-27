@@ -56,6 +56,7 @@ namespace sketch
         void moved() override;
         void clicked() override;
         [[nodiscard]] std::optional<Vec3> basePoint() const override { return origin_; }
+        [[nodiscard]] bool roundsDistance() const override { return false; }
 
     private:
         [[nodiscard]] Transform present() const;

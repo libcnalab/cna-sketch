@@ -43,6 +43,10 @@ namespace sketch
         Vec3 direction; ///< of that line, or of the edge
         std::optional<Plane> plane; ///< of the face
         Id face = NONE;             ///< in the open group
+        std::optional<std::pair<Vec3, Vec3>> edge = {}; ///< the ends of the edge
+        bool refers = false;        ///< to a place elsewhere in the model, which says how far to go
+        /// Whether only the hand says how far it is, so that the distance may be rounded.
+        [[nodiscard]] bool isLoose() const { return !refers && (kind == Kind::Free || kind == Kind::Plane || kind == Kind::Face || kind == Kind::Direction); }
         [[nodiscard]] bool isPoint() const { return kind >= Kind::Intersection; }
     };
 

@@ -142,7 +142,7 @@ namespace sketch
                 side = s;
             }
         }
-        by_ = std::copysign(std::isfinite(nearest) ? nearest : 0, side) * scale();
+        by_ = rounded(std::copysign(std::isfinite(nearest) ? nearest : 0, side) * scale());
     }
 
     Vec3 OffsetTool::nearestOn(const Path& path, Vec3 at) const
@@ -646,7 +646,11 @@ namespace sketch
             return;
         by_ = snap_.point - *from_;
         if (along_)
+        {
             by_ = by_ - *along_ * dot(by_, *along_); // a parallel is beside, not farther along
+            if (const double to = rounded(length(by_)); to > TOLERANCE)
+                by_ = normalized(by_) * to;
+        }
     }
 
     void TapeMeasureTool::clicked()

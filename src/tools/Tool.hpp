@@ -139,12 +139,17 @@ namespace sketch
         void find();
         [[nodiscard]] virtual std::optional<Vec3> basePoint() const { return std::nullopt; }
         [[nodiscard]] Vec3 local(Vec3 world) const;
+        /// Whether the distance from the point before is what is measured, so that it is rounded as the model says.
+        [[nodiscard]] virtual bool roundsDistance() const { return true; }
+        /// A length that is measured with the hand, rounded if nothing else says how long it is.
+        [[nodiscard]] double rounded(double length) const;
 
         Snap snap_;
         bool hasSnap_ = false;
         Vec2 pixel_, pressed_;
         Modifiers modifiers_;
         bool isDown_ = false;
+        void roundPoint();
         std::optional<Snap> begin_; ///< what was clicked last; shown as long as things start there
         std::optional<Lock> lock_;
         int lockedAxis_ = -1;

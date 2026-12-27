@@ -150,7 +150,7 @@ namespace sketch
     {
         if (!from_)
             return;
-        by_ = length(pixel_ - pressed_) < 3 && !hasMoved_ ? 0 : (snap_.point - *from_).z;
+        by_ = length(pixel_ - pressed_) < 3 && !hasMoved_ ? 0 : rounded((snap_.point - *from_).z);
         hasMoved_ = hasMoved_ || length(pixel_ - pressed_) >= 3;
         applied_ = apply();
     }

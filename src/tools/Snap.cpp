@@ -195,6 +195,7 @@ namespace sketch
             snap.tip = named(e.place, "On Edge");
             snap.color = e.isActive() ? colors::RED : colors::VIOLET;
             snap.direction = normalized(e.b - e.a);
+            snap.edge = {e.a, e.b};
             return snap;
         };
         const auto fromFace = [&](const FaceHit& f) {
@@ -235,6 +236,7 @@ namespace sketch
             if (point)
             {
                 visit(point->point);
+                snap.refers = true;
                 const bool on = same(bring(point->point), point->point);
                 snap.point = bring(point->point);
                 snap.tip = on ? point->tip : (lock.name.empty() ? "" : lock.name + ", ") + "From " + point->tip;
@@ -280,6 +282,7 @@ namespace sketch
                     {
                         snap.point = lock.point + snap.direction * *t;
                         snap.tip = lock.name + ", To Face";
+                        snap.refers = true;
                         return snap;
                     }
                 }

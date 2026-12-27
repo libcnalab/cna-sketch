@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MIT
 #include "tools/Tool.hpp"
 
+#include <algorithm>
+#include <array>
+#include <cmath>
+
 #include "tools/Editor.hpp"
 
 namespace sketch
@@ -22,8 +26,52 @@ namespace sketch
         request.lock = lock_;
         prepare(request);
         snap_ = editor_.inference().find(editor_.view(), request);
+        roundPoint();
         hasSnap_ = true;
         moved();
+    }
+
+    double PointTool::rounded(double length) const
+    {
+        const double step = editor_.units().lengthStep;
+        return step > 0 && snap_.isLoose() ? std::round(length / step) * step : length;
+    }
+
+    void PointTool::roundPoint()
+    {
+        const double step = editor_.units().lengthStep;
+        const auto base = basePoint();
+        if (step <= 0 || !base || !roundsDistance())
+            return;
+        const Vec3 way = snap_.point - *base;
+        const double now = length(way);
+        if (now <= TOLERANCE)
+            return;
+        // Only where the point stays on what it was found on.
+        bool stays = false;
+        if (snap_.kind == Snap::Kind::Edge && snap_.edge)
+            stays = length(cross(way, snap_.direction)) <= TOLERANCE;
+        else if (!snap_.isLoose())
+            return;
+        else if (snap_.kind == Snap::Kind::Direction)
+            stays = snap_.from && same(*snap_.from, *base);
+        else if (snap_.plane)
+            stays = snap_.plane->contains(*base);
+        else
+        {
+            const Transform axes = editor_.axes();
+            stays = std::ranges::any_of(std::array{axes.x, axes.y, axes.z}, [&](Vec3 axis) { return std::abs(dot(way, normalized(axis))) <= TOLERANCE; });
+        }
+        if (!stays)
+            return;
+        const Vec3 to = *base + way * (std::max(1.0, std::round(now / step)) * step / now);
+        if (snap_.edge)
+        {
+            const auto [a, b] = *snap_.edge;
+            if (dot(to - a, b - a) < 0 || dot(to - b, a - b) < 0)
+                return;
+        }
+        snap_.point = to;
     }
 
     void PointTool::move(Vec2 pixel, Modifiers modifiers)

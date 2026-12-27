@@ -1090,13 +1090,37 @@ namespace sketch::app
                                               change("Units", [&](Model& m) {
                                                   m.units.length = static_cast<Units::Length>(i);
                                                   m.units.decimals = usualUnits(m.units.length).decimals;
+                                                  if (m.units.lengthStep > 0)
+                                                      m.units.lengthStep = precisionOf(m.units);
                                               });
                                           })));
                 const bool fractions = units.length == Units::Length::FeetAndInches;
                 box.getChildren().add(row("Precision", choice(fractions ? std::vector<std::string>{"1\"", "1/2\"", "1/4\"", "1/8\"", "1/16\"", "1/32\"", "1/64\""} : std::vector<std::string>{"0", "0.0", "0.00", "0.000", "0.0000", "0.00000", "0.000000"}, units.decimals,
                                                               [this](int i) { change("Units", [&](Model& m) { m.units.decimals = i; }); })));
+                if (!fractions)
+                    box.getChildren().add(check("Show the unit", units.showsUnit, [this](bool on) { change("Units", [&](Model& m) { m.units.showsUnit = on; }); }));
+                auto step = field(formatLength(units.lengthStep > 0 ? units.lengthStep : precisionOf(units), units), [this](const std::string& text) {
+                    const auto to = parseLength(text, model().units);
+                    if (to && *to > 0 && *to <= 1e6)
+                        change("Units", [&](Model& m) { m.units.lengthStep = *to; });
+                    else
+                        rebuildLater();
+                });
+                step->setPrefColumnCount(7);
+                step->setDisable(units.lengthStep <= 0);
+                box.getChildren().add(line({check("Round drawn lengths to", units.lengthStep > 0, [this](bool on) { change("Units", [&](Model& m) { m.units.lengthStep = on ? precisionOf(m.units) : 0; }); }), step}));
                 box.getChildren().add(heading("Angles"));
                 box.getChildren().add(row("Precision", choice({"0", "0.0", "0.00", "0.000"}, units.angleDecimals, [this](int i) { change("Units", [&](Model& m) { m.units.angleDecimals = i; }); })));
+                static constexpr std::array steps{0.0, 1.0, 5.0, 10.0, 15.0, 22.5, 30.0, 45.0};
+                std::vector<std::string> catches{"None"};
+                int now = 0;
+                for (std::size_t i = 1; i < steps.size(); ++i)
+                {
+                    catches.push_back("Every " + formatNumber(steps[i], 1) + "°");
+                    if (std::abs(steps[i] - units.angleStep) < 1e-6)
+                        now = static_cast<int>(i);
+                }
+                box.getChildren().add(row("Snap at", choice(catches, now, [this](int i) { change("Units", [&](Model& m) { m.units.angleStep = steps[static_cast<std::size_t>(i)]; }); })));
             }
             Page page_ = Page::File;
             bool nested_ = true;

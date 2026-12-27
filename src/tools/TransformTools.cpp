@@ -38,7 +38,8 @@ namespace sketch
                 return 0;
             const double angle = std::atan2(dot(cross(arm, to), plane.normal), dot(arm, to));
             const auto middle = editor.projection().toPixel(center);
-            return middle && length(pixel - *middle) < DISC * 1.35 && !snap.isPoint() ? std::round(angle / (15 * DEGREE)) * 15 * DEGREE : angle;
+            const double step = editor.units().angleStep * DEGREE;
+            return step > 0 && middle && length(pixel - *middle) < DISC * 1.35 && !snap.isPoint() ? std::round(angle / step) * step : angle;
         }
 
         /// A protractor in the color of the axis around which it turns.

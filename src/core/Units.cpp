@@ -73,7 +73,15 @@ namespace sketch
     Units usualUnits(Units::Length unit)
     {
         static constexpr int decimals[] = {0, 1, 3, 3, 3, 4};
-        return {unit, decimals[static_cast<int>(unit)]};
+        Units units;
+        units.length = unit;
+        units.decimals = decimals[static_cast<int>(unit)];
+        return units;
+    }
+
+    double precisionOf(const Units& units)
+    {
+        return millimetersPer(units.length) * (units.length == Units::Length::FeetAndInches ? std::ldexp(1.0, -units.decimals) : std::pow(10.0, -units.decimals));
     }
 
     double millimetersPer(Units::Length unit)
@@ -125,7 +133,7 @@ namespace sketch
             const std::string text = fixed(millimeters / per, units.decimals);
             const double step = std::pow(10.0, -units.decimals);
             const bool rounded = std::abs(std::round(millimeters / per / step) * step - millimeters / per) > 1e-4 * step + 1e-9;
-            return (rounded ? "~ " : "") + text + std::string(suffix(units.length));
+            return (rounded ? "~ " : "") + text + (units.showsUnit ? std::string(suffix(units.length)) : "");
         }
         const int parts = 1 << std::clamp(units.decimals, 0, 6);
         const double exact = std::abs(millimeters) / INCH * parts;

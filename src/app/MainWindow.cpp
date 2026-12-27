@@ -1429,6 +1429,7 @@ namespace sketch::app
         for (const auto length : {Units::Length::Millimeters, Units::Length::Centimeters, Units::Length::Meters, Units::Length::Inches, Units::Length::Feet, Units::Length::FeetAndInches})
             if (unit == nameOf(length))
                 model.units = usualUnits(length);
+        model.units.lengthStep = precisionOf(model.units);
         Camera camera;
         if (!empty)
         {

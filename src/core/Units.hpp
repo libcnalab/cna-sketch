@@ -15,12 +15,17 @@ namespace sketch
         Length length = Length::Millimeters;
         int decimals = 0;      ///< of a length; for feet and inches the fractions are 1 / 2^decimals inch
         int angleDecimals = 1; ///< of degrees
+        double lengthStep = 0; ///< what is drawn by hand has lengths that are multiples of this, in millimetres; 0: any length
+        double angleStep = 15; ///< the angles that catch on the disc of a protractor, in degrees; 0: none
+        bool showsUnit = true; ///< whether lengths are shown with their unit
         friend bool operator==(const Units&, const Units&) = default;
     };
 
     /// With as many decimals as one has use for in a drawing.
     [[nodiscard]] Units usualUnits(Units::Length unit);
     [[nodiscard]] double millimetersPer(Units::Length unit);
+    /// The smallest difference between two lengths that can be seen when they are shown, in millimetres.
+    [[nodiscard]] double precisionOf(const Units& units);
     [[nodiscard]] std::string_view nameOf(Units::Length unit);
 
     /// "1200 mm", with "~" in front when the shown number is rounded.
