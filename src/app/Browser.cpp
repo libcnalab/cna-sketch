@@ -281,7 +281,7 @@ namespace sketch::app
         details->setOnAction([this, number, details = details.get()] {
             menu_ = std::make_shared<ContextMenu>();
             fillDetails(*menu_, number);
-            menu_->show(*details, geometry::Side::BOTTOM, 0, 0);
+            openMenu(*details);
         });
         auto row = line({back, forward, home, box, details});
         row->setSpacing(3);

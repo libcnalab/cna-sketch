@@ -409,21 +409,28 @@ namespace sketch::app
         menu.getItems().add(entry);
     }
 
+    void Panel::openMenu(Control& below)
+    {
+        // What the button is called would lie over the menu.
+        if (const std::shared_ptr<Tooltip> name = below.getTooltip())
+        {
+            name->hide();
+            below.setTooltip(nullptr);
+            menu_->setOnHidden([button = std::weak_ptr<Node>(below.shared_from_this()), name](stage::WindowEvent&) {
+                if (const auto there = std::dynamic_pointer_cast<Control>(button.lock()))
+                    there->setTooltip(name);
+            });
+        }
+        menu_->show(below, geometry::Side::BOTTOM, 0, 0);
+    }
+
     std::shared_ptr<Button> Panel::menuButton(Icon icon, const std::string& tip, std::function<void(ContextMenu&)> fill)
     {
         auto result = tool(icon, tip, {});
         result->setOnAction([this, result = result.get(), fill = std::move(fill)] {
             menu_ = std::make_shared<ContextMenu>();
             fill(*menu_);
-            // What the button is called would lie over the menu.
-            result->getTooltip()->hide();
-            const std::shared_ptr<Tooltip> name = result->getTooltip();
-            result->setTooltip(nullptr);
-            menu_->setOnHidden([button = std::weak_ptr<Node>(result->shared_from_this()), name](stage::WindowEvent&) {
-                if (const auto there = std::dynamic_pointer_cast<Button>(button.lock()))
-                    there->setTooltip(name);
-            });
-            menu_->show(*result, geometry::Side::BOTTOM, 0, 0);
+            openMenu(*result);
         });
         return result;
     }

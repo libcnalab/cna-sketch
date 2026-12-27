@@ -228,7 +228,7 @@ namespace sketch::app
                         }
                     if (!one)
                         return;
-                    const Material usual{"Default", faces.empty() ? model().style.edge : back ? model().style.back : model().style.front, "", 0, 0};
+                    const Material usual{"Default", faces.empty() && instances.empty() ? model().style.edge : back ? model().style.back : model().style.front, "", 0, 0};
                     const Material shown = several ? Material{"Several", {200, 200, 200, 255}, "", 0, 0} : *one == NONE ? usual : model().materials[*one];
                     auto paint = button(shown.name, {});
                     if (!several && (*one != NONE || instances.empty()))
@@ -253,7 +253,7 @@ namespace sketch::app
                             menu_->getItems().add(std::make_shared<SeparatorMenuItem>());
                         for (const Id m : all)
                             offer(model().materials[m].name, m);
-                        menu_->show(*at, geometry::Side::BOTTOM, 0, 0);
+                        openMenu(*at);
                     });
                     box->getChildren().add(row(label, paint));
                 };

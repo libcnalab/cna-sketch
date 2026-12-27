@@ -113,6 +113,8 @@ namespace sketch::app
         static void addCheck(ContextMenu& menu, const std::string& text, bool checked, std::function<void()> action);
         /// A button that opens a menu, which is filled just then.
         [[nodiscard]] std::shared_ptr<Button> menuButton(Icon icon, const std::string& tip, std::function<void(ContextMenu&)> fill);
+        /// Shows `menu_` under a control.
+        void openMenu(Control& below);
         /// @}
         std::shared_ptr<ContextMenu> menu_; ///< the one that is open or was last
 

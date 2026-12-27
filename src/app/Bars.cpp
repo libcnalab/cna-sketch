@@ -251,6 +251,8 @@ namespace sketch::app
         for (const auto& dock : {topDock_, leftDock_, rightDock_})
             if (dock->getChildren().contains(mark_))
                 dock->getChildren().remove(mark_);
+        message_.clear(); // where it may go
+        update();
         const auto target = std::exchange(target_, {});
         if (!target)
             return;

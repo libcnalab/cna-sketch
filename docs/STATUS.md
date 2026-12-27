@@ -35,8 +35,8 @@ SketchUp 8; the lists below say what is missing.
   seeds; more than 2000 of them have been tried. What takes longer than two seconds is told then: that happens after Add Detail was used several times over.
 - By eye: Scenes with its row of icons, going to a scene with a double-click, the ways of listing, hiding the details and the menu; a scene without a picture gets one when it is shown; the Outliner with its icons. Not tried: Sort by Name in the Outliner.
 - By eye: Layers: adding, choosing and deleting an empty one, the menu, Sort by Name, Purge and taking that back.
-- By eye: Shadows: the time from sunrise to sunset, the date, the night, a low sun (no hidden edges shine through), the brightness of faces and of shadows as measured. Choosing a time zone, also with the arrow keys in the open list, Light and Dark. Not tried: a parallel projection with a low sun.
-- By eye: Entity Info with the material of faces, edges, components and of several things, chosen from a list; a box that is neither on nor off. Not tried: painting a component from there.
+- By eye: Shadows: the time from sunrise to sunset, the date, the night, a low sun (no hidden edges shine through), the brightness of faces and of shadows as measured. Choosing a time zone, also with the arrow keys in the open list, Light and Dark, a low sun in parallel projection.
+- By eye: Entity Info with the material of faces, edges, components and of several things, chosen from a list; a box that is neither on nor off, painting a component, a tree that casts no shadow.
 - By eye and by tests: pushing a face stops at the first face in its way, a sloped one, too; a face beside which another goes back below it cannot be pushed in.
 - By eye and by tests: dragging from the center of Rotate gives its axis; at a corner it takes the edges that meet there. The same for the Protractor is not tried in the window.
 - By eye and by tests: a guide point keeps a dashed line to where it was measured from. By eye: a right-click beside everything selects nothing.
@@ -79,7 +79,7 @@ SketchUp 8; the lists below say what is missing.
 - By eye: two scenes, one of which hides a face; the windows beside the model open again where they were, and not exactly over one another.
 - By eye: Make Component for an outline on a face: what it suggests, the axes it shows, choosing other ones. The component without replacing the selection only by tests.
 - By eye: the Instructor following the tool in hand. Its texts were compared with the code, not each tried by hand.
-- By eye: the pages of Preferences, a copy made by itself and offered after the program was ended by force, crosshairs, large buttons. Only by tests: backups, drawing lines by dragging or clicking only, Push/Pull of the selected face. Not tried: another program for pictures, exchange of shortcuts, putting the workspace back.
+- By eye: the pages of Preferences, a copy made by itself and offered after the program was ended by force, crosshairs, large buttons. Only by tests: backups, drawing lines by dragging or clicking only, Push/Pull of the selected face. By eye, too: exporting shortcuts and importing them again, putting the workspace back. Not tried: another program for pictures.
 - By eye: Follow Me ending on an edge and around a corner, with what it shows before; guides from Tape Measure and Protractor as far as the horizon, their dashes from near and from below; a section plane.
 - By eye: texts on both sides of what they point at, the line of a dimension moved by itself, the menus for arrow, leader and place of a text.
 - By eye: a photo of a box matched with the mouse, the box drawn over it, and the photo projected onto its faces.
