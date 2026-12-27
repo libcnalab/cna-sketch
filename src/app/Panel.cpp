@@ -93,12 +93,38 @@ namespace sketch::app
         first_.reset();
         if (!stage_)
             return;
-        Vec2 at{isLeft() ? 100 : context_.stage.getWidth() - width_ - 24, 90};
-        // Not exactly over another one, whose title would be covered.
-        const auto taken = context_.placesTaken ? context_.placesTaken() : std::vector<Vec2>{};
-        const auto isFree = [&] { return std::ranges::none_of(taken, [&](Vec2 other) { return std::abs(other.y - at.y) < 24 && std::abs(other.x - at.x) < width_; }); };
-        for (int n = 0; n < 8 && !isFree(); ++n)
-            at = at + Vec2{-30, 32};
+        const double right = context_.stage.getWidth() - 24, bottom = context_.stage.getHeight() - 40;
+        constexpr double TOP = 90, TITLE = 32, GAP = 4;
+        const Vec2 usual{isLeft() ? 100 : right - width_, TOP};
+        Vec2 at = usual;
+        // Under the others or beside them, as long as there is room.
+        const auto taken = context_.placesTaken ? context_.placesTaken() : std::vector<Context::Taken>{};
+        const auto isFree = [&](Vec2 place) {
+            return std::ranges::none_of(taken, [&](const Context::Taken& other) {
+                return place.x < other.at.x + other.size.x && other.at.x < place.x + width_ && place.y < other.at.y + other.size.y + TITLE && other.at.y < place.y + height_ + TITLE;
+            });
+        };
+        std::vector<double> columns{usual.x}, lines{TOP};
+        for (const Context::Taken& other : taken)
+        {
+            columns.push_back(isLeft() ? other.at.x + other.size.x + GAP : other.at.x - width_ - GAP);
+            columns.push_back(isLeft() ? other.at.x : other.at.x + other.size.x - width_);
+            lines.push_back(other.at.y + other.size.y + TITLE + GAP);
+        }
+        std::ranges::sort(lines);
+        std::ranges::sort(columns, [this](double a, double b) { return isLeft() ? a < b : a > b; });
+        const auto find = [&]() -> std::optional<Vec2> {
+            for (const double x : columns)
+                for (const double y : lines)
+                    if (x >= 0 && x + width_ <= right + 1 && y >= TOP && (y == TOP || y + height_ <= bottom) && isFree({x, y}))
+                        return Vec2{x, y};
+            return std::nullopt;
+        };
+        if (const auto place = find())
+            at = *place;
+        else // At least no title is covered.
+            for (int n = 0; n < 8 && std::ranges::any_of(taken, [&](const Context::Taken& other) { return std::abs(other.at.y - at.y) < 24 && std::abs(other.at.x - at.x) < width_; }); ++n)
+                at = at + Vec2{-30, 32};
         stage_->setX(context_.stage.getX() + at.x);
         stage_->setY(context_.stage.getY() + at.y);
     }

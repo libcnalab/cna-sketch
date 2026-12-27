@@ -82,11 +82,11 @@ namespace sketch::app
                         },
                         [this] { addPhoto(); },
                         [this] {
-                            std::vector<Vec2> places;
+                            std::vector<Context::Taken> places;
                             for (const auto& [kind, one] : panels_)
                                 if (one && one->isShown())
                                     if (const auto at = one->place())
-                                        places.push_back(*at);
+                                        places.push_back({*at, one->size()});
                             return places;
                         }}
     {

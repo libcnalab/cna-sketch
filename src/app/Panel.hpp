@@ -27,8 +27,12 @@ namespace sketch::app
         std::function<void(Node& at, double x, double y)> showMenu;
         /// Asks for a photograph and matches a new scene to it.
         std::function<void()> newPhoto;
+        struct Taken
+        {
+            Vec2 at, size;
+        };
         /// Where the panels are that are shown now, see Panel::place().
-        std::function<std::vector<Vec2>()> placesTaken;
+        std::function<std::vector<Taken>()> placesTaken;
     };
 
     /// A small window beside the model that shows a part of it. It is built anew when that part has changed from elsewhere.
@@ -45,6 +49,7 @@ namespace sketch::app
         void hide();
         /// Where it is, from the corner of the main window; none if it was never shown.
         [[nodiscard]] std::optional<Vec2> place() const;
+        [[nodiscard]] Vec2 size() const { return {width_, height_}; }
         /// Where it is to be shown first.
         void setPlace(Vec2 place) { first_ = place; }
         /// The next time it is shown where it is shown at first.
