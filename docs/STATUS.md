@@ -33,9 +33,9 @@ SketchUp 8; the lists below say what is missing.
   100 mm on the page. Nothing was sent to a real printer.
 - A user who tries everything in no order (`tests/RandomTests.cpp`): after each step the meshes are sound, at the end the model is read as it was saved and everything can be undone. `SKETCH_RANDOM="first,count,steps"` tries other
   seeds; more than 2000 of them have been tried. What takes longer than two seconds is told then: that happens after Add Detail was used several times over.
-- By eye: Scenes with its row of icons, going to a scene with a double-click, three of the four ways of listing and the menu; the Outliner with its icons. Not tried: Large Pictures, hiding the details, Update the Picture, Sort by Name, a group in the Outliner.
-- By eye: Layers: adding, choosing and deleting an empty one, the menu. Not tried: Sort by Name, Purge.
-- By eye: Shadows: the time from sunrise to sunset, the date, the night, a low sun (no hidden edges shine through), the brightness of faces and of shadows as measured. Not tried: choosing a time zone, Light and Dark in the window, a parallel projection with a low sun.
+- By eye: Scenes with its row of icons, going to a scene with a double-click, the ways of listing, hiding the details and the menu; a scene without a picture gets one when it is shown; the Outliner with its icons. Not tried: Sort by Name in the Outliner.
+- By eye: Layers: adding, choosing and deleting an empty one, the menu, Sort by Name, Purge and taking that back.
+- By eye: Shadows: the time from sunrise to sunset, the date, the night, a low sun (no hidden edges shine through), the brightness of faces and of shadows as measured. Choosing a time zone, also with the arrow keys in the open list, Light and Dark. Not tried: a parallel projection with a low sun.
 - By eye: Entity Info with the material of faces, edges, components and of several things, chosen from a list; a box that is neither on nor off. Not tried: painting a component from there.
 - By eye and by tests: pushing a face stops at the first face in its way, a sloped one, too; a face beside which another goes back below it cannot be pushed in.
 - By eye and by tests: dragging from the center of Rotate gives its axis; at a corner it takes the edges that meet there. The same for the Protractor is not tried in the window.

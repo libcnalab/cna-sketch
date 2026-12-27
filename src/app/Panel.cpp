@@ -356,10 +356,20 @@ namespace sketch::app
         box->setVisibleRowCount(24);
         if (chosen >= 0)
             box->getSelectionModel()->select(chosen);
-        box->setOnAction([box = box.get(), change = std::move(change)] {
-            if (const int now = box->getSelectionModel()->getSelectedIndex(); now >= 0)
-                change(now);
-        });
+        // While the list is open, the arrow keys go through it: the choice counts when it closes. Else the first key would build the panel
+        // anew, and the list would be gone.
+        auto last = std::make_shared<int>(chosen);
+        const auto tell = [alive = std::weak_ptr<int>(alive_), box = box.get(), last, change = std::make_shared<std::function<void(int)>>(std::move(change))] {
+            const int now = box->getSelectionModel()->getSelectedIndex();
+            if (now < 0 || box->isShowing() || std::exchange(*last, now) == now)
+                return;
+            application::Platform::runLater([alive, change, now] {
+                if (!alive.expired())
+                    (*change)(now);
+            });
+        };
+        box->setOnAction([tell] { tell(); });
+        box->setOnHidden([tell](event::Event&) { tell(); });
         return box;
     }
 
@@ -405,6 +415,14 @@ namespace sketch::app
         result->setOnAction([this, result = result.get(), fill = std::move(fill)] {
             menu_ = std::make_shared<ContextMenu>();
             fill(*menu_);
+            // What the button is called would lie over the menu.
+            result->getTooltip()->hide();
+            const std::shared_ptr<Tooltip> name = result->getTooltip();
+            result->setTooltip(nullptr);
+            menu_->setOnHidden([button = std::weak_ptr<Node>(result->shared_from_this()), name](stage::WindowEvent&) {
+                if (const auto there = std::dynamic_pointer_cast<Button>(button.lock()))
+                    there->setTooltip(name);
+            });
             menu_->show(*result, geometry::Side::BOTTOM, 0, 0);
         });
         return result;

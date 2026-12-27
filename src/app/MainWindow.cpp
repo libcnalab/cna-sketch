@@ -193,6 +193,12 @@ namespace sketch::app
         exports_->fail = [this](const std::string& header, const std::string& text) { showError(header, text); };
         clock_ = std::make_shared<Clock>([this](double seconds) {
             const bool moving = editor_.advance(seconds);
+            if (!editor_.isFlying() && std::exchange(unseen_, false))
+                application::Platform::runLater([this] {
+                    const auto& scenes = editor_.document.model().scenes;
+                    if (scene_ < scenes.size() && !scenes[scene_].picture)
+                        pictureScenes({scene_});
+                });
             return animate(seconds) || moving;
         });
         editor_.onMotion = [this] { clock_->begin(); };
@@ -1148,9 +1154,12 @@ namespace sketch::app
         const Scene to = scenes[scene];
         scene_ = scene;
         waited_ = 0;
+        unseen_ = !to.picture;
         commands::show(editor_.document, to);
         if (to.keepsCamera)
             editor_.flyTo(to.camera, editor_.document.model().sceneSeconds);
+        if (unseen_)
+            clock_->begin();
         update();
     }
 

@@ -212,6 +212,7 @@ namespace sketch::app
         static constexpr std::size_t NO_SCENE = static_cast<std::size_t>(-1);
         bool playing_ = false;
         double waited_ = 0;
+        bool unseen_ = false; ///< the scene that is shown has no picture yet
         Context panelContext_;
         std::map<PanelKind, std::unique_ptr<Panel>> panels_;
         std::shared_ptr<Clock> clock_;
