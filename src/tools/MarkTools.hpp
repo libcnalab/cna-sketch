@@ -96,7 +96,7 @@ namespace sketch
         void cancel() override
         {
             PointTool::cancel();
-            anchor_.reset();
+            putBack();
         }
         [[nodiscard]] bool isBusy() const override { return anchor_.has_value(); }
         [[nodiscard]] std::string status() const override { return anchor_ ? "Click where the text goes." : "Click what the text is about, or an empty place for a text on the screen."; }
@@ -104,11 +104,17 @@ namespace sketch
         void draw(Overlay& overlay) const override;
 
     protected:
+        void beforeSnap() override;
+        void moved() override;
         void clicked() override;
         void prepare(Inference::Request& request) const override;
 
     private:
         [[nodiscard]] std::string about() const;
+        /// The text as it would be where the mouse is.
+        [[nodiscard]] Note placed() const;
+        /// Takes the one away that is being placed.
+        void putBack();
         void make(Note note);
         std::optional<Vec3> anchor_;
         std::string text_;

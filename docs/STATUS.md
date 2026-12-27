@@ -14,7 +14,7 @@ SketchUp 8; the lists below say what is missing.
 
 ## How it was tested
 
-- 330 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
+- 331 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
 - By eye, in a private X server with software OpenGL (`tools/run_in_window.sh`): drawing and typed dimensions, most tools, all panels, styles,
   shadows, fog, sections, scenes and their animation, components, opening and saving.
 - By eye, for Materials, Components and Styles: choosing and applying from the library, the color wheel, tinted textures, opacity, both ways of
@@ -97,7 +97,7 @@ SketchUp 8; the lists below say what is missing.
 - By eye: ground from contours with a bay in them.
 - Side by side with SketchUp 8: a box, a border made by Offset and pushed in, both repeated on the next side by a double-click. Follow Me along an edge, Scale by a
   grip and by a typed factor, arcs with typed bulge and segments. Of the size of the original since: the protractor, the grips of Scale, a step of the wheel (10 %).
-- Side by side with SketchUp 8: a cylinder has a thin outline without Profiles, too, and soft edges that are selected are dashed.
+- Side by side with SketchUp 8: a cylinder in each face style and with its shadow; without Profiles it has no outline at its sides. Soft edges that are selected are dashed.
 - Only by tests: replacing components, `.cskm` and `.csks`, unique textures, Outer Shell, Trim, Split, Intersect (of solids), the axes of a group.
 - By eye: Smoove along selected edges, Drape, Add Detail and Flip Edge.
 - By eye: Hide Rest Of Model, Hide Similar Components. Undo with Alt+Backspace, Cut with Shift+Delete, hiding a text and a dimension, Expand All in the Outliner. The look of a single dimension, the protractor by dragging, ground that receives no shadows, the `.backup.csk`, a corner of a polygon with Move.

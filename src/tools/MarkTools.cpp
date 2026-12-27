@@ -450,15 +450,44 @@ namespace sketch
             add(text_);
     }
 
+    Note TextTool::placed() const
+    {
+        const Transform back = editor_.document.activeTransform().inverse();
+        Note note;
+        note.anchor = back.point(*anchor_);
+        note.offset = back.vector(snap_.point - *anchor_);
+        return note;
+    }
+
+    void TextTool::putBack()
+    {
+        if (anchor_)
+            editor_.document.abort();
+        anchor_.reset();
+    }
+
+    void TextTool::beforeSnap()
+    {
+        if (anchor_)
+            editor_.document.restart();
+    }
+
+    void TextTool::moved()
+    {
+        if (!anchor_)
+            return;
+        Note note = placed();
+        note.text = text_;
+        note.layer = editor_.document.model().activeLayer;
+        editor_.document.active().notes.add(std::move(note));
+    }
+
     void TextTool::clicked()
     {
         if (anchor_)
         {
-            const Transform back = editor_.document.activeTransform().inverse();
-            Note note;
-            note.anchor = back.point(*anchor_);
-            note.offset = back.vector(snap_.point - *anchor_);
-            anchor_.reset();
+            Note note = placed();
+            putBack();
             make(std::move(note));
             return;
         }
@@ -473,17 +502,13 @@ namespace sketch
         }
         text_ = about();
         anchor_ = snap_.point;
+        editor_.document.begin("Text");
     }
 
     void TextTool::draw(Overlay& overlay) const
     {
         if (!anchor_)
-        {
             PointTool::draw(overlay);
-            return;
-        }
-        overlay.lines.push_back({*anchor_, snap_.point, colors::BLACK, 1, false});
-        overlay.tip = Overlay::Label{pixel_, text_};
     }
 
     // ---- Section Plane -----------------------------------------------------------------------------

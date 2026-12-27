@@ -56,7 +56,7 @@ namespace
             const file::Contents saved{document.model(), hand_.editor.camera(), {}};
             const file::Contents back = file::read(file::write(saved));
             if (back.damaged != 0 || back.model.root().mesh.faces.size() != document.model().root().mesh.faces.size())
-                return "it is not read as it was saved\n" + tellLast();
+                return "it is not read as it was saved: " + std::to_string(back.damaged) + " damaged, " + std::to_string(back.model.root().mesh.faces.size()) + " faces for " + std::to_string(document.model().root().mesh.faces.size()) + "\n" + tellLast();
             if (const std::string wrong = elsewhere(document.model()); !wrong.empty())
                 return wrong + "\n" + tellLast();
             while (document.canUndo())

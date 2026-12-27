@@ -169,6 +169,61 @@ namespace sketch
         return n;
     }
 
+    Plane planeOf(const std::vector<Vec3>& loop)
+    {
+        Vec3 middle;
+        for (const Vec3 p : loop)
+            middle += p / static_cast<double>(loop.size());
+        const Vec3 normal = loopNormal(loop);
+        const Plane usual = Plane::through(middle, normal);
+        const auto misses = [&](const Plane& plane) {
+            double most = 0;
+            for (const Vec3 p : loop)
+                most = std::max(most, std::abs(plane.distance(p)));
+            return most;
+        };
+        if (misses(usual) <= TOLERANCE)
+            return usual;
+        // Where the corners spread least: turned until nothing but the diagonal is left (Jacobi).
+        std::array<std::array<double, 3>, 3> spread{};
+        std::array<Vec3, 3> axes{Vec3{1, 0, 0}, Vec3{0, 1, 0}, Vec3{0, 0, 1}};
+        for (const Vec3 p : loop)
+        {
+            const std::array<double, 3> d{p.x - middle.x, p.y - middle.y, p.z - middle.z};
+            for (std::size_t i = 0; i < 3; ++i)
+                for (std::size_t k = 0; k < 3; ++k)
+                    spread[i][k] += d[i] * d[k];
+        }
+        for (int round = 0; round < 12; ++round)
+            for (const auto& [i, k] : {std::pair<std::size_t, std::size_t>{0, 1}, {0, 2}, {1, 2}})
+            {
+                if (spread[i][k] == 0)
+                    continue;
+                const double angle = 0.5 * std::atan2(2 * spread[i][k], spread[i][i] - spread[k][k]), c = std::cos(angle), s = std::sin(angle);
+                for (std::size_t m = 0; m < 3; ++m)
+                {
+                    const double a = spread[i][m], b = spread[k][m];
+                    spread[i][m] = c * a + s * b;
+                    spread[k][m] = c * b - s * a;
+                }
+                for (std::size_t m = 0; m < 3; ++m)
+                {
+                    const double a = spread[m][i], b = spread[m][k];
+                    spread[m][i] = c * a + s * b;
+                    spread[m][k] = c * b - s * a;
+                }
+                const Vec3 u = axes[i], v = axes[k];
+                axes[i] = u * c + v * s;
+                axes[k] = v * c - u * s;
+            }
+        std::size_t least = 0;
+        for (std::size_t i = 1; i < 3; ++i)
+            if (spread[i][i] < spread[least][least])
+                least = i;
+        const Plane nearest = Plane::through(middle, dot(axes[least], normal) < 0 ? -axes[least] : axes[least]);
+        return misses(nearest) < misses(usual) ? nearest : usual;
+    }
+
     std::optional<Vec2> pointInside(const std::vector<Vec2>& outer, const std::vector<std::vector<Vec2>>& holes)
     {
         // The centre of the triangle with the best thickness; there is always one that is not degenerate.

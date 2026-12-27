@@ -208,6 +208,8 @@ namespace sketch
     };
     /// Newell's normal, of the length of twice the area; good for loops that are not quite flat.
     [[nodiscard]] Vec3 loopNormal(const std::vector<Vec3>& loop);
+    /// The plane of a loop. If that of its normal misses corners, which happens to narrow twisted ones, the one they are nearest to.
+    [[nodiscard]] Plane planeOf(const std::vector<Vec3>& loop);
     /// A point well inside a polygon with holes: not on the border and not next to it.
     [[nodiscard]] std::optional<Vec2> pointInside(const std::vector<Vec2>& outer, const std::vector<std::vector<Vec2>>& holes);
     /// Triangles as indices into the points of @p outer followed by those of the holes, counter-clockwise if the outer loop is.

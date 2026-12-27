@@ -55,6 +55,24 @@ TEST(Math, TriangulatesStarsAndPointsOnStraightSides)
     }
 }
 
+TEST(Math, APlaneThroughANarrowTwistedLoop)
+{
+    // Its diagonals run beside each other and make a plane that goes between the corners. They are nearly in another one.
+    const std::vector<Vec3> sliver{{0, 0, 0.12}, {10, 0, -0.12}, {20, 0.01, 0.12}, {11, 0.04, -0.12}};
+    const Plane across = Plane::through((sliver[0] + sliver[1] + sliver[2] + sliver[3]) / 4, loopNormal(sliver)), plane = planeOf(sliver);
+    double far = 0;
+    for (const Vec3 p : sliver)
+    {
+        EXPECT_TRUE(plane.contains(p, 4 * TOLERANCE)) << plane.distance(p);
+        far = std::max(far, std::abs(across.distance(p)));
+    }
+    EXPECT_GT(far, 4 * TOLERANCE);
+    EXPECT_GE(dot(plane.normal, loopNormal(sliver)), 0) << "the same side is the front";
+    const Plane flat = planeOf({{0, 0, 5}, {10, 0, 5}, {10, 10, 5}, {0, 10, 5}});
+    EXPECT_NEAR(flat.normal.z, 1, 1e-12);
+    EXPECT_NEAR(flat.offset, 5, 1e-12);
+}
+
 TEST(Math, TransformsAndTheirInverse)
 {
     const Transform t = Transform::translation({1, 2, 3}) * Transform::rotation({4, 0, 0}, {1, 1, 0}, 0.7) * Transform::scaling({}, {2, 3, -1});

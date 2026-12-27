@@ -1117,7 +1117,7 @@ namespace sketch
             common(effect);
             effect.SetUniformVec2("Viewport", static_cast<float>(part.width), static_cast<float>(part.height));
             Device::set(effect, "Width", scale);
-            Device::set(effect, "ProfileWidth", behind ? -1.0 : style.profiles ? style.profileWidth * scale : 0.0);
+            Device::set(effect, "ProfileWidth", style.profiles && !behind ? style.profileWidth * scale : 0.0);
             Device::set(effect, "Extension", style.extension && !behind ? style.extensionLength * scale : 0.0);
             Device::set(effect, "DepthCue", style.depthCue && !behind ? Vec3{std::max(0.0, extent.isEmpty() ? 0 : nearest), farthest, style.depthCueWidth * scale} : Vec3{});
             Device::set(effect, "DashLength", 7 * scale);

@@ -312,13 +312,9 @@ namespace sketch
             tidy(hole);
         std::erase_if(holes, [](const Loop& hole) { return hole.size() < 3; });
         const auto corners = points(outer);
-        const Vec3 normal = loopNormal(corners);
-        if (length(normal) <= TOLERANCE * TOLERANCE)
+        if (length(loopNormal(corners)) <= TOLERANCE * TOLERANCE)
             return NONE;
-        Vec3 middle;
-        for (const Vec3 p : corners)
-            middle += p / static_cast<double>(corners.size());
-        const Id f = faces.add({Plane::through(middle, normal), std::move(outer), std::move(holes), look});
+        const Id f = faces.add({planeOf(corners), std::move(outer), std::move(holes), look});
         const auto link = [&](const Loop& loop) {
             for (std::size_t i = 0; i < loop.size(); ++i)
             {
@@ -2073,11 +2069,7 @@ namespace sketch
                 for (auto& hole : face.holes)
                     std::ranges::reverse(hole);
             }
-            const auto corners = points(face.outer);
-            Vec3 middle;
-            for (const Vec3 p : corners)
-                middle += p / static_cast<double>(corners.size());
-            const Plane before = std::exchange(face.plane, Plane::through(middle, loopNormal(corners)));
+            const Plane before = std::exchange(face.plane, planeOf(points(face.outer)));
             carryTextures(face, before, [&](Vec3 p) { return by.point(p); });
         }
         const double sx = length(by.x), sy = length(by.y), sz = length(by.z);

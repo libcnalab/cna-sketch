@@ -620,8 +620,17 @@ TEST(MarkTools, DimensionTextAndSection)
     EXPECT_NEAR(dimension.offset.x, 0, 1e-9);
     hand.use(ToolKind::Text);
     hand.click({130, 40, 80});
+    hand.move({150, 40, 120});
+    ASSERT_EQ(document.activeContent().notes.size(), 1U) << "it is shown while it is placed";
+    hand.move({160, 40, 140});
+    EXPECT_EQ(document.activeContent().notes.size(), 1U);
+    hand.press(Key::Escape);
+    EXPECT_EQ(document.activeContent().notes.size(), 0U);
+    EXPECT_EQ(document.undoName(), "Dimension");
+    hand.click({130, 40, 80});
     hand.click({160, 40, 140});
     ASSERT_EQ(document.activeContent().notes.size(), 1U);
+    EXPECT_EQ(document.undoName(), "Text");
     EXPECT_EQ(document.activeContent().notes[0].text, formatArea(200 * 100, document.model().units));
     hand.use(ToolKind::SectionPlane);
     hand.press(Key::Right);
