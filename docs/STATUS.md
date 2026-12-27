@@ -14,7 +14,7 @@ SketchUp 8; the lists below say what is missing.
 
 ## How it was tested
 
-- 263 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
+- 264 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
 - By eye, in a private X server with software OpenGL (`tools/run_in_window.sh`): drawing and typed dimensions, most tools, all panels, styles,
   shadows, fog, sections, scenes and their animation, components, opening and saving.
 - By eye, for Materials, Components and Styles: choosing and applying from the library, the color wheel, tinted textures, opacity, both ways of
@@ -40,6 +40,7 @@ SketchUp 8; the lists below say what is missing.
 - By eye and by tests: pushing a face stops at the first face in its way, a sloped one, too; a face beside which another goes back below it cannot be pushed in.
 - By eye and by tests: dragging from the center of Rotate gives its axis; at a corner it takes the edges that meet there. The same for the Protractor is not tried in the window.
 - By eye and by tests: a guide point keeps a dashed line to where it was measured from. By eye: a right-click beside everything selects nothing.
+- By eye: a dimension shows itself while its place is looked for, the edge under the mouse is marked; a click beside a text that is written only ends it.
 - By eye: the grips of Scale, of which those behind the model are hidden.
 - By eye: Move takes a corner of a box by itself, an edge, and a circle at its quarter. Only by tests: the end and the middle of an arc. Not tried: the corners of a polygon.
 - Speed is measured with `tools/measure_speed.cpp` (target `measure_speed`). With 19600 loose boxes in one mesh a line takes 0.16 s, each movement of Push/Pull 0.06 s; drawing the view is not measured.

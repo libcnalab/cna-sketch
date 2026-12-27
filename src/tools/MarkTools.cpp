@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "tools/MarkTools.hpp"
 
+#include "tools/SelectTools.hpp"
+
 #include <algorithm>
 #include <utility>
 
@@ -285,27 +287,68 @@ namespace sketch
         return made;
     }
 
-    void DimensionTool::clicked()
+    void DimensionTool::place()
     {
+        editor_.document.begin("Dimension");
+        isPlacing_ = true;
+        show();
+    }
+
+    void DimensionTool::show()
+    {
+        const Transform back = editor_.document.activeTransform().inverse();
+        Dimension made;
         if (round_)
         {
-            const Transform back = editor_.document.activeTransform().inverse();
-            Dimension made = round();
+            made = round();
             made.a = back.point(made.a);
             made.b = back.point(made.b);
             made.offset = back.vector(made.offset);
-            made.layer = editor_.document.model().activeLayer;
-            editor_.document.begin("Dimension");
-            editor_.document.active().dimensions.add(std::move(made));
+        }
+        else
+            made = {back.point(*a_), back.point(*b_), back.vector(offset()), "", 0};
+        made.layer = editor_.document.model().activeLayer;
+        editor_.document.active().dimensions.add(std::move(made));
+    }
+
+    void DimensionTool::beforeSnap()
+    {
+        if (isPlacing_)
+            editor_.document.restart();
+    }
+
+    void DimensionTool::moved()
+    {
+        under_.clear();
+        if (isPlacing_)
+            show();
+        else if (const bool corner = snap_.kind == Snap::Kind::Endpoint; !a_ && (corner || snap_.kind == Snap::Kind::Edge || snap_.kind == Snap::Kind::Midpoint))
+            for (const EdgeHit& hit : editor_.view().edgesNear(pixel_, 10))
+                if (hit.isActive() && (!corner || editor_.document.activeContent().mesh.edges[hit.edge].curve != NONE)) // a corner is a point to measure from
+                {
+                    under_ = wholeOf(editor_.document.activeContent().mesh, {Entity::Kind::Edge, hit.edge});
+                    return;
+                }
+    }
+
+    void DimensionTool::clicked()
+    {
+        if (isPlacing_)
+        {
+            isPlacing_ = false;
             editor_.document.commit();
             cancel();
             return;
         }
+        under_.clear();
         if (!a_)
         {
             const bool isLine = snap_.kind == Snap::Kind::Edge || snap_.kind == Snap::Kind::Midpoint;
             if ((isLine || snap_.kind == Snap::Kind::Endpoint) && takeCurve())
+            {
+                place();
                 return;
+            }
             const Mesh& mesh = editor_.document.activeContent().mesh;
             if (isLine)
                 for (const EdgeHit& hit : editor_.view().edgesNear(pixel_, 10))
@@ -314,30 +357,27 @@ namespace sketch
                         // A whole edge at once.
                         a_ = hit.a;
                         b_ = hit.b;
+                        place();
                         return;
                     }
             a_ = snap_.point;
-            return;
         }
-        if (!b_)
+        else if (!same(snap_.point, *a_))
         {
-            if (!same(snap_.point, *a_))
-                b_ = snap_.point;
-            return;
+            b_ = snap_.point;
+            place();
         }
-        const Transform back = editor_.document.activeTransform().inverse();
-        editor_.document.begin("Dimension");
-        editor_.document.active().dimensions.add({back.point(*a_), back.point(*b_), back.vector(offset()), "", editor_.document.model().activeLayer});
-        editor_.document.commit();
-        cancel();
     }
 
     void DimensionTool::cancel()
     {
         PointTool::cancel();
+        if (std::exchange(isPlacing_, false))
+            editor_.document.abort();
         a_.reset();
         b_.reset();
         round_.reset();
+        under_.clear();
     }
 
     std::string DimensionTool::status() const
@@ -347,32 +387,12 @@ namespace sketch
 
     void DimensionTool::draw(Overlay& overlay) const
     {
-        if (round_)
-        {
-            const Dimension made = round();
-            const auto [p, q] = lineOf(made, {});
-            overlay.lines.push_back({p, q, colors::BLACK, 1, false});
-            if (const auto box = labelOf(made, {}, editor_.projection(), editor_.document.model()))
-                overlay.tip = Overlay::Label{{box->at.x - 4, box->at.y - 2}, textOf(made, {}, editor_.units())};
+        if (isPlacing_)
             return;
-        }
-        if (!b_)
-        {
-            PointTool::draw(overlay);
-            if (a_)
-                overlay.lines.push_back({*a_, snap_.point, colors::BLACK, 1, false});
-            return;
-        }
-        const Vec3 by = offset(), end = by * 1.06;
-        overlay.lines.push_back({*a_, *a_ + end, colors::BLACK, 1, false});
-        overlay.lines.push_back({*b_, *b_ + end, colors::BLACK, 1, false});
-        overlay.lines.push_back({*a_ + by, *b_ + by, colors::BLACK, 1, false});
-        if (const auto at = editor_.projection().toPixel(lerp(*a_, *b_, 0.5) + by))
-        {
-            const std::string text = formatLength(distance(*a_, *b_), editor_.units());
-            const Vec2 size = labelSize(text);
-            overlay.tip = Overlay::Label{{at->x - size.x / 2 - 4, at->y - size.y / 2 - 2}, text};
-        }
+        overlay.hovered = under_;
+        PointTool::draw(overlay);
+        if (a_)
+            overlay.lines.push_back({*a_, snap_.point, colors::BLACK, 1, false});
     }
 
     // ---- Text --------------------------------------------------------------------------------------
@@ -391,7 +411,7 @@ namespace sketch
     {
         const Definition& d = editor_.document.activeContent();
         const Units& units = editor_.units();
-        if (snap_.isPoint())
+        if (snap_.isPoint() && snap_.kind != Snap::Kind::Midpoint)
             return "(" + formatLength(snap_.point.x, units) + ", " + formatLength(snap_.point.y, units) + ", " + formatLength(snap_.point.z, units) + ")";
         if (const auto entity = editor_.view().pick(pixel_))
         {

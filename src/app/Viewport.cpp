@@ -14,6 +14,7 @@
 #include <map>
 #include <numbers>
 #include <tuple>
+#include <utility>
 
 namespace sketch::app
 {
@@ -125,7 +126,17 @@ namespace sketch::app
         });
 
         setOnMousePressed([this](MouseEvent& event) {
+            const bool wasWriting = endWriting_ != nullptr;
             requestFocus();
+            if (wasWriting)
+            {
+                // A click beside the text ends it and does nothing else.
+                if (const auto last = endWriting_)
+                    last(true);
+                endsWriting_ = true;
+                event.consume();
+                return;
+            }
             const Vec2 at{event.getX(), event.getY()};
             if (event.getButton() == MouseButton::PRIMARY)
             {
@@ -137,6 +148,11 @@ namespace sketch::app
             event.consume();
         });
         setOnMouseReleased([this](MouseEvent& event) {
+            if (std::exchange(endsWriting_, false))
+            {
+                event.consume();
+                return;
+            }
             const Vec2 at{event.getX(), event.getY()};
             if (event.getButton() == MouseButton::PRIMARY)
             {

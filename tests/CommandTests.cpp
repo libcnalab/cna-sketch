@@ -517,6 +517,28 @@ TEST(MarkTools, DimensionsGoWithAGroup)
     EXPECT_EQ(textOf(d.dimensions[1], {}, document.model().units), "200 mm");
 }
 
+TEST(MarkTools, ADimensionIsSeenBeforeItIsPutDown)
+{
+    Hand hand;
+    Document& document = hand.editor.document;
+    hand.box(200, 100, 80);
+    hand.use(ToolKind::Dimension);
+    hand.move({100, 0, 0});
+    EXPECT_EQ(hand.editor.overlay().hovered.size(), 1U) << "the edge that would be measured";
+    hand.click({100, 0, 0});
+    hand.move({100, -40, 0});
+    ASSERT_EQ(document.activeContent().dimensions.size(), 1U);
+    EXPECT_GT(length(document.activeContent().dimensions[0].offset), 10);
+    hand.press(Key::Escape);
+    EXPECT_EQ(document.activeContent().dimensions.size(), 0U);
+    EXPECT_FALSE(document.isRunning());
+    hand.click({100, 0, 0});
+    hand.click({100, -40, 0});
+    EXPECT_EQ(document.activeContent().dimensions.size(), 1U);
+    document.undo();
+    EXPECT_EQ(document.activeContent().dimensions.size(), 0U) << "it is one step";
+}
+
 TEST(MarkTools, RoundDimensions)
 {
     Hand hand;

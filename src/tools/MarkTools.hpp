@@ -60,6 +60,8 @@ namespace sketch
 
     protected:
         void clicked() override;
+        void moved() override;
+        void beforeSnap() override;
         void prepare(Inference::Request& request) const override;
         [[nodiscard]] std::optional<Vec3> basePoint() const override { return b_ ? std::nullopt : a_; }
 
@@ -69,6 +71,11 @@ namespace sketch
         /// Of a circle or an arc, with the text at the mouse.
         [[nodiscard]] Dimension round() const;
         bool takeCurve();
+        /// While its place is looked for, the dimension is in the model already, as it will be.
+        void place();
+        void show();
+        bool isPlacing_ = false;
+        Selection under_; ///< the mouse: what a click would measure
         std::optional<Vec3> a_, b_; ///< in the model
         struct Round
         {

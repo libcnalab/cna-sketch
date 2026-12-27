@@ -70,6 +70,7 @@ namespace sketch::app
         std::shared_ptr<canvas::Canvas> over_;
         std::shared_ptr<TextArea> writing_;
         std::function<void(bool)> endWriting_;
+        bool endsWriting_ = false; ///< the button that is down has only ended the writing
         Image picture_;
         std::pair<Vec2, std::function<void(sketch::Color)>> wanted_;
         std::pair<Shot, std::function<void(sketch::Image, std::string)>> shot_;
