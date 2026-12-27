@@ -79,7 +79,7 @@ namespace sketch
                 {"Shaded With Textures", "Draws faces with the pictures of their materials."},
                 {"Monochrome", "Draws faces in the two colors for the front and the back."},
                 {"Component Edit", "What can be seen while a group is open."},
-                {"Hide Rest Of Model", "Shows only the group that is open."},
+                {"Hide Rest Of Model", "Hides everything but the open group and other copies of it."},
                 {"Hide Similar Components", "Hides the other copies of the component that is open."},
                 {"View/Animation", "Goes from scene to scene."},
                 {"Add Scene", "Keeps the view as it is now as a new scene."},

@@ -61,7 +61,7 @@ SketchUp 8; the lists below say what is missing.
 - By eye: Preferences > Files, folders where the choosing of files begins (tried with Models only).
 - By tests and by eye: radius and diameter dimensions go with a circle or an arc that gets another shape; freehand, polygons, arcs and their ends moved in the window.
 - By tests and by eye: while a menu is open, the status line tells what the entry under the mouse does.
-- By tests and by eye: File > Import takes pictures, as a picture that lies on a face or the ground and goes with it, or as the texture of a face; by eye alone: as a photograph, the menu of a picture; not tried in the window: Ctrl and the arrow keys while placing, Export Picture, Reload Picture.
+- By tests and by eye: File > Import takes pictures, as a picture that lies on a face or the ground and goes with it, or as the texture of a face; by eye alone: as a photograph, the menu of a picture, exporting and reloading it, Ctrl while placing; not tried in the window: the arrow keys while placing.
 - By eye: the grips of Scale, of which those behind the model are hidden.
 - By eye: Move takes a corner of a box by itself, an edge, and a circle at its quarter. Only by tests: the end and the middle of an arc. Not tried: the corners of a polygon.
 - Speed is measured with `tools/measure_speed.cpp` (target `measure_speed`). With 19600 loose boxes in one mesh a line takes 0.16 s, each movement of Push/Pull 0.06 s; drawing the view is not measured.
@@ -86,7 +86,7 @@ SketchUp 8; the lists below say what is missing.
   hiding texts, dimensions, guides and section planes; From Contours, Drape, Add Detail, Flip Edge; OBJ files from other programs than this one were not tried but for small ones
   written by hand.
 - Only by tests: replacing components, `.cskm` and `.csks`, unique textures, Outer Shell, Trim, Split, Intersect (of solids), the axes of a group.
-- Only by tests, not in the window: Hide Rest of Model, Hide Similar Components.
+- By eye: Hide Rest Of Model, Hide Similar Components.
 - Not tested at all: Windows and macOS, other renderers of CNA than OpenGL ES 3, graphics tablets, very large models, speed.
 
 ## Missing compared with SketchUp 8
