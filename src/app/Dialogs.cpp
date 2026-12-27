@@ -164,4 +164,23 @@ namespace sketch::app::dialogs
         merge = merged->isSelected();
         return imports::ObjOptions{units()[static_cast<std::size_t>(unit)].second, up, merge};
     }
+
+    std::optional<commands::SceneParts> askSceneParts(stage::Window& owner, std::size_t scenes)
+    {
+        static commands::SceneParts last{.camera = false};
+        auto box = std::make_shared<VBox>(8);
+        box->getChildren().add(std::make_shared<Label>("What shall the " + std::to_string(scenes) + " scenes take over from what is seen now?"));
+        using Parts = commands::SceneParts;
+        std::vector<std::pair<std::shared_ptr<CheckBox>, bool Parts::*>> all;
+        for (const auto& [text, part] : {std::pair{"Camera", &Parts::camera}, {"Style and fog", &Parts::style}, {"Shadows", &Parts::shadows}, {"Visible layers", &Parts::layers}, {"Hidden geometry", &Parts::hidden}, {"Active section plane", &Parts::sections}, {"Axes", &Parts::axes}})
+        {
+            all.emplace_back(option(text, last.*part), part);
+            box->getChildren().add(all.back().first);
+        }
+        if (!ask(owner, "Update Scenes", box))
+            return std::nullopt;
+        for (const auto& [box_, part] : all)
+            last.*part = box_->isSelected();
+        return last;
+    }
 }

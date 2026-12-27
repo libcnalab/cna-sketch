@@ -6,6 +6,7 @@
 
 #include "CNAUI/scene/control/ComboBox.hpp"
 #include "app/Ui.hpp"
+#include "core/Commands.hpp"
 #include "core/Lettering.hpp"
 #include "core/ObjImport.hpp"
 #include "core/Units.hpp"
@@ -28,5 +29,6 @@ namespace sketch::app::dialogs
     /// What was chosen the last time is offered again. @{
     [[nodiscard]] std::optional<lettering::Options> askText(stage::Window& owner, const Units& units);
     [[nodiscard]] std::optional<imports::ObjOptions> askObj(stage::Window& owner);
+    [[nodiscard]] std::optional<commands::SceneParts> askSceneParts(stage::Window& owner, std::size_t scenes);
     /// @}
 }

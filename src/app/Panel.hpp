@@ -17,9 +17,9 @@ namespace sketch::app
         std::function<void(const std::string& header, const std::string& text)> showError;
         std::function<void(std::size_t scene)> goToScene;
         std::function<void()> addScene;
-        std::function<void(std::size_t scene)> updateScene;
+        std::function<void(const std::set<std::size_t>& scenes)> updateScenes;
         /// Takes the small picture of a scene anew.
-        std::function<void(std::size_t scene)> pictureScene;
+        std::function<void(const std::set<std::size_t>& scenes)> pictureScenes;
         /// Finds out which colour the view shows at a pixel.
         std::function<void(Vec2 pixel, std::function<void(Color)>)> colorAt;
         /// The model as a picture, for a component or a thumbnail; may be empty.
@@ -36,7 +36,7 @@ namespace sketch::app
         };
         /// Where the panels are that are shown now, see Panel::place().
         std::function<std::vector<Taken>()> placesTaken;
-        std::function<void(std::size_t scene)> removeScene;
+        std::function<void(const std::set<std::size_t>& scenes)> removeScenes;
         std::function<void(std::size_t scene, bool later)> moveScene;
         /// The one that was shown last; beyond the last one if there is none.
         std::function<std::size_t()> currentScene;

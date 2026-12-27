@@ -275,7 +275,14 @@ namespace sketch::commands
     int projectPhoto(Document& document, const std::vector<Id>& faces, const Scene& scene);
     /// Shows the model as a scene keeps it, except for the camera. This is looking, not changing: there is nothing to undo.
     void show(Document& document, const Scene& scene);
-    void removeScene(Document& document, std::size_t scene);
+    /// What a scene can take over from the present view.
+    struct SceneParts
+    {
+        bool camera = true, style = true, shadows = true, layers = true, hidden = true, sections = true, axes = true;
+    };
+    /// Also what the scenes do not use at the moment, except for what is hidden. A scene with a photograph stays where that was taken.
+    void updateScenes(Document& document, const std::set<std::size_t>& scenes, const Camera& camera, const SceneParts& parts);
+    void removeScenes(Document& document, const std::set<std::size_t>& scenes);
     /// Changes places with the scene before or after it. @return where it is then
     std::size_t moveScene(Document& document, std::size_t scene, bool later);
     /// @}

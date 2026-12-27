@@ -1204,10 +1204,44 @@ namespace sketch::commands
         });
     }
 
-    void removeScene(Document& document, std::size_t scene)
+    void updateScenes(Document& document, const std::set<std::size_t>& scenes, const Camera& camera, const SceneParts& parts)
     {
-        if (scene < document.model().scenes.size())
-            change(document, "Delete Scene", [scene](Model& m) { m.scenes.erase(m.scenes.begin() + static_cast<std::ptrdiff_t>(scene)); });
+        if (scenes.empty() || *scenes.rbegin() >= document.model().scenes.size())
+            return;
+        const Scene now = sceneOf(document, camera, {});
+        change(document, scenes.size() == 1 ? "Update Scene" : "Update Scenes", [&](Model& m) {
+            for (const std::size_t i : scenes)
+            {
+                Scene& scene = m.scenes[i];
+                if (parts.camera && !scene.photo)
+                    scene.camera = now.camera;
+                if (parts.style)
+                {
+                    scene.style = now.style;
+                    scene.fog = now.fog;
+                }
+                if (parts.shadows)
+                    scene.shadows = now.shadows;
+                if (parts.layers)
+                    scene.hiddenLayers = now.hiddenLayers;
+                if (parts.sections)
+                    scene.activeSection = now.activeSection;
+                if (parts.axes)
+                    scene.axes = now.axes;
+                if (parts.hidden && scene.keepsHidden)
+                    keepHidden(m, i);
+            }
+        });
+    }
+
+    void removeScenes(Document& document, const std::set<std::size_t>& scenes)
+    {
+        if (scenes.empty() || *scenes.rbegin() >= document.model().scenes.size())
+            return;
+        change(document, scenes.size() == 1 ? "Delete Scene" : "Delete Scenes", [&](Model& m) {
+            for (auto i = scenes.rbegin(); i != scenes.rend(); ++i)
+                m.scenes.erase(m.scenes.begin() + static_cast<std::ptrdiff_t>(*i));
+        });
     }
 
     std::size_t moveScene(Document& document, std::size_t scene, bool later)

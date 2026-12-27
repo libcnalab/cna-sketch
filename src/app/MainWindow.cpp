@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "app/Browser.hpp"
 #include "app/Configuration.hpp"
+#include "app/Dialogs.hpp"
 #include "app/Files.hpp"
 #include "app/MainWindow.hpp"
 
@@ -74,7 +75,7 @@ namespace sketch::app
     MainWindow::MainWindow(stage::Stage& stage)
         : stage_(stage), root_(std::make_shared<BorderPane>()),
           panelContext_{stage_, editor_, [this](const std::string& header, const std::string& text) { showError(header, text); }, [this](std::size_t scene) { goToScene(scene); }, [this] { addScene(); },
-                        [this](std::size_t scene) { updateScene(scene); }, [this](std::size_t scene) { pictureScene(scene); }, [this](Vec2 pixel, std::function<void(sketch::Color)> done) { viewport_->askColor(pixel, std::move(done)); }, [this] { return viewport_->thumbnail(); }, [this] { return path_; },
+                        [this](const std::set<std::size_t>& scenes) { updateScenes(scenes); }, [this](const std::set<std::size_t>& scenes) { pictureScenes(scenes); }, [this](Vec2 pixel, std::function<void(sketch::Color)> done) { viewport_->askColor(pixel, std::move(done)); }, [this] { return viewport_->thumbnail(); }, [this] { return path_; },
                         [this](Node& at, double x, double y) {
                             context_ = buildContextMenu(true);
                             if (!context_->getItems().isEmpty())
@@ -89,7 +90,7 @@ namespace sketch::app
                                         places.push_back({*at, one->size()});
                             return places;
                         },
-                        [this](std::size_t scene) { removeScene(scene); }, [this](std::size_t scene, bool later) { moveScene(scene, later); }, [this] { return scene_; }}
+                        [this](const std::set<std::size_t>& scenes) { removeScenes(scenes); }, [this](std::size_t scene, bool later) { moveScene(scene, later); }, [this] { return scene_; }}
     {
         std::ifstream recent(configurationFile("recent"));
         for (std::string name; std::getline(recent, name);)
@@ -127,7 +128,7 @@ namespace sketch::app
             typed_.clear();
             message_.clear();
             if (const bool matching = editor_.isMatchingPhoto(); std::exchange(matching_, matching) && !matching && scene_ < editor_.document.model().scenes.size())
-                application::Platform::runLater([this] { if (scene_ < editor_.document.model().scenes.size()) pictureScene(scene_); });
+                application::Platform::runLater([this] { if (scene_ < editor_.document.model().scenes.size()) pictureScenes({scene_}); });
             // The bucket is of no use without a material. The window comes with it once, so that it can be closed.
             if (const ToolKind now = editor_.baseToolKind(); std::exchange(lastTool_, now) != now && now == ToolKind::PaintBucket)
                 panel(PanelKind::Materials).show();
@@ -355,7 +356,7 @@ namespace sketch::app
                                      menuOf("Face Style", {styleItem("X-ray", "", &Style::xray), line(), faces("Wireframe", Style::Faces::Wireframe), faces("Hidden Line", Style::Faces::HiddenLine), faces("Shaded", Style::Faces::Shaded),
                                                            faces("Shaded With Textures", Style::Faces::Textured), faces("Monochrome", Style::Faces::Monochrome)}),
                                      menuOf("Component Edit", {surroundings("Hide Rest Of Model", &Surroundings::hideRest), surroundings("Hide Similar Components", &Surroundings::hideSimilar)}),
-                                     menuOf("Animation", {item("Add Scene", "", [this] { addScene(); }), item("Update Scene", "", [this] { updateScene(scene_); }, [this] { return scene_ < editor_.document.model().scenes.size(); }), item("Delete Scene", "", [this] { removeScene(scene_); }, [this] { return scene_ < editor_.document.model().scenes.size(); }), line(),
+                                     menuOf("Animation", {item("Add Scene", "", [this] { addScene(); }), item("Update Scene", "", [this] { updateScenes({scene_}); }, [this] { return scene_ < editor_.document.model().scenes.size(); }), item("Delete Scene", "", [this] { removeScenes({scene_}); }, [this] { return scene_ < editor_.document.model().scenes.size(); }), line(),
                                                           item("Previous Scene", "Page_Up", [this] { goToScene((scene_ == NO_SCENE || scene_ == 0 ? editor_.document.model().scenes.size() : scene_) - 1); }, [this] { return !editor_.document.model().scenes.empty(); }),
                                                           item("Next Scene", "Page_Down", [this] { goToScene(scene_ == NO_SCENE || scene_ + 1 >= editor_.document.model().scenes.size() ? 0 : scene_ + 1); }, [this] { return !editor_.document.model().scenes.empty(); }), line(),
                                                           check("Play", "", [this] { play(!playing_); }, [this] { return playing_; }, [this] { return playing_ || editor_.document.model().scenes.size() > 1; }),
@@ -1090,7 +1091,7 @@ namespace sketch::app
             m.scenes.push_back(std::move(scene));
             commands::keepHidden(m, m.scenes.size() - 1);
         });
-        pictureScene(scene_);
+        pictureScenes({scene_});
         update();
     }
 
@@ -1114,26 +1115,32 @@ namespace sketch::app
         update();
     }
 
-    void MainWindow::pictureScene(std::size_t scene)
+    void MainWindow::pictureScenes(const std::set<std::size_t>& scenes)
     {
-        const std::string name = editor_.document.model().scenes[scene].name;
-        viewport_->take({128, 96, false, true, std::nullopt}, [this, scene, name](const sketch::Image& image, const std::string& reason) {
-            const auto& scenes = editor_.document.model().scenes;
-            if (!reason.empty() || editor_.document.isRunning() || scene >= scenes.size() || scenes[scene].name != name)
-                return; // it does without
-            editor_.document.adjust([&](Model& m) { m.scenes[scene].picture = std::make_shared<const Bytes>(encodePng(image)); });
+        std::map<std::size_t, std::string> names;
+        for (const std::size_t i : scenes)
+            names[i] = editor_.document.model().scenes[i].name;
+        viewport_->take({128, 96, false, true, std::nullopt}, [this, names](const sketch::Image& image, const std::string& reason) {
+            if (!reason.empty() || editor_.document.isRunning())
+                return; // they do without
+            const auto picture = std::make_shared<const Bytes>(encodePng(image));
+            editor_.document.adjust([&](Model& m) {
+                for (const auto& [i, name] : names)
+                    if (i < m.scenes.size() && m.scenes[i].name == name)
+                        m.scenes[i].picture = picture;
+            });
             update();
         });
     }
 
-    void MainWindow::removeScene(std::size_t scene)
+    void MainWindow::removeScenes(const std::set<std::size_t>& scenes)
     {
-        if (scene >= editor_.document.model().scenes.size())
+        if (scenes.empty() || *scenes.rbegin() >= editor_.document.model().scenes.size())
             return;
         editor_.tool().cancel();
-        commands::removeScene(editor_.document, scene);
-        if (scene_ != NO_SCENE && scene_ >= scene)
-            scene_ = scene_ == scene ? NO_SCENE : scene_ - 1;
+        commands::removeScenes(editor_.document, scenes);
+        if (scene_ != NO_SCENE)
+            scene_ = scenes.contains(scene_) ? NO_SCENE : scene_ - static_cast<std::size_t>(std::ranges::distance(scenes.begin(), scenes.lower_bound(scene_)));
         update();
     }
 
@@ -1159,41 +1166,34 @@ namespace sketch::app
         add("Move Right", [this, scene] { moveScene(scene, true); }, scene + 1 < count);
         menu->getItems().add(line());
         add("Add Scene", [this] { addScene(); });
-        add("Update Scene", [this, scene] { updateScene(scene); });
-        add("Delete Scene", [this, scene] { removeScene(scene); });
+        add("Update Scene", [this, scene] { updateScenes({scene}); });
+        add("Delete Scene", [this, scene] { removeScenes({scene}); });
         menu->getItems().add(line());
         add(playing_ ? "Stop" : "Play", [this] { play(!playing_); }, playing_ || count > 1);
         add("Scenes...", [this] { panel(PanelKind::Scenes).show(); });
         return menu;
     }
 
-    void MainWindow::updateScene(std::size_t scene)
+    void MainWindow::updateScenes(const std::set<std::size_t>& scenes)
     {
-        const auto& scenes = editor_.document.model().scenes;
-        if (scene >= scenes.size())
+        const auto& all = editor_.document.model().scenes;
+        if (scenes.empty() || *scenes.rbegin() >= all.size())
             return;
         editor_.tool().cancel();
-        const Scene before = scenes[scene];
-        Scene now = commands::sceneOf(editor_.document, editor_.camera(), before.name);
-        now.description = before.description;
-        now.keepsCamera = before.keepsCamera;
-        now.keepsStyle = before.keepsStyle;
-        now.keepsShadows = before.keepsShadows;
-        now.keepsLayers = before.keepsLayers;
-        now.keepsSections = before.keepsSections;
-        now.keepsAxes = before.keepsAxes;
-        now.mark = before.mark;
-        now.inAnimation = before.inAnimation;
-        now.photo = before.photo;
-        if (now.photo)
-            now.camera = before.camera; // it was taken from there
-        commands::change(editor_.document, "Update Scene", [&](Model& m) {
-            m.scenes[scene] = std::move(now);
-            if (before.keepsHidden)
-                commands::keepHidden(m, scene);
-        });
-        pictureScene(scene);
-        showStatus("\"" + before.name + "\" now shows this view.");
+        commands::SceneParts parts;
+        if (scenes.size() > 1)
+        {
+            // All of them would become alike if they took over everything, so it is asked for.
+            const auto wanted = dialogs::askSceneParts(stage_, scenes.size());
+            if (!wanted || *scenes.rbegin() >= all.size())
+                return;
+            parts = *wanted;
+        }
+        commands::updateScenes(editor_.document, scenes, editor_.camera(), parts);
+        if (parts.camera)
+            pictureScenes(scenes);
+        showStatus(scenes.size() == 1 ? "\"" + all[*scenes.begin()].name + "\" now shows this view." : std::to_string(scenes.size()) + " scenes were updated.");
+        update();
     }
 
     void MainWindow::play(bool on)

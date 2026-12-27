@@ -344,6 +344,38 @@ TEST(Commands, ScenesKeepTheViewWithoutSteps)
     EXPECT_EQ(document.undoName(), last);
 }
 
+TEST(Commands, SeveralScenesTakeOverWhatIsWanted)
+{
+    Hand hand;
+    hand.box(200, 100, 80);
+    Document& document = hand.editor.document;
+    commands::change(document, "Scenes", [&](Model& m) {
+        for (const char* name : {"A", "B", "C"})
+            m.scenes.push_back(commands::sceneOf(document, hand.editor.camera(), name));
+    });
+    const Camera before = hand.editor.camera();
+    commands::change(document, "X-ray", [&](Model& m) {
+        m.style.xray = true;
+        m.shadows.shown = !m.shadows.shown;
+    });
+    hand.editor.zoom(0.5, {100, 100});
+    commands::updateScenes(document, {0, 2}, hand.editor.camera(), {.camera = false, .shadows = false});
+    const auto& scenes = document.model().scenes;
+    EXPECT_TRUE(scenes[0].style.xray);
+    EXPECT_FALSE(scenes[1].style.xray);
+    EXPECT_TRUE(scenes[2].style.xray);
+    EXPECT_NE(scenes[0].shadows.shown, document.model().shadows.shown);
+    EXPECT_LT(distance(scenes[2].camera.eye, before.eye), 1e-9);
+    EXPECT_EQ(scenes[2].name, "C");
+    commands::updateScenes(document, {1}, hand.editor.camera(), {});
+    EXPECT_LT(distance(scenes[1].camera.eye, hand.editor.camera().eye), 1e-9);
+    commands::removeScenes(document, {0, 2});
+    ASSERT_EQ(document.model().scenes.size(), 1U);
+    EXPECT_EQ(document.model().scenes[0].name, "B");
+    hand.editor.undo();
+    EXPECT_EQ(document.model().scenes.size(), 3U);
+}
+
 TEST(Commands, RegroupingLeavesThingsInTheirPlace)
 {
     Document document;
@@ -431,8 +463,8 @@ TEST(Commands, ScenesAreMovedAndRemoved)
     EXPECT_EQ(names(), "BAC");
     EXPECT_EQ(commands::moveScene(document, 2, false), 1U);
     EXPECT_EQ(names(), "BCA");
-    commands::removeScene(document, 1);
-    commands::removeScene(document, 5);
+    commands::removeScenes(document, {1});
+    commands::removeScenes(document, {5});
     EXPECT_EQ(names(), "BA");
     document.undo();
     EXPECT_EQ(names(), "BCA");
