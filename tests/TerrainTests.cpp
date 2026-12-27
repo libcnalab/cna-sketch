@@ -378,6 +378,9 @@ TEST(SandboxTools, StampAndDrape)
     document.select({{Entity::Kind::Face, roof}});
 
     hand.use(ToolKind::Drape);
+    const auto told = hand.messages.size();
+    hand.click({5000, 4500, 4000});
+    EXPECT_EQ(hand.messages.size(), told + 1) << "it is not its own ground";
     hand.click({8500, 1500, 0});
     EXPECT_FALSE(document.isRunning());
     int seen = 0;

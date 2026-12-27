@@ -87,11 +87,12 @@ SketchUp 8; the lists below say what is missing.
 - By eye: a font for dimensions; a picture that another program (a stand-in) changes comes back into the material.
 - By eye: a texture laid in perspective and projected onto other faces, what Rotate, Offset, Push/Pull and Arc show, the grips of Scale, pictures of scenes, shadows of the figure and of a single line, the Shadows window, the menu of the Outliner, the File page of Model Info.
 - By eye: dividing a circle, what Move shows under the mouse, the lines of a selected component, the shadow of the figure from two sides.
-- Only by tests: things that cast or receive no shadows, Smoove along selected edges, Create Group from Slice, dividing edges, Reset Scale, Reset Skew, another radius or number of segments for a curve,
+- Only by tests: Create Group from Slice, dividing edges, Reset Scale, Reset Skew, another radius or number of segments for a curve,
   dimensions of arcs,
-  hiding texts, dimensions, guides and section planes; From Contours, Drape, Add Detail, Flip Edge; OBJ files from other programs than this one were not tried but for small ones
+  hiding guides and section planes; From Contours; OBJ files from other programs than this one were not tried but for small ones
   written by hand.
 - Only by tests: replacing components, `.cskm` and `.csks`, unique textures, Outer Shell, Trim, Split, Intersect (of solids), the axes of a group.
+- By eye: Smoove along selected edges, Drape, Add Detail and Flip Edge.
 - By eye: Hide Rest Of Model, Hide Similar Components. Undo with Alt+Backspace, Cut with Shift+Delete, hiding a text and a dimension, Expand All in the Outliner. The look of a single dimension, the protractor by dragging, ground that receives no shadows.
 - Not tested at all: Windows and macOS, other renderers of CNA than OpenGL ES 3, graphics tablets, very large models, speed.
 

@@ -503,7 +503,11 @@ namespace sketch
     {
         find(pixel, modifiers);
         if (!under_)
+        {
+            if (const auto same = editor_.view().pick(pixel); isBusy() && same && editor_.document.isSelected(*same))
+                editor_.tell("This is what is to be drawn. Click the ground for it, or press Esc to choose something else.");
             return;
+        }
         if (!isBusy())
         {
             editor_.document.select({*under_});
