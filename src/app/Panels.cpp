@@ -98,7 +98,11 @@ namespace sketch::app
                     {
                     case Entity::Kind::Edge: what = "Edge"; break;
                     case Entity::Kind::Face: what = "Face"; break;
-                    case Entity::Kind::Instance: what = model().definition(d.instances[first.id].definition).kind == Definition::Kind::Group ? "Group" : "Component"; break;
+                    case Entity::Kind::Instance:
+                        what = model().definition(d.instances[first.id].definition).kind == Definition::Kind::Group ? "Group" : "Component";
+                        if (model().definition(d.instances[first.id].definition).mesh.isSolid())
+                            what = "Solid " + what;
+                        break;
                     case Entity::Kind::Guide: what = "Guide"; break;
                     case Entity::Kind::Note: what = "Text"; break;
                     case Entity::Kind::Dimension: what = "Dimension"; break;
@@ -340,14 +344,18 @@ namespace sketch::app
             std::shared_ptr<Node> build() override
             {
                 auto box = column();
-                if (!model().layers.has(chosen_) || chosen_ == 0)
-                    chosen_ = NONE;
+                std::erase_if(chosen_, [this](Id l) { return !model().layers.has(l); });
                 rows_.clear();
-                remove_ = tool(Icon::Remove, "Delete the chosen layer", [this] { application::Platform::runLater([this] { askRemove(chosen_); }); }, chosen_ != NONE);
+                remove_ = tool(Icon::Remove, "Delete the chosen layers", [this] { application::Platform::runLater([this] { askRemove(); }); }, canRemove());
                 auto space = std::make_shared<Region>();
                 HBox::setHgrow(space, Priority::ALWAYS);
-                box->getChildren().add(line({tool(Icon::Add, "Add a layer", [this] { run([&] { chosen_ = commands::addLayer(document()); }); }), remove_, space, menuButton(Icon::Details, "Details", [this](ContextMenu& menu) {
-                                                 add(menu, "Purge", [this] { purge(); });
+                box->getChildren().add(line({tool(Icon::Add, "Add a layer", [this] { add(); }), remove_, space, menuButton(Icon::Details, "Details", [this](ContextMenu& menu) {
+                                                 Panel::add(menu, "Select All", [this] {
+                                                     const auto all = model().layers.ids().list();
+                                                     chosen_ = {all.begin(), all.end()};
+                                                     mark();
+                                                 });
+                                                 Panel::add(menu, "Purge", [this] { purge(); });
                                                  addCheck(menu, "Color by Layer", model().style.colorByLayer, [this] {
                                                      run([&] { document().adjust([](Model& m) { m.style.colorByLayer = !m.style.colorByLayer; }, true); });
                                                  });
@@ -384,7 +392,7 @@ namespace sketch::app
                     auto name = field(layer.name, [this, l](const std::string& text) { edit(l, [&](Layer& to) { to.name = text; }); });
                     HBox::setHgrow(name, Priority::ALWAYS);
                     name->setMinWidth(60);
-                    auto visible = check("", layer.visible, [this, l](bool on) { edit(l, [&](Layer& to) { to.visible = on; }); });
+                    auto visible = check("", layer.visible, [this, l](bool on) { run([&] { commands::showLayers(document(), chosen_.contains(l) ? chosen_ : std::set<Id>{l}, on); }); });
                     visible->setMinWidth(44);
                     visible->setDisable(l == model().activeLayer);
                     auto shade = color(layer.color, [this, l](Color c) { edit(l, [&](Layer& to) { to.color = c; }); });
@@ -393,14 +401,47 @@ namespace sketch::app
                     shade->setStyle("-fx-color-label-visible: false;");
                     name->focusedProperty().addListener([this, l](const auto&, const bool&, const bool& on) {
                         if (on)
-                            choose(l);
+                            choose({l});
                     });
+                    if (l == named_) // it has just been made: the first thing is to give it a name
+                        application::Platform::runLater([weak = std::weak_ptr(name)] {
+                            if (const auto one = weak.lock())
+                            {
+                                one->requestFocus();
+                                one->selectAll();
+                            }
+                        });
                     auto entry = line({active, name, visible, shade});
                     entry->setPickOnBounds(true);
-                    entry->addEventFilter(MouseEvent::MOUSE_PRESSED, [this, l](MouseEvent&) { choose(l); });
+                    entry->addEventFilter(MouseEvent::MOUSE_PRESSED, [this, l, order](MouseEvent& event) {
+                        std::set<Id> some = chosen_;
+                        if (event.isShiftDown() && !chosen_.empty())
+                        {
+                            // From the one that was clicked before to this one.
+                            auto from = std::ranges::find(order, last_), to = std::ranges::find(order, l);
+                            if (from == order.end())
+                                from = to;
+                            if (from > to)
+                                std::swap(from, to);
+                            some = {from, to + 1};
+                        }
+                        else if (event.isShortcutDown())
+                        {
+                            if (some.erase(l) == 0)
+                                some.insert(l);
+                        }
+                        else if (!some.contains(l))
+                            some = {l};
+                        if (!event.isShiftDown())
+                            last_ = l;
+                        choose(some);
+                        if (event.isShiftDown() || event.isShortcutDown())
+                            event.consume();
+                    });
                     rows_.emplace_back(l, entry);
                     box->getChildren().add(entry);
                 }
+                named_ = NONE;
                 mark();
                 return scrolled("layers", box);
             }
@@ -416,17 +457,25 @@ namespace sketch::app
                     commands::changeLayer(document(), layer, to);
                 });
             }
-            /// The one that "Delete" is for. Nothing is built anew, for the user may be about to write its name.
-            void choose(Id layer)
+            void add()
             {
-                chosen_ = layer == 0 ? NONE : layer;
-                remove_->setDisable(chosen_ == NONE);
+                run([&] {
+                    named_ = last_ = commands::addLayer(document());
+                    chosen_ = {named_};
+                });
+            }
+            /// Those that "Delete" and "Visible" are for. Nothing is built anew, for the user may be about to write a name.
+            void choose(const std::set<Id>& layers)
+            {
+                chosen_ = layers;
                 mark();
             }
+            [[nodiscard]] bool canRemove() const { return std::ranges::any_of(chosen_, [](Id l) { return l != 0; }); }
             void mark()
             {
+                remove_->setDisable(!canRemove());
                 for (const auto& [layer, entry] : rows_)
-                    entry->setStyle(layer == chosen_ ? "-fx-background-color: #dce8fa;" : "");
+                    entry->setStyle(chosen_.contains(layer) ? "-fx-background-color: #dce8fa;" : "");
             }
             void purge()
             {
@@ -440,25 +489,35 @@ namespace sketch::app
                     context_.editor.tell(gone == 0 ? "Something is on every layer." : gone == 1 ? "One empty layer was removed." : std::to_string(gone) + " empty layers were removed.");
                 });
             }
-            void askRemove(Id layer)
+            void askRemove()
             {
-                if (!model().layers.has(layer))
+                std::set<Id> gone = chosen_;
+                std::erase_if(gone, [this](Id l) { return l == 0 || !model().layers.has(l); });
+                if (gone.empty())
                     return;
-                if (layer != model().activeLayer && !model().usedLayers().contains(layer))
+                const auto used = model().usedLayers();
+                if (std::ranges::none_of(gone, [&](Id l) { return l == model().activeLayer || used.contains(l); }))
                 {
-                    run([&] { commands::removeLayer(document(), layer, false); }); // there is nothing to ask about
+                    run([&] { commands::removeLayers(document(), gone, 0); }); // there is nothing to ask about
                     return;
                 }
+                const Id active = model().activeLayer;
+                const bool elsewhere = active != 0 && !gone.contains(active);
                 const ButtonType keep("Move to " + model().layers[0].name, ButtonBar::ButtonData::YES), drop("Delete it, too", ButtonBar::ButtonData::NO);
-                Alert alert(Alert::AlertType::CONFIRMATION, "What shall happen to what is on the layer?", keep, drop, ButtonType::CANCEL);
+                const ButtonType move("Move to " + model().layers[active].name, ButtonBar::ButtonData::YES);
+                Alert alert(Alert::AlertType::CONFIRMATION, gone.size() == 1 ? "What shall happen to what is on the layer?" : "What shall happen to what is on the layers?", keep, drop, ButtonType::CANCEL);
+                if (elsewhere)
+                    alert.getButtonTypes().add(1, move);
                 alert.initOwner(&context_.stage);
                 alert.setTitle(APP_NAME);
-                alert.setHeaderText("Delete \"" + model().layers[layer].name + "\"?");
+                alert.setHeaderText(gone.size() == 1 ? "Delete \"" + model().layers[*gone.begin()].name + "\"?" : "Delete " + std::to_string(gone.size()) + " layers?");
                 const auto answer = alert.showAndWait();
-                if (answer == keep || answer == drop)
-                    run([&] { commands::removeLayer(document(), layer, answer == drop); });
+                if (answer == keep || answer == drop || (elsewhere && answer == move))
+                    run([&] { commands::removeLayers(document(), gone, answer == drop ? NONE : answer == keep ? 0 : active); });
             }
-            Id chosen_ = NONE;
+            std::set<Id> chosen_;
+            Id last_ = 0;      ///< the one that was clicked last
+            Id named_ = NONE;  ///< the one whose name is to be written
             std::shared_ptr<Button> remove_;
             std::vector<std::pair<Id, std::shared_ptr<Node>>> rows_;
             bool sorted_ = settings::get("layer order", "age") == "name";

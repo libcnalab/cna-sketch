@@ -249,8 +249,10 @@ namespace sketch::commands
     Id addLayer(Document& document);
     void changeLayer(Document& document, Id layer, const Layer& to);
     void activateLayer(Document& document, Id layer);
-    /// @param withContent whether what is on it goes, too, or moves to the first layer
-    void removeLayer(Document& document, Id layer, bool withContent);
+    /// The one that is drawn on stays visible.
+    void showLayers(Document& document, const std::set<Id>& layers, bool visible);
+    /// The first layer cannot be removed. @param into where what is on them moves; NONE: it goes, too
+    void removeLayers(Document& document, std::set<Id> layers, Id into);
     void moveToLayer(Document& document, Id layer);
     /// @}
 

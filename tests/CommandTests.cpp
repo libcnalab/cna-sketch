@@ -271,12 +271,42 @@ TEST(Commands, LayersKeepWhatIsOnThem)
     hidden.visible = false;
     commands::changeLayer(document, layer, hidden);
     EXPECT_FALSE(hand.editor.view().pick(hand.at({100, 50, 80})));
-    commands::removeLayer(document, layer, false);
+    commands::removeLayers(document, {layer}, 0);
     EXPECT_EQ(hand.mesh().faces.size(), 6U);
     EXPECT_TRUE(hand.editor.view().pick(hand.at({100, 50, 80})));
     hand.editor.undo();
-    commands::removeLayer(document, layer, true);
+    commands::removeLayers(document, {layer}, NONE);
     EXPECT_TRUE(hand.mesh().empty());
+}
+
+TEST(Commands, SeveralLayersAtOnce)
+{
+    Hand hand;
+    hand.box(200, 100, 80);
+    Document& document = hand.editor.document;
+    const Id walls = commands::addLayer(document), roof = commands::addLayer(document), all = commands::addLayer(document);
+    hand.editor.selectAll();
+    commands::moveToLayer(document, walls);
+    const Id top = *document.selected(Entity::Kind::Face).begin();
+    document.select({{Entity::Kind::Face, top}});
+    commands::moveToLayer(document, roof);
+    commands::activateLayer(document, all);
+    commands::showLayers(document, {walls, roof, all}, false);
+    EXPECT_FALSE(document.model().layers[walls].visible);
+    EXPECT_FALSE(document.model().layers[roof].visible);
+    EXPECT_TRUE(document.model().layers[all].visible) << "the one that is drawn on";
+    hand.editor.undo();
+    EXPECT_TRUE(document.model().layers[walls].visible);
+    EXPECT_TRUE(document.model().layers[roof].visible) << "it is one step";
+    commands::removeLayers(document, {0, walls, roof}, walls);
+    EXPECT_EQ(document.model().layers.size(), 4U) << "nothing can move to what goes";
+    commands::removeLayers(document, {0, walls, roof}, all);
+    EXPECT_EQ(document.model().layers.size(), 2U);
+    EXPECT_EQ(hand.mesh().faces[top].look.layer, all);
+    EXPECT_EQ(hand.mesh().faces.size(), 6U);
+    commands::removeLayers(document, {all}, NONE);
+    EXPECT_TRUE(hand.mesh().empty());
+    EXPECT_EQ(document.model().activeLayer, 0U);
 }
 
 TEST(Commands, MaterialsGoWithTheirPictures)

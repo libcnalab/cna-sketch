@@ -1019,37 +1019,52 @@ namespace sketch::commands
             });
     }
 
-    void removeLayer(Document& document, Id layer, bool withContent)
+    void showLayers(Document& document, const std::set<Id>& layers, bool visible)
     {
-        if (layer == 0 || !document.model().layers.has(layer))
+        const Model& model = document.model();
+        const auto changes = [&](Id l) { return model.layers.has(l) && model.layers[l].visible != visible && (visible || l != model.activeLayer); };
+        if (std::ranges::any_of(layers, changes))
+            run(document, visible ? "Show Layers" : "Hide Layers", [&] {
+                for (const Id l : layers)
+                    if (changes(l))
+                        document.change().layers[l].visible = visible;
+            });
+    }
+
+    void removeLayers(Document& document, std::set<Id> gone, Id into)
+    {
+        std::erase_if(gone, [&](Id l) { return l == 0 || !document.model().layers.has(l); });
+        const bool withContent = into == NONE;
+        if (gone.empty() || gone.contains(into) || (!withContent && !document.model().layers.has(into)))
             return;
-        run(document, "Delete Layer", [&] {
+        const Id next = withContent ? 0 : into;
+        run(document, gone.size() == 1 ? "Delete Layer" : "Delete Layers", [&] {
             for (const Id id : document.model().definitions.ids().list())
             {
                 Definition& d = document.edit(id);
                 std::vector<Id> edges, faces;
                 for (const Id f : d.mesh.faces.ids())
-                    if (d.mesh.faces[f].look.layer == layer)
+                    if (gone.contains(d.mesh.faces[f].look.layer))
                     {
-                        d.mesh.faces[f].look.layer = 0;
+                        d.mesh.faces[f].look.layer = next;
                         faces.push_back(f);
                     }
                 for (const Id e : d.mesh.edges.ids())
-                    if (d.mesh.edges[e].layer == layer)
+                    if (gone.contains(d.mesh.edges[e].layer))
                     {
-                        d.mesh.edges[e].layer = 0;
+                        d.mesh.edges[e].layer = next;
                         edges.push_back(e);
                     }
                 if (withContent)
                     d.mesh.erase(edges, faces);
                 const auto clear = [&](auto& slots) {
                     for (const Id i : slots.ids().list())
-                        if (slots[i].layer == layer)
+                        if (gone.contains(slots[i].layer))
                         {
                             if (withContent)
                                 slots.remove(i);
                             else
-                                slots[i].layer = 0;
+                                slots[i].layer = next;
                         }
                 };
                 clear(d.instances);
@@ -1059,10 +1074,12 @@ namespace sketch::commands
             }
             Model& model = document.change();
             for (Scene& scene : model.scenes)
-                std::erase(scene.hiddenLayers, layer);
-            if (model.activeLayer == layer)
+                std::erase_if(scene.hiddenLayers, [&](Id l) { return gone.contains(l); });
+            if (gone.contains(model.activeLayer))
                 model.activeLayer = 0;
-            model.layers.remove(layer);
+            model.layers[model.activeLayer].visible = true;
+            for (const Id l : gone)
+                model.layers.remove(l);
         });
     }
 
