@@ -87,6 +87,7 @@ namespace sketch::app
         std::shared_ptr<Button> button(Icon icon, const std::string& tip, std::function<void()> action, std::function<bool()> enabled = {});
         /// What can be done with the selection. @param pointed whether it is for what is under the mouse, which is selected then
         [[nodiscard]] std::shared_ptr<ContextMenu> buildContextMenu(bool pointed);
+        void explainMenus();
         void fillSelectionMenu();
 
         void keyPressed(KeyEvent& event);
@@ -214,9 +215,12 @@ namespace sketch::app
         Context panelContext_;
         std::map<PanelKind, std::unique_ptr<Panel>> panels_;
         std::shared_ptr<Clock> clock_;
+        std::shared_ptr<Clock> menuWatch_; ///< runs while a menu is open
+        std::shared_ptr<MenuBar> menuBar_;
         std::filesystem::path path_;
         std::vector<std::filesystem::path> recentPaths_;
         std::string typed_;       ///< for the measurement box, not yet entered
+        std::string explained_;   ///< what the entry of a menu under the mouse does; stands there before anything else
         std::string message_;     ///< stands in the status line until the tool has something new to say
         std::string lastStatus_;
         ToolKind lastTool_ = ToolKind::Select;

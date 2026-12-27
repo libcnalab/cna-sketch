@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "tools/Instructions.hpp"
+#include "tools/Sentences.hpp"
 #include "Hand.hpp"
 #include "core/Commands.hpp"
 #include "core/Edit.hpp"
@@ -1032,4 +1033,15 @@ TEST(Pictures, OneBecomesTheTextureOfAFace)
     EXPECT_EQ(painted, 1);
     hand.editor.undo();
     EXPECT_TRUE(document.model().materials.empty());
+}
+
+TEST(Sentences, TellWhatAnEntryOfAMenuDoes)
+{
+    EXPECT_NE(sentenceFor("Unhide", "All"), sentenceFor("Unlock", "All"));
+    EXPECT_NE(sentenceFor("View", "Axes"), sentenceFor("Tools", "Axes")) << "shown, or put elsewhere";
+    EXPECT_NE(sentenceFor("View", "Shadows"), sentenceFor("Window", "Shadows"));
+    EXPECT_EQ(sentenceFor("Draw", "Line"), instructionsFor(ToolKind::Line).what);
+    EXPECT_NE(sentenceFor("Context", "Select"), sentenceFor("Tools", "Select"));
+    EXPECT_FALSE(sentenceFor("Edit", "Undo Move").empty());
+    EXPECT_TRUE(sentenceFor("File", "no such entry").empty());
 }

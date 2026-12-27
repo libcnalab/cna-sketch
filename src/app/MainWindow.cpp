@@ -23,6 +23,7 @@
 #include "core/Units.hpp"
 #include "tools/PhotoTool.hpp"
 #include "tools/SelectTools.hpp"
+#include "tools/Sentences.hpp"
 #include "tools/SolidTools.hpp"
 #include "tools/TextureTool.hpp"
 
@@ -195,6 +196,7 @@ namespace sketch::app
             return animate(seconds) || moving;
         });
         editor_.onMotion = [this] { clock_->begin(); };
+        explainMenus();
         applyPreferences();
         begin();
         update();
@@ -217,6 +219,7 @@ namespace sketch::app
     MainWindow::~MainWindow()
     {
         clock_->stop();
+        menuWatch_->stop();
         reminding_ = {};
     }
 
@@ -407,7 +410,7 @@ namespace sketch::app
                                              update();
                                          })});
         auto help = menuOf("_Help", {item("About CNA Sketch", "", later([this] { showAbout(); }))});
-        auto bar = std::make_shared<MenuBar>();
+        auto bar = menuBar_ = std::make_shared<MenuBar>();
         bar->getMenus().addAll(std::vector<std::shared_ptr<Menu>>{file, edit, view, camera, draw, tools, window, help});
         shortcuts_ = shortcuts::of(*bar, {recent_, selectionMenu_});
         shortcuts::load(shortcuts_);
@@ -447,9 +450,62 @@ namespace sketch::app
         return bar;
     }
 
+    namespace
+    {
+        /// The names of the entries that are highlighted, one in each open menu, from the outermost inwards. Nothing if no menu is open.
+        std::optional<std::vector<std::string>> highlighted()
+        {
+            const css::PseudoClass focused = css::PseudoClass::getPseudoClass("focused");
+            std::optional<std::vector<std::string>> names;
+            for (const stage::Window* window : stage::Window::getWindows())
+            {
+                const auto* menu = dynamic_cast<const ContextMenu*>(window);
+                if (menu == nullptr || !menu->getScene())
+                    continue;
+                if (!names)
+                    names.emplace();
+                for (const auto& row : menu->getScene()->getRoot()->lookupAll(".menu-item"))
+                    if (const auto* parts = dynamic_cast<const Parent*>(row.get()); parts != nullptr && std::ranges::contains(row->getPseudoClassStates(), focused))
+                        for (const auto& part : parts->getChildrenUnmodifiable())
+                            if (const auto* label = dynamic_cast<const Label*>(part.get()))
+                            {
+                                names->push_back(label->getText());
+                                break; // what follows are the keys
+                            }
+            }
+            return names;
+        }
+    }
+
+    /// While a menu is open, the status line tells what the entry under the mouse does.
+    void MainWindow::explainMenus()
+    {
+        menuWatch_ = std::make_shared<Clock>([this](double) {
+            const auto names = highlighted();
+            std::string now;
+            if (names && !names->empty())
+            {
+                std::string menu = "Context";
+                for (const auto& one : menuBar_->getMenus())
+                    if (one->isShowing())
+                        menu = one->getText().substr(one->getText().starts_with('_') ? 1 : 0);
+                now = sentenceFor(names->size() > 1 ? (*names)[names->size() - 2] : menu, names->back());
+            }
+            if (now != explained_)
+            {
+                explained_ = now;
+                updateMeasure();
+            }
+            return names.has_value();
+        });
+        for (const auto& one : menuBar_->getMenus())
+            one->setOnShown([this](event::Event&) { menuWatch_->begin(); });
+    }
+
     std::shared_ptr<ContextMenu> MainWindow::buildContextMenu(bool pointed)
     {
         auto menu = std::make_shared<ContextMenu>();
+        menu->setOnShown([this](stage::WindowEvent&) { menuWatch_->begin(); });
         // What is clicked is meant, unless it belongs to what is selected already.
         const auto hit = pointed ? editor_.view().pick(editor_.mouse()) : std::nullopt;
         if (hit && !editor_.document.isSelected(*hit))
@@ -1177,6 +1233,7 @@ namespace sketch::app
     std::shared_ptr<ContextMenu> MainWindow::sceneMenu(std::size_t scene)
     {
         auto menu = std::make_shared<ContextMenu>();
+        menu->setOnShown([this](stage::WindowEvent&) { menuWatch_->begin(); });
         const auto add = [&](const std::string& text, std::function<void()> action, bool enabled = true) {
             auto entry = item(text, "", std::move(action));
             entry->setDisable(!enabled);
@@ -1452,7 +1509,7 @@ namespace sketch::app
             lastStatus_ = status;
             message_.clear();
         }
-        status_->setText(message_.empty() ? status : message_);
+        status_->setText(!explained_.empty() ? explained_ : message_.empty() ? status : message_);
         measureLabel_->setText(tool.measureLabel());
         measure_->setText(typed_.empty() ? tool.measure() : typed_ + "|");
     }

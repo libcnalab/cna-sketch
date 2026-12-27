@@ -14,7 +14,7 @@ SketchUp 8; the lists below say what is missing.
 
 ## How it was tested
 
-- 291 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
+- 292 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
 - By eye, in a private X server with software OpenGL (`tools/run_in_window.sh`): drawing and typed dimensions, most tools, all panels, styles,
   shadows, fog, sections, scenes and their animation, components, opening and saving.
 - By eye, for Materials, Components and Styles: choosing and applying from the library, the color wheel, tinted textures, opacity, both ways of
@@ -60,6 +60,7 @@ SketchUp 8; the lists below say what is missing.
 - By tests and by eye: texts and dimensions can each have their own font, size, color and ends; by tests only: dimensions too short or too flat to be read are hidden.
 - By eye: Preferences > Files, folders where the choosing of files begins (tried with Models only).
 - By tests and by eye: radius and diameter dimensions go with a circle or an arc that gets another shape; freehand, polygons, arcs and their ends moved in the window.
+- By tests and by eye: while a menu is open, the status line tells what the entry under the mouse does.
 - By tests and by eye: File > Import takes pictures, as a picture that lies on a face or the ground and goes with it, or as the texture of a face; by eye alone: as a photograph, the menu of a picture; not tried in the window: Ctrl and the arrow keys while placing, Export Picture, Reload Picture.
 - By eye: the grips of Scale, of which those behind the model are hidden.
 - By eye: Move takes a corner of a box by itself, an edge, and a circle at its quarter. Only by tests: the end and the middle of an arc. Not tried: the corners of a polygon.
@@ -85,14 +86,16 @@ SketchUp 8; the lists below say what is missing.
   hiding texts, dimensions, guides and section planes; From Contours, Drape, Add Detail, Flip Edge; OBJ files from other programs than this one were not tried but for small ones
   written by hand.
 - Only by tests: replacing components, `.cskm` and `.csks`, unique textures, Outer Shell, Trim, Split, Intersect (of solids), the axes of a group.
-- Only by tests, not in the window: freehand and arcs, Hide Rest of Model, Hide Similar Components.
+- Only by tests, not in the window: Hide Rest of Model, Hide Similar Components.
 - Not tested at all: Windows and macOS, other renderers of CNA than OpenGL ES 3, graphics tablets, very large models, speed.
 
 ## Missing compared with SketchUp 8
 
-Left out of 1.0 although it belongs to its subjects:
+- import of COLLADA, 3DS, DXF and DWG, and export to them; OBJ and glTF are there instead
+- Generate Report
 
-- what a menu entry does as a sentence in the status line
+Left out on purpose: `.skp`, Google Earth, 3D Warehouse, Building Maker, places on a map and Photo Textures, LayOut, Ruby, dynamic components,
+the pages Credits, Rendering, Compatibility and OpenGL.
 
 Known limits of what is new:
 
