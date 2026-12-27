@@ -199,18 +199,37 @@ namespace sketch
 
     Plane DimensionTool::planeOf() const
     {
-        // Of the planes through the measured line that hold a direction of the axes, the one seen best.
-        const Vec3 along = normalized(*b_ - *a_);
-        const Vec3 look = editor_.projection().ray(pixel_).direction;
+        // Of the planes through the measured line that hold a direction of the axes, the one in which the dimension goes where the
+        // mouse has gone, seen from the second point or the middle of an edge. If it has not gone anywhere, the one seen best.
+        const Vec3 along = normalized(*b_ - *a_), from = isEdge_ ? lerp(*a_, *b_, 0.5) : *b_;
+        const Projection& projection = editor_.projection();
+        const Ray ray = projection.ray(pixel_);
+        const auto start = projection.toPixel(from);
+        const Vec2 gone = start ? pixel_ - *start : Vec2{};
+        const auto wall = editor_.view().faceAt(pixel_);
         const Transform axes = editor_.axes();
         Vec3 best;
-        double score = -1;
+        double score = -INFINITY;
         for (const Vec3 axis : {axes.x, axes.y, axes.z})
         {
             const Vec3 normal = normalized(cross(along, axis));
             if (normal == Vec3{} || length(cross(along, axis)) < 1e-3)
                 continue;
-            if (const double s = std::abs(dot(normal, look)); s > score + 1e-9)
+            const double seen = std::abs(dot(normal, ray.direction));
+            double s = seen - 10; // for want of something better
+            const Plane plane = Plane::through(from, normal);
+            if (const auto t = plane.hit(ray); t && *t > 0 && seen > 0.1 && length(gone) > 3)
+            {
+                const Vec3 way = cross(normal, along);
+                const double reach = 20 * projection.pixelSize(from);
+                if (const auto end = projection.toPixel(from + way * (dot(ray.at(*t) - from, way) < 0 ? -reach : reach)))
+                    if (const Vec2 shown = *end - *start; length(shown) > 1e-6)
+                        s = (shown.x * gone.x + shown.y * gone.y) / (length(shown) * length(gone));
+                // Behind a face there would be nothing to see of it.
+                if (wall && *t > wall->distance * (1 + 1e-6) + 10 * TOLERANCE)
+                    s -= 3;
+            }
+            if (s > score + 1e-9)
             {
                 score = s;
                 best = normal;
@@ -358,6 +377,7 @@ namespace sketch
                         // A whole edge at once.
                         a_ = hit.a;
                         b_ = hit.b;
+                        isEdge_ = true;
                         place();
                         return;
                     }
@@ -378,6 +398,7 @@ namespace sketch
         a_.reset();
         b_.reset();
         round_.reset();
+        isEdge_ = false;
         under_.clear();
     }
 
@@ -389,7 +410,12 @@ namespace sketch
     void DimensionTool::draw(Overlay& overlay) const
     {
         if (isPlacing_)
+        {
+            // Which way it goes, in the color of the axis.
+            if (b_)
+                overlay.lines.push_back({*b_, *b_ + offset(), colorAlong(editor_.axes(), offset()), 2, false, false, false, true});
             return;
+        }
         overlay.hovered = under_;
         PointTool::draw(overlay);
         if (a_)

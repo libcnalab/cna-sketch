@@ -646,6 +646,27 @@ TEST(MarkTools, DimensionTextAndSection)
     EXPECT_FALSE(document.activeContent().sections[0].active);
 }
 
+TEST(MarkTools, ADimensionGoesWhereTheMouseGoes)
+{
+    Hand hand;
+    hand.box(200, 100, 80);
+    const auto placed = [&](Vec3 to) {
+        hand.use(ToolKind::Dimension);
+        hand.click({0, 0, 0});
+        hand.click({200, 0, 0});
+        hand.click(to);
+        const auto& all = hand.editor.document.activeContent().dimensions;
+        const Vec3 way = normalized(all[all.ids().list().back()].offset);
+        hand.editor.undo();
+        return way;
+    };
+    // The same line: onto the ground, down, and up before the wall.
+    EXPECT_TRUE(same(placed({200, -60, 0}), {0, -1, 0}, 1e-3));
+    EXPECT_TRUE(same(placed({200, 0, -60}), {0, 0, -1}, 1e-3));
+    EXPECT_TRUE(same(placed({200, 0, 50}), {0, 0, 1}, 1e-3));
+    EXPECT_TRUE(same(placed({60, 0, 40}), {0, 0, 1}, 1e-3)) << "not on the ground behind the wall";
+}
+
 TEST(MarkTools, DimensionsGoWithWhatTheyMeasure)
 {
     Hand hand;

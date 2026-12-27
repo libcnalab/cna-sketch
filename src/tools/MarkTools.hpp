@@ -78,6 +78,7 @@ namespace sketch
         bool isPlacing_ = false;
         Selection under_; ///< the mouse: what a click would measure
         std::optional<Vec3> a_, b_; ///< in the model
+        bool isEdge_ = false;       ///< they are the ends of an edge that was clicked
         struct Round
         {
             Vec3 center, normal;
