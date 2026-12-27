@@ -98,6 +98,8 @@ namespace sketch
         };
         void changed();
         void keepValid();
+        /// What of the selection is in another state of the model, too.
+        [[nodiscard]] Selection stillThere(const Model& other) const;
 
         Model model_, before_;
         std::vector<Step> undo_, redo_;

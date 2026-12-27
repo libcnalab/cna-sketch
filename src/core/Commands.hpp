@@ -49,6 +49,10 @@ namespace sketch::commands
     /// Gives the selected groups and components the size they were made with, where their origin is.
     void resetScale(Document& document);
     [[nodiscard]] bool canResetScale(const Document& document);
+    /// The one that is selected is as it was made from now on: what it is made of takes the scale over. The others of its kind are seen as
+    /// before; it is they that are scaled then.
+    void scaleDefinition(Document& document);
+    [[nodiscard]] bool canScaleDefinition(const Document& document);
     /// Makes the angles between their directions right again, as rotating and scaling one after the other can bend them.
     void resetSkew(Document& document);
     [[nodiscard]] bool canResetSkew(const Document& document);
@@ -63,6 +67,7 @@ namespace sketch::commands
     std::string regroup(Document& document, const std::vector<Id>& what, const std::vector<Id>& into);
     /// Gives the selected components a definition of their own.
     void makeUnique(Document& document);
+    [[nodiscard]] bool canMakeUnique(const Document& document);
     void setLocked(Document& document, bool locked);
     void rename(Document& document, Id definition, const std::string& name, const std::string& description);
     /// @}

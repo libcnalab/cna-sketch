@@ -14,7 +14,7 @@ SketchUp 8; the lists below say what is missing.
 
 ## How it was tested
 
-- 278 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
+- 281 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
 - By eye, in a private X server with software OpenGL (`tools/run_in_window.sh`): drawing and typed dimensions, most tools, all panels, styles,
   shadows, fog, sections, scenes and their animation, components, opening and saving.
 - By eye, for Materials, Components and Styles: choosing and applying from the library, the color wheel, tinted textures, opacity, both ways of
@@ -52,6 +52,8 @@ SketchUp 8; the lists below say what is missing.
 - By tests: Section Plane and Axes give the tool before back; what was pasted or put down is selected and in the hand of Move.
 - By eye and by tests: Move keeps the faces around flat where it can; Alt or an arrow key lets them fold.
 - By eye and by tests: the grips of Scale follow what is typed, and a second factor is meant for the first size; Offset marks its face and shows from where it measures.
+- By eye and by tests: Soften Edges shows at once what it does, as one step for Undo, also inside of groups; Undo leaves selected what is still there.
+- By tests: Scale Definition. By eye: Save As and Reload in the menu of a component.
 - By eye: the grips of Scale, of which those behind the model are hidden.
 - By eye: Move takes a corner of a box by itself, an edge, and a circle at its quarter. Only by tests: the end and the middle of an arc. Not tried: the corners of a polygon.
 - Speed is measured with `tools/measure_speed.cpp` (target `measure_speed`). With 19600 loose boxes in one mesh a line takes 0.16 s, each movement of Push/Pull 0.06 s; drawing the view is not measured.

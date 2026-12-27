@@ -541,7 +541,7 @@ namespace sketch::app
             separate();
             if (instances.size() == 1 && !locked)
                 add("Change Axes", [this, first] { editor_.use(std::make_unique<AxesTool>(editor_, first), ToolKind::Axes); });
-            if (!group)
+            if (!group && commands::canMakeUnique(document))
                 add("Make Unique", command(commands::makeUnique));
             if (commands::canUnglue(document))
                 add("Unglue", command([](Document& d) { commands::setGlued(d, false); }));
@@ -551,6 +551,14 @@ namespace sketch::app
                 add("Reset Scale", command(commands::resetScale));
             if (commands::canResetSkew(document))
                 add("Reset Skew", command(commands::resetSkew));
+            if (commands::canScaleDefinition(document))
+                add("Scale Definition", command(commands::scaleDefinition));
+            if (instances.size() == 1 && !group)
+            {
+                const Id kind = content.instances[first].definition;
+                add("Reload...", ask([this, kind] { reloadComponent(kind); }));
+                add("Save As...", ask([this, kind] { saveComponent(kind); }));
+            }
         }
         if (!edges.empty() || !faces.empty())
         {
@@ -750,7 +758,7 @@ namespace sketch::app
             add("Align View", [this] { editor_.look(StandardView::Top); });
             add("Hide Axes", [this] { changeStyle("Axes", [](Style& style) { style.showAxes = false; }); });
         }
-        if (edges.size() + faces.size() > 1)
+        if (edges.size() + faces.size() > 1 || !instances.empty())
             add("Soften Edges...", [this] { panel(PanelKind::SoftenEdges).show(); });
         if (!sections.empty())
         {

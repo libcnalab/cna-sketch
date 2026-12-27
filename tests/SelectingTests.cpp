@@ -264,6 +264,84 @@ TEST(Reset, ScaleAndSkew)
     EXPECT_LT(distance(at().t, {10, 20, 30}), 1e-9);
 }
 
+TEST(Undo, WhatIsStillThereStaysSelected)
+{
+    Hand hand;
+    hand.box(100, 80, 60);
+    Document& document = hand.editor.document;
+    hand.editor.selectAll();
+    const Selection all = document.selection();
+    commands::soften(document, 2, true, false);
+    hand.editor.undo();
+    EXPECT_EQ(document.selection(), all);
+    hand.editor.redo();
+    EXPECT_EQ(document.selection(), all);
+    hand.editor.undo();
+    // What was selected once does not come back.
+    hand.editor.deleteSelection();
+    hand.editor.undo();
+    EXPECT_EQ(hand.mesh().faces.size(), 6U);
+    EXPECT_TRUE(document.selection().empty());
+    // Nor does something else get selected that has the number of what has gone.
+    hand.editor.selectAll();
+    commands::makeInstance(document, Definition::Kind::Group);
+    hand.editor.undo();
+    EXPECT_TRUE(document.selection().empty());
+}
+
+TEST(ResetScale, TheDefinitionTakesTheScaleOver)
+{
+    Hand hand;
+    hand.box(100, 80, 60);
+    Document& document = hand.editor.document;
+    hand.editor.selectAll();
+    const Id first = commands::makeInstance(document, Definition::Kind::Component);
+    document.begin("Another");
+    Instance other = document.activeContent().instances[first];
+    other.at = Transform::translation({500, 0, 0}) * Transform::rotation({}, Z_AXIS, 0.5) * Transform::scaling({}, {2, 1.5, -1});
+    const Id second = document.active().instances.add(other);
+    document.commit();
+    const auto corner = [&](Id i, Vec3 of) { // of the box from 0 to 1
+        const Instance& one = document.activeContent().instances[i];
+        const Box box = document.model().bounds(one.definition);
+        return one.at.point(box.low + Vec3{box.size().x * of.x, box.size().y * of.y, box.size().z * of.z});
+    };
+    const Vec3 a = corner(first, {1, 1, 1}), b = corner(second, {1, 0, 1});
+    document.select({{Entity::Kind::Instance, first}});
+    EXPECT_FALSE(commands::canScaleDefinition(document)) << "it is as it was made";
+    EXPECT_TRUE(commands::canMakeUnique(document));
+    document.select({{Entity::Kind::Instance, second}});
+    ASSERT_TRUE(commands::canScaleDefinition(document));
+    commands::scaleDefinition(document);
+    EXPECT_FALSE(commands::canScaleDefinition(document));
+    const Definition& kind = document.model().definition(document.activeContent().instances[second].definition);
+    EXPECT_TRUE(same(kind.mesh.bounds().size(), {200, 120, 60}, 1e-6));
+    EXPECT_TRUE(kind.mesh.problems().empty());
+    EXPECT_TRUE(same(corner(first, {1, 1, 1}), a, 1e-6)) << "all is seen as before";
+    EXPECT_TRUE(same(corner(second, {1, 0, 1}), b, 1e-6));
+    document.select({{Entity::Kind::Instance, first}});
+    EXPECT_TRUE(commands::canResetScale(document));
+}
+
+TEST(Soften, OfAGroupEverythingInside)
+{
+    Hand hand;
+    hand.box(100, 80, 60);
+    Document& document = hand.editor.document;
+    hand.editor.selectAll();
+    commands::makeInstance(document, Definition::Kind::Group);
+    const Id outer = commands::makeInstance(document, Definition::Kind::Group);
+    document.select({{Entity::Kind::Instance, outer}});
+    commands::soften(document, 2, true, false);
+    int soft = 0;
+    for (const Id d : document.model().definitions.ids())
+        for (const Mesh& mesh = document.model().definition(d).mesh; const Id e : mesh.edges.ids())
+            soft += mesh.edges[e].soft ? 1 : 0;
+    EXPECT_EQ(soft, 12);
+    document.undo();
+    EXPECT_EQ(document.undoName(), "Make Group");
+}
+
 TEST(Reshape, ACircleGetsAnotherSizeAndMoreSegments)
 {
     Hand hand;

@@ -342,4 +342,47 @@ namespace sketch::app
     {
         editor_.confirm("Go back to what was saved last? The changes since then are lost.", [this] { open(std::filesystem::path(path_)); });
     }
+
+    namespace
+    {
+        const files::Kind& componentFiles()
+        {
+            static const files::Kind kind{"CNA Sketch components", {".csk"}, "components"};
+            return kind;
+        }
+    }
+
+    void MainWindow::reloadComponent(Id definition)
+    {
+        const auto path = files::askOpen(stage_, "Reload Component", componentFiles());
+        if (!path || !editor_.document.model().definitions.has(definition))
+            return;
+        try
+        {
+            const auto clip = commands::clipOf(file::load(*path).model, editor_.document.model().definition(definition).name);
+            editor_.tool().cancel();
+            commands::replaceContent(editor_.document, definition, clip);
+        }
+        catch (const std::exception& error)
+        {
+            showError("\"" + utf8(path->filename()) + "\" cannot be loaded.", error.what());
+        }
+    }
+
+    void MainWindow::saveComponent(Id definition)
+    {
+        if (!editor_.document.model().definitions.has(definition))
+            return;
+        const auto path = files::askSave(stage_, "Save Component As", componentFiles(), editor_.document.model().definition(definition).name + ".csk");
+        if (!path)
+            return;
+        try
+        {
+            file::save(*path, {commands::modelOf(editor_.document.model(), definition), editor_.camera(), {}});
+        }
+        catch (const std::exception& error)
+        {
+            showError("\"" + utf8(path->filename()) + "\" cannot be saved.", error.what());
+        }
+    }
 }

@@ -217,7 +217,7 @@ namespace
             case 8: commands::reverseFaces(document); break;
             case 9: commands::soften(document, between(0, 3), true, upTo(2) == 0); break;
             case 10: commands::setHidden(document, upTo(2) == 0); break;
-            case 11: commands::makeUnique(document); break;
+            case 11: upTo(2) == 0 ? commands::makeUnique(document) : commands::scaleDefinition(document); break;
             case 12: document.path().empty() ? void() : document.close(); break;
             case 13: commands::explodeCurves(document); break;
             case 14: commands::orientFaces(document); break;

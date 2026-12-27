@@ -107,6 +107,9 @@ namespace sketch::app
         void changeStyle(const std::string& name, const std::function<void(Style&)>& change);
 
         void makeComponent();
+        /// Every one of its kind gets what is in a file.
+        void reloadComponent(Id definition);
+        void saveComponent(Id definition);
         void makeComponent(commands::NewComponent wanted);
         void hide();
         void unhideLast();

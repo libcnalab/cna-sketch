@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "core/Document.hpp"
 
+#include <algorithm>
 #include <stdexcept>
 
 namespace sketch
@@ -79,16 +80,51 @@ namespace sketch
         return mine;
     }
 
+    Selection Document::stillThere(const Model& other) const
+    {
+        Id d = Model::ROOT;
+        for (const Id i : path_)
+        {
+            if (!other.definitions.has(d) || !other.definition(d).instances.has(i) || other.definition(d).instances[i].definition != model_.definition(d).instances[i].definition)
+                return {};
+            d = other.definition(d).instances[i].definition;
+        }
+        if (!other.definitions.has(d))
+            return {};
+        const Definition &now = model_.definition(d), &then = other.definition(d);
+        Selection some;
+        for (const Entity& e : selection_)
+        {
+            // The number of what has gone is given to something new, so that it says little by itself.
+            bool same = false;
+            switch (e.kind)
+            {
+            case Entity::Kind::Edge:
+                same = then.mesh.edges.has(e.id) && std::minmax(then.mesh.edges[e.id].a, then.mesh.edges[e.id].b) == std::minmax(now.mesh.edges[e.id].a, now.mesh.edges[e.id].b);
+                break;
+            case Entity::Kind::Face: same = then.mesh.faces.has(e.id) && std::ranges::is_permutation(then.mesh.faces[e.id].outer, now.mesh.faces[e.id].outer); break;
+            case Entity::Kind::Instance: same = then.instances.has(e.id) && then.instances[e.id].definition == now.instances[e.id].definition; break;
+            case Entity::Kind::Guide: same = then.guides.has(e.id); break;
+            case Entity::Kind::Note: same = then.notes.has(e.id); break;
+            case Entity::Kind::Dimension: same = then.dimensions.has(e.id); break;
+            case Entity::Kind::Section: same = then.sections.has(e.id); break;
+            }
+            if (same)
+                some.insert(e);
+        }
+        return some;
+    }
+
     void Document::undo()
     {
         if (!canUndo())
             return;
         Step step = std::move(undo_.back());
         undo_.pop_back();
+        selection_ = stillThere(step.model);
         redo_.push_back({step.name, std::move(model_), contentRevision_});
         model_ = std::move(step.model);
         contentRevision_ = step.content;
-        selection_.clear();
         changed();
     }
 
@@ -98,10 +134,10 @@ namespace sketch
             return;
         Step step = std::move(redo_.back());
         redo_.pop_back();
+        selection_ = stillThere(step.model);
         undo_.push_back({step.name, std::move(model_), contentRevision_});
         model_ = std::move(step.model);
         contentRevision_ = step.content;
-        selection_.clear();
         changed();
     }
 

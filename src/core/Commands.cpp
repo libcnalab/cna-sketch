@@ -547,11 +547,16 @@ namespace sketch::commands
             });
     }
 
-    void changeAxes(Document& document, Id definition, const Transform& to)
+    bool canMakeUnique(const Document& document)
     {
-        if (to.isIdentity() || definition == Model::ROOT)
-            return;
-        run(document, "Change Axes", [&] {
+        return std::ranges::any_of(document.selected(Entity::Kind::Instance), [&](Id i) { return document.model().uses(document.activeContent().instances[i].definition) > 1; });
+    }
+
+    namespace
+    {
+        /// Its content is measured from elsewhere, and all that is made of it stays where it is.
+        void measureFrom(Document& document, Id definition, const Transform& to)
+        {
             Definition& d = document.edit(definition);
             moveContent(d, to.inverse());
             for (const Id around : document.model().definitions.ids().list())
@@ -565,7 +570,24 @@ namespace sketch::commands
                     for (Definition& edited = document.edit(around); const Id i : some)
                         edited.instances[i].at = edited.instances[i].at * to;
             }
-        });
+        }
+    }
+
+    void changeAxes(Document& document, Id definition, const Transform& to)
+    {
+        if (!to.isIdentity() && definition != Model::ROOT)
+            run(document, "Change Axes", [&] { measureFrom(document, definition, to); });
+    }
+
+    bool canScaleDefinition(const Document& document) { return document.selected(Entity::Kind::Instance).size() == 1 && canResetScale(document); }
+
+    void scaleDefinition(Document& document)
+    {
+        if (!canScaleDefinition(document))
+            return;
+        const Instance one = document.activeContent().instances[*document.selected(Entity::Kind::Instance).begin()];
+        const Vec3 back{1 / length(one.at.x), 1 / length(one.at.y), 1 / length(one.at.z)};
+        run(document, "Scale Definition", [&] { measureFrom(document, one.definition, Transform::scaling({}, back)); });
     }
 
     void setAxes(Document& document, const Transform& axes, Id instance)
@@ -796,11 +818,21 @@ namespace sketch::commands
         for (const Id f : document.selected(Entity::Kind::Face))
             for (const Id e : document.activeContent().mesh.faceEdges(f))
                 edges.insert(e);
-        if (edges.empty())
+        // Of groups and components everything that is in them.
+        std::set<Id> inside;
+        const std::function<void(Id)> enter = [&](Id d) {
+            if (inside.insert(d).second)
+                for (const Definition& in = document.model().definition(d); const Id i : in.instances.ids())
+                    if (!in.instances[i].locked)
+                        enter(in.instances[i].definition);
+        };
+        for (const Id i : document.selected(Entity::Kind::Instance))
+            if (const Instance& one = document.activeContent().instances[i]; !one.locked)
+                enter(one.definition);
+        if (edges.empty() && inside.empty())
             return;
-        run(document, "Soften Edges", [&] {
-            Mesh& mesh = document.mesh();
-            for (const Id e : edges)
+        const auto bend = [&](Mesh& mesh, const auto& some) {
+            for (const Id e : some)
             {
                 Edge& edge = mesh.edges[e];
                 if (edge.faces.size() != 2)
@@ -811,6 +843,16 @@ namespace sketch::commands
                 edge.soft = chosen;
                 edge.smooth = chosen && smooth;
             }
+        };
+        run(document, "Soften Edges", [&] {
+            if (!edges.empty())
+                bend(document.mesh(), edges);
+            for (const Id d : inside)
+                if (!document.model().definition(d).mesh.edges.empty())
+                {
+                    Mesh& mesh = document.edit(d).mesh;
+                    bend(mesh, mesh.edges.ids().list());
+                }
         });
     }
 

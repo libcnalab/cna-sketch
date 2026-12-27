@@ -1200,30 +1200,53 @@ namespace sketch::app
             explicit SoftenEdges(Context& context) : Panel(context, "Soften Edges", 300, 170) {}
 
         protected:
-            std::string state() const override { return document().selected(Entity::Kind::Edge).empty() && document().selected(Entity::Kind::Face).empty() ? "none" : "some"; }
+            std::string state() const override { return document().selected(Entity::Kind::Edge).empty() && document().selected(Entity::Kind::Face).empty() && document().selected(Entity::Kind::Instance).empty() ? "none" : "some"; }
             std::shared_ptr<Node> build() override
             {
                 auto box = column();
                 if (state() == "none")
                 {
-                    box->getChildren().add(note("Select edges or faces first."));
+                    box->getChildren().add(note("Select edges, faces or groups first."));
                     return box;
                 }
                 auto shown = std::make_shared<Label>(std::to_string(static_cast<int>(angle_)) + " deg");
-                shown->setMinWidth(52);
+                shown->setMinWidth(64);
                 auto line1 = slider(0, 180, angle_, [this, shown = shown.get()](double v) {
                     angle_ = v;
                     shown->setText(std::to_string(static_cast<int>(v)) + " deg");
+                    apply();
                 });
                 HBox::setHgrow(line1, Priority::ALWAYS);
                 box->getChildren().add(row("Up to", line({line1, shown})));
-                box->getChildren().add(check("Smooth normals", smooth_, [this](bool on) { smooth_ = on; }));
-                box->getChildren().add(check("Soften coplanar", coplanar_, [this](bool on) { coplanar_ = on; }));
-                box->getChildren().add(line({button("Apply", [this] { run([&] { commands::soften(document(), angle_ * std::numbers::pi / 180, smooth_, coplanar_); }); })}));
+                box->getChildren().add(check("Smooth normals", smooth_, [this](bool on) {
+                    smooth_ = on;
+                    apply();
+                }));
+                box->getChildren().add(check("Soften coplanar", coplanar_, [this](bool on) {
+                    coplanar_ = on;
+                    apply();
+                }));
                 return box;
             }
 
         private:
+            /// Shows it at once. As long as nothing else happens it is all one step for Undo.
+            void apply()
+            {
+                own([&] {
+                    const Selection chosen = document().selection();
+                    if (made_ == document().revision() && chosen == chosen_ && document().canUndo())
+                    {
+                        document().undo();
+                        document().select(chosen);
+                    }
+                    commands::soften(document(), angle_ * std::numbers::pi / 180, smooth_, coplanar_);
+                    made_ = document().revision();
+                    chosen_ = document().selection();
+                });
+            }
+            std::uint64_t made_ = 0;
+            Selection chosen_;
             double angle_ = 20;
             bool smooth_ = true, coplanar_ = false;
         };
