@@ -291,9 +291,13 @@ namespace sketch
         const Transform world = editor_.document.activeTransform();
         if (start_)
             overlay.dots.push_back({*start_, colors::RED, Overlay::Dot::Shape::Square, 9});
+        if (hovered_ != NONE)
+            overlay.hovered = {{Entity::Kind::Face, hovered_}};
         if (path_)
         {
             const PlaneFrame frame(path_->plane);
+            if (start_ && by_ != 0)
+                overlay.lines.push_back({*start_, snap_.point, colors::BLACK, 1, true});
             for (const auto& one : result())
             {
                 std::vector<Vec3> points;
@@ -305,8 +309,8 @@ namespace sketch
                 PointTool::draw(overlay);
             return;
         }
-        if (hovered_ != NONE)
-            overlay.hovered = {{Entity::Kind::Face, hovered_}};
+        if (start_)
+            overlay.tip = Overlay::Label{{pixel_.x + 18, pixel_.y + 20}, "On Edge"};
     }
 
     // ---- Follow Me ---------------------------------------------------------------------------------

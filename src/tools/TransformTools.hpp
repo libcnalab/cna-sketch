@@ -189,9 +189,11 @@ namespace sketch
         /// "Red, Green Scale" for the axes that the grip changes; only the last word for all of them alike.
         [[nodiscard]] std::string axesInWords(const char* what) const;
         [[nodiscard]] Vec3 filled(const std::vector<double>& factors) const;
+        bool enterFactors(const std::vector<std::string>& parts);
         [[nodiscard]] static int axesOf(Grip grip) { return (grip.x != 0 ? 1 : 0) + (grip.y != 0 ? 1 : 0) + (grip.z != 0 ? 1 : 0); }
         Box box_;       ///< in the coordinates of frame_
         Transform frame_; ///< of the box in the model, without scale
+        std::pair<Box, Transform> before_; ///< both when the grip was taken, for a factor that is typed afterwards
         std::optional<Grip> hovered_, held_;
         Vec3 factors_{1, 1, 1};
         std::uint64_t boxOf_ = 0, boxSelection_ = 0;

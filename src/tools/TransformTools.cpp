@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <numbers>
+#include <tuple>
 #include <utility>
 
 #include "core/Edit.hpp"
@@ -1086,6 +1087,7 @@ namespace sketch
         {
             finish();
             boxOf_ = 0;
+            measureBox();
             hovered_.reset();
             return;
         }
@@ -1105,6 +1107,7 @@ namespace sketch
         if (!hovered_ || !take("Scale"))
             return;
         held_ = hovered_;
+        before_ = {box_, frame_};
         factors_ = {1, 1, 1};
     }
 
@@ -1127,11 +1130,22 @@ namespace sketch
     {
         if (!held_)
             return false;
-        if (!isRunning_)
-            hovered_.reset(); // the last one is meant, wherever the mouse is now
+        hovered_.reset(); // the last one is meant, wherever the mouse is now
         const auto parts = splitList(text);
         if (parts.empty() || (parts.size() != 1 && parts.size() != static_cast<std::size_t>(axesOf(*held_))))
             return false;
+        std::tie(box_, frame_) = before_;
+        const bool done = enterFactors(parts);
+        if (!isRunning_)
+        {
+            boxOf_ = 0;
+            measureBox();
+        }
+        return done;
+    }
+
+    bool ScaleTool::enterFactors(const std::vector<std::string>& parts)
+    {
         // A plain number is a factor; one with a unit is the size that is wanted.
         std::vector<double> factors;
         const Vec3 size = box_.size();
@@ -1162,7 +1176,6 @@ namespace sketch
         factors_ = filled(factors);
         apply();
         finish();
-        boxOf_ = 0;
         return true;
     }
 
@@ -1199,7 +1212,7 @@ namespace sketch
     {
         if (!held_ || (!isRunning_ && hovered_))
             return "";
-        if (isUniform())
+        if (isUniform() && factors_.x == factors_.y && factors_.y == factors_.z)
             return formatNumber(factors_.x, 2);
         std::string text;
         for (const auto& [side, factor] : {std::pair{held_->x, factors_.x}, std::pair{held_->y, factors_.y}, std::pair{held_->z, factors_.z}})

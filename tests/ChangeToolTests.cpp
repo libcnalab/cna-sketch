@@ -212,6 +212,46 @@ TEST(ScaleTool, StretchesByTheGripOfASide)
     expectSound(hand);
 }
 
+TEST(ScaleTool, TheGripsFollowWhatIsTyped)
+{
+    Hand hand;
+    hand.box(200, 100, 80);
+    selectAll(hand);
+    hand.use(ToolKind::Scale);
+    const auto highest = [&] {
+        double z = -INFINITY;
+        for (const auto& cube : hand.editor.overlay().cubes)
+            z = std::max(z, cube.at.z);
+        return z;
+    };
+    hand.click({100, 50, 80});
+    hand.move({100, 50, 130});
+    ASSERT_TRUE(hand.type("2"));
+    EXPECT_NEAR(highest(), 160, 1e-6) << "before the mouse moves";
+    // Wherever the mouse goes then, another factor is still meant for the box as it was.
+    hand.move({600, -200, 0});
+    ASSERT_TRUE(hand.type("40mm"));
+    EXPECT_NEAR(hand.mesh().bounds().high.z, 40, 1e-6);
+    EXPECT_NEAR(highest(), 40, 1e-6);
+    expectSound(hand);
+}
+
+TEST(ScaleTool, ShowsTheFactorsThatWereTyped)
+{
+    Hand hand;
+    hand.use(ToolKind::Rectangle);
+    hand.click({0, 0, 0});
+    hand.move({200, 100, 0});
+    ASSERT_TRUE(hand.type("200, 100"));
+    selectAll(hand);
+    hand.use(ToolKind::Scale);
+    hand.click({200, 0, 0});
+    hand.move({260, -30, 0});
+    ASSERT_TRUE(hand.type("2, 1.5"));
+    EXPECT_TRUE(same(hand.mesh().bounds().size(), {400, 150, 0}, 1e-6));
+    EXPECT_EQ(hand.editor.tool().measure(), "2, 1.5");
+}
+
 TEST(ScaleTool, KeepsProportionsAtTheCorners)
 {
     Hand hand;
@@ -237,8 +277,10 @@ TEST(OffsetTool, MakesABorderInsideAFace)
     hand.move({100, 8, 80});
     ASSERT_EQ(hand.editor.overlay().dots.size(), 1U);
     EXPECT_TRUE(same(hand.editor.overlay().dots[0].at, {100, 0, 80}, 0.5)) << "from there the distance counts";
+    EXPECT_EQ(hand.tip(), "On Edge");
     hand.click({100, 8, 80});
     hand.move({100, 25, 80});
+    EXPECT_EQ(hand.editor.overlay().hovered.size(), 1U) << "the face stays marked";
     EXPECT_TRUE(hand.type("20"));
     EXPECT_EQ(hand.mesh().faces.size(), 7U);
     const Id inner = faceAt(hand.mesh(), {100, 50, 80});
