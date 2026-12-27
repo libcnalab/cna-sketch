@@ -450,8 +450,10 @@ namespace sketch
                 else if (isRound && curve.kind == Curve::Kind::Arc && count % 2 == 1 && at == count / 2 && curves.size() == 1)
                 {
                     const Vec3 a = mesh.position(order.front()), b = mesh.position(order.back()), middle = lerp(a, b, 0.5), way = normalized(from - middle);
-                    const double half = distance(a, b) / 2, bulge = dot(to - middle, way);
-                    if (way == Vec3{} || half <= TOLERANCE || std::abs(bulge) <= 10 * TOLERANCE)
+                    const double half = distance(a, b) / 2, wanted = dot(to - middle, way);
+                    // Almost straight is the least: a straight line would have no center.
+                    const double bulge = std::abs(wanted) > 10 * TOLERANCE ? wanted : wanted < 0 ? -10 * TOLERANCE : 10 * TOLERANCE;
+                    if (way == Vec3{} || half <= 100 * TOLERANCE)
                         return Pulled{{{vertex, from}}, {}, {}};
                     curve.radius = (half * half + bulge * bulge) / (2 * std::abs(bulge));
                     curve.center = middle + way * (bulge - (bulge > 0 ? curve.radius : -curve.radius));

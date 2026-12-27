@@ -528,3 +528,21 @@ TEST(Move, ADimensionGoesWithACorner)
     EXPECT_NEAR(length(document.activeContent().dimensions[d].b - Vec3{140, 0, 60}), 0, 1e-9);
     EXPECT_NEAR(length(document.activeContent().dimensions[d].a - Vec3{0, 0, 60}), 0, 1e-9);
 }
+
+TEST(ScaleTool, GripsBehindTheModelAreNotThere)
+{
+    Hand hand;
+    hand.box(100, 80, 60);
+    hand.editor.selectAll();
+    hand.use(ToolKind::Scale);
+    EXPECT_EQ(hand.editor.overlay().cubes.size(), 19U) << "seven of the 26 are behind the box";
+    hand.move({0, 80, 0});
+    for (const auto& cube : hand.editor.overlay().cubes)
+        EXPECT_FALSE(same(cube.at, {0, 80, 0})) << "the hidden corner cannot be taken";
+    hand.move({100, 0, 60});
+    EXPECT_TRUE(hand.editor.overlay().tip);
+    hand.editor.document.begin("Look through");
+    hand.editor.document.change().style.xray = true;
+    hand.editor.document.commit();
+    EXPECT_EQ(hand.editor.overlay().cubes.size(), 26U);
+}

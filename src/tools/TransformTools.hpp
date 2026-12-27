@@ -168,6 +168,8 @@ namespace sketch
         void measureBox();
         [[nodiscard]] std::vector<Grip> grips() const;
         [[nodiscard]] Vec3 placeOf(Grip grip) const;
+        /// A grip behind the model is not there for the user, unless one can look through the faces.
+        [[nodiscard]] bool isInSight(Grip grip) const;
         [[nodiscard]] Vec3 anchor() const;
         /// Whether all axes of the grip get the same factor.
         [[nodiscard]] bool isUniform() const;

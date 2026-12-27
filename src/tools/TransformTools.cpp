@@ -865,6 +865,12 @@ namespace sketch
         return frame_.point(box_.center() + Vec3{half.x * grip.x, half.y * grip.y, half.z * grip.z});
     }
 
+    bool ScaleTool::isInSight(Grip grip) const
+    {
+        const Style& style = editor_.document.model().style;
+        return style.xray || style.faces == Style::Faces::Wireframe || editor_.view().isVisible(placeOf(grip));
+    }
+
     Vec3 ScaleTool::anchor() const { return modifiers_.ctrl ? frame_.point(box_.center()) : placeOf({-held_->x, -held_->y, -held_->z}); }
 
     bool ScaleTool::isUniform() const
@@ -907,6 +913,8 @@ namespace sketch
             if (const auto at = projection.toPixel(placeOf(grip)))
             {
                 const double away = length(*at - pixel), far = projection.depth(placeOf(grip));
+                if (away >= best + 2 || !isInSight(grip))
+                    continue;
                 if (away < best - 2 || (away < best + 2 && far < depth && away < 11))
                 {
                     best = away;
@@ -1108,7 +1116,7 @@ namespace sketch
         for (std::size_t i = 0; i < 8; ++i)
             for (const std::size_t bit : {1U, 2U, 4U})
                 if ((i & bit) == 0 && !same(corners[i], corners[i | bit]))
-                    overlay.lines.push_back({shown.point(frame_.point(corners[i])), shown.point(frame_.point(corners[i | bit])), Color{250, 226, 0, 255}, 2, false});
+                    overlay.lines.push_back({shown.point(frame_.point(corners[i])), shown.point(frame_.point(corners[i | bit])), Color{250, 226, 0, 255}, 2, false, false, true});
         const auto& now = current();
         const bool showsOne = isRunning_ || hovered_;
         const auto add = [&](Vec3 at, Color color, double size) { overlay.cubes.push_back({shown.point(at), {frame_.x, frame_.y, frame_.z}, color, size}); };
@@ -1116,7 +1124,7 @@ namespace sketch
         for (const Grip grip : grips())
         {
             const bool active = showsOne && now == grip, opposite = showsOne && !modifiers_.ctrl && *now == Grip{-grip.x, -grip.y, -grip.z};
-            if (isRunning_ && !active && !opposite)
+            if (!active && !opposite && (isRunning_ || !isInSight(grip)))
                 continue;
             add(placeOf(grip), active ? colors::RED : opposite ? STILL : Color{20, 205, 40, 255}, active ? 12 : 10);
         }

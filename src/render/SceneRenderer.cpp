@@ -1385,12 +1385,13 @@ namespace sketch
             for (const auto& [triangles, color] : picture.overlay->fills)
                 for (std::size_t i = 0; i + 2 < triangles.size(); i += 3)
                     over.triangle(triangles[i], triangles[i + 1], triangles[i + 2], color);
-            Loose endless{eye, {}, {}};
+            Loose endless{eye, {}, {}}, within{eye, {}, {}};
             for (const auto& line : picture.overlay->lines)
                 if (const Vec3 way = normalized(line.b - line.a) * (beyondAll * 0.4 + distance(line.a, eye)); line.endless)
                     endless.line(line.a - way, line.a + way, line.color, line.width * scale, line.dashed);
                 else
-                    over.line(line.a, line.b, line.color, line.width * scale, line.dashed);
+                    (line.isCovered ? within : over).line(line.a, line.b, line.color, line.width * scale, line.dashed);
+            drawLoose(within, toClip, 0.00006);
             graphics.setDepthStencilStateProperty(gfx::DepthStencilState::None);
             drawLoose(endless, toHorizon, 0);
             drawLoose(over, toClip, 0);
