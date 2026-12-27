@@ -119,7 +119,7 @@ namespace sketch::app
             {
                 const Id id = chosen();
                 const Material now = shown();
-                preview_ = std::make_shared<image::ImageView>(pictureOf(now, 76));
+                preview_ = std::make_shared<image::ImageView>(shownPicture(76));
                 preview_->setFitWidth(76);
                 preview_->setFitHeight(76);
                 auto frame = std::make_shared<StackPane>();
@@ -165,7 +165,7 @@ namespace sketch::app
                 {
                     const auto inUse = used();
                     const Material usual = defaultMaterial();
-                    items.push_back({usual.name, "", [this, usual](int size) { return pictureOf(usual, size); }, false, chosen() == NONE && !context_.editor.newPaint, [this] { run([&] { take(NONE); }); }, {}});
+                    items.push_back({usual.name, "", [this](int size) { return defaultPicture(size); }, false, chosen() == NONE && !context_.editor.newPaint, [this] { run([&] { take(NONE); }); }, {}});
                     std::vector<Id> all = model().materials.ids().list();
                     std::ranges::sort(all, {}, [&](Id m) { return model().materials[m].name; });
                     for (const Id m : all)
@@ -245,7 +245,7 @@ namespace sketch::app
             void changedLive() override
             {
                 if (preview_)
-                    preview_->setImage(pictureOf(shown(), 76));
+                    preview_->setImage(shownPicture(76));
             }
 
             std::shared_ptr<Node> page(int) override
@@ -422,6 +422,26 @@ namespace sketch::app
                 return used_;
             }
 
+            /// What has no material shows its front and its back.
+            PicturePtr defaultPicture(int size)
+            {
+                const Color front = model().style.front, back = model().style.back;
+                std::ostringstream key;
+                for (const Color c : {front, back})
+                    key << "default" << int{c.r} << ',' << int{c.g} << ',' << int{c.b} << ' ';
+                key << size;
+                return kept(key.str(), [&] {
+                    Image image{size, size, {}};
+                    for (int y = 0; y < size; ++y)
+                        for (int x = 0; x < size; ++x)
+                        {
+                            const Color c = x >= y ? front : back;
+                            image.rgba.insert(image.rgba.end(), {c.r, c.g, c.b, 255});
+                        }
+                    return image;
+                });
+            }
+            PicturePtr shownPicture(int size) { return chosen() == NONE && !context_.editor.newPaint ? defaultPicture(size) : pictureOf(shown(), size); }
             PicturePtr pictureOf(const Material& material, int size, const Bytes* picture = nullptr)
             {
                 const auto known = model().textures.find(material.texture);
