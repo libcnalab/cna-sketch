@@ -36,6 +36,9 @@ namespace sketch
 
         /// The vertex under the mouse that Move would take by itself.
         [[nodiscard]] std::optional<Id> cornerUnderMouse();
+        /// What a click takes when nothing is selected: at a corner all edges that meet there if @p corners, otherwise what is under
+        /// the mouse.
+        [[nodiscard]] Selection underMouse(bool corners);
 
         std::string name_;
         std::optional<Id> corner_; ///< a vertex that is moved by itself; nothing is taken then
@@ -101,6 +104,7 @@ namespace sketch
     {
     public:
         RotateTool(Editor& editor, bool guides) : TransformTool(editor), guides_(guides) {}
+        void up(Vec2 pixel, Modifiers modifiers) override;
         bool key(Key key, bool pressed, Modifiers modifiers) override;
         bool enter(const std::string& text) override;
         void cancel() override;
@@ -126,6 +130,7 @@ namespace sketch
         int lockedBy_ = -1;
         double angle_ = 0;
         bool guides_;
+        bool aiming_ = false; ///< the button is still down after the click on the center: dragging gives the axis
         std::uint64_t guideMade_ = 0;
         std::optional<Vec3> lastCenter_, lastArm_;
         Vec3 lastNormal_ = Z_AXIS;

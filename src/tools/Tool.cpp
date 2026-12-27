@@ -11,7 +11,6 @@ namespace sketch
 {
     namespace
     {
-        constexpr double DRAG = 6; ///< pixels that make a drag of a click
     }
 
     Vec3 PointTool::local(Vec3 world) const { return editor_.toLocal(world); }

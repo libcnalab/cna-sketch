@@ -134,6 +134,44 @@ TEST(RotateTool, TurnsByATypedAngle)
     EXPECT_TRUE(same(hand.mesh().bounds().low, {-200, -100, 0}, 1e-6));
 }
 
+TEST(RotateTool, DraggingFromTheCenterGivesTheAxis)
+{
+    Hand hand;
+    hand.box(200, 100, 80);
+    selectAll(hand);
+    hand.use(ToolKind::Rotate);
+    hand.drag({0, 0, 80}, {200, 0, 80}); // about the red axis
+    hand.click({0, 0, 0});
+    hand.move({0, -80, 60});
+    EXPECT_TRUE(hand.type("90"));
+    const Box box = hand.mesh().bounds();
+    EXPECT_NEAR(box.low.x, 0, 1e-6);
+    EXPECT_NEAR(box.high.x, 200, 1e-6);
+    EXPECT_NEAR(box.high.y - box.low.y, 80, 1e-6);
+    EXPECT_NEAR(box.high.z - box.low.z, 100, 1e-6);
+    EXPECT_TRUE(hand.mesh().isSolid());
+    expectSound(hand);
+}
+
+TEST(RotateTool, AtACornerItTakesTheEdgesThatMeetThere)
+{
+    Hand hand;
+    hand.box(200, 100, 80);
+    hand.use(ToolKind::Rotate);
+    hand.move({200, 0, 80});
+    Overlay overlay;
+    hand.editor.tool().draw(overlay);
+    EXPECT_EQ(overlay.hovered.size(), 3U);
+    hand.press(Key::Up);
+    hand.click({200, 0, 80});
+    hand.click({200, 100, 80});
+    hand.move({150, 100, 80});
+    EXPECT_TRUE(hand.type("30"));
+    EXPECT_NE(hand.mesh().findVertex({150, 100 * std::sqrt(0.75), 80}), NONE);
+    EXPECT_NE(hand.mesh().findVertex({200, 0, 80}), NONE);
+    expectSound(hand);
+}
+
 TEST(RotateTool, CopiesAroundACircle)
 {
     Hand hand;

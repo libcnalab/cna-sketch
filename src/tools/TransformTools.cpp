@@ -76,13 +76,12 @@ namespace sketch
         corner_ = name == "Move" ? cornerUnderMouse() : std::nullopt;
         if (!wasSelected_ && !corner_)
         {
-            const auto hit = editor_.view().pick(pixel_);
-            if (!hit)
+            chosen = underMouse(name == "Rotate");
+            if (chosen.empty())
             {
                 editor_.tell("Select what to " + std::string(name == "Move" ? "move" : name == "Rotate" ? "rotate" : "scale") + " first, or click it.");
                 return false;
             }
-            chosen = wholeOf(editor_.document.activeContent().mesh, *hit);
         }
         const auto& instances = editor_.document.activeContent().instances;
         const auto locked = [&](const Entity& e) { return e.kind == Entity::Kind::Instance && instances[e.id].locked; };
@@ -101,6 +100,21 @@ namespace sketch
         editor_.document.select(taken_);
         isRunning_ = true;
         return true;
+    }
+
+    Selection TransformTool::underMouse(bool corners)
+    {
+        const auto hit = editor_.view().pick(pixel_);
+        const Mesh& mesh = editor_.document.activeContent().mesh;
+        if (corners && hasSnap_ && snap_.kind == Snap::Kind::Endpoint && (!hit || hit->kind == Entity::Kind::Edge || hit->kind == Entity::Kind::Face))
+            if (const Id vertex = mesh.findVertex(local(snap_.point)); vertex != NONE && std::ranges::all_of(mesh.vertices[vertex].edges, [&](Id e) { return mesh.edges[e].curve == NONE && !mesh.edges[e].soft; }))
+            {
+                Selection edges;
+                for (const Id e : mesh.vertices[vertex].edges)
+                    edges.insert({Entity::Kind::Edge, e});
+                return edges;
+            }
+        return hit ? wholeOf(mesh, *hit) : Selection{};
     }
 
     std::optional<Id> TransformTool::cornerUnderMouse()
@@ -578,7 +592,7 @@ namespace sketch
 
     void RotateTool::prepare(Inference::Request& request) const
     {
-        if (!center_)
+        if (!center_ || aiming_)
             return;
         request.plane = Plane::through(*center_, normal_);
         request.planeOnly = true;
@@ -588,14 +602,19 @@ namespace sketch
     {
         if (!center_)
         {
-            normal_ = lockedNormal_ ? *lockedNormal_ : snap_.kind == Snap::Kind::Face && snap_.plane ? snap_.plane->normal : editor_.axes().z;
+            // At a corner or an edge it lies on the face that is seen there.
+            const auto face = snap_.kind == Snap::Kind::Face && snap_.plane ? std::nullopt : editor_.view().faceAt(pixel_);
+            normal_ = lockedNormal_ ? *lockedNormal_ : snap_.kind == Snap::Kind::Face && snap_.plane ? snap_.plane->normal : face && std::abs(face->plane.distance(snap_.point)) <= 1e-3 ? face->plane.normal : editor_.axes().z;
             // Seen from the back the angles would run the other way.
             if (dot(normal_, editor_.projection().ray(pixel_).direction) > 0 && !lockedNormal_)
                 normal_ = -normal_;
-            under_.clear();
-            if (!guides_ && editor_.document.selection().empty())
-                if (const auto hit = editor_.view().pick(pixel_))
-                    under_ = wholeOf(editor_.document.activeContent().mesh, *hit);
+            under_ = !guides_ && editor_.document.selection().empty() ? underMouse(true) : Selection{};
+            return;
+        }
+        if (aiming_)
+        {
+            if (const Vec3 way = snap_.point - *center_; length(pixel_ - pressed_) >= DRAG && length(way) > TOLERANCE)
+                normal_ = normalized(dot(way, editor_.projection().ray(pixel_).direction) > 0 ? -way : way);
             return;
         }
         if (!arm_)
@@ -617,8 +636,10 @@ namespace sketch
             if (!guides_ && !take("Rotate"))
                 return;
             center_ = snap_.point;
-            if (const auto on = guides_ ? std::nullopt : stickingTo(taken_))
+            const auto on = guides_ ? std::nullopt : stickingTo(taken_);
+            if (on)
                 normal_ = dot(*on, normal_) < 0 ? -*on : *on; // what sticks to a face turns on it
+            aiming_ = !on;
             angle_ = 0;
             return;
         }
@@ -641,6 +662,19 @@ namespace sketch
         arm_.reset();
         lockedNormal_.reset();
         lockedBy_ = -1;
+    }
+
+    void RotateTool::up(Vec2 pixel, Modifiers modifiers)
+    {
+        if (!aiming_)
+        {
+            TransformTool::up(pixel, modifiers);
+            return;
+        }
+        // The axis went with the mouse; it stays as it is now.
+        move(pixel, modifiers);
+        aiming_ = isDown_ = false;
+        find();
     }
 
     void RotateTool::makeGuide()
@@ -778,13 +812,16 @@ namespace sketch
         lockedNormal_.reset();
         lockedBy_ = -1;
         angle_ = 0;
+        aiming_ = false;
     }
 
     std::string RotateTool::status() const
     {
+        if (aiming_)
+            return "Let go, or drag along the axis to turn around.";
         if (!center_)
-            return guides_ ? "Click the center of the angle. Arrow keys or Shift = keep the direction of the protractor. Ctrl = only measure."
-                           : copies_ ? "Click the center of rotation. Ctrl = rotate without copying." : "Click the center of rotation. Arrow keys or Shift = keep the direction of the protractor. Ctrl = copy.";
+            return guides_ ? "Click the center of the angle, or drag from it along the axis. Arrow keys or Shift = keep the direction of the protractor. Ctrl = only measure."
+                           : copies_ ? "Click the center of rotation. Ctrl = rotate without copying." : "Click the center of rotation, or drag from it along the axis. Arrow keys or Shift = keep the direction of the protractor. Ctrl = copy.";
         if (!arm_)
             return "Click the direction from which the angle begins.";
         return guides_ ? "Click where the angle ends, or type it (30 or 3:12)." : "Click where the rotation ends, or type an angle. Ctrl = copy; afterwards 5x makes a row of copies.";
@@ -807,7 +844,9 @@ namespace sketch
         const PlaneFrame frame(center, normal_, arm_ ? *arm_ : anyPerpendicular(normal_));
         const auto on = [&](double r, double angle) { return frame.to3D({r * std::cos(angle), r * std::sin(angle)}); };
         addDisc(overlay, editor_, frame);
-        if (center_ && !arm_)
+        if (aiming_ && distance(center, snap_.point) > TOLERANCE)
+            overlay.lines.push_back({center, snap_.point, colorAlong(editor_.axes(), snap_.point - center), 1.5, true});
+        else if (center_ && !arm_)
             overlay.lines.push_back({center, Plane::through(center, normal_).project(snap_.point), colors::BLACK, 1, true});
         if (arm_)
         {

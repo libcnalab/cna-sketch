@@ -150,6 +150,7 @@ namespace sketch
         Vec2 pixel_, pressed_;
         Modifiers modifiers_;
         bool isDown_ = false;
+        static constexpr double DRAG = 6; ///< pixels that make a drag of a click
         void roundPoint();
         std::optional<Snap> begin_; ///< what was clicked last; shown as long as things start there
         std::optional<Lock> lock_;
