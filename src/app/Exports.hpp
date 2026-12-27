@@ -20,6 +20,8 @@ namespace sketch::app
 
         /// @param model the file of the model, beside which the others are at first; empty if it has none yet
         void picture(const std::filesystem::path& model);
+        /// The scenes one after another, as a film or as single pictures.
+        void animation(const std::filesystem::path& model);
         void obj(const std::filesystem::path& model);
         void gltf(const std::filesystem::path& model);
         /// A page of paper with the view, as a file or for a printer.
@@ -27,6 +29,18 @@ namespace sketch::app
         void print(const std::filesystem::path& model);
 
     private:
+        struct SizeFields
+        {
+            std::shared_ptr<TextField> width, height;
+            std::shared_ptr<CheckBox> keep;
+        };
+        [[nodiscard]] SizeFields askSize(double width);
+        /// Nothing, after telling it, if they are no size.
+        [[nodiscard]] std::optional<std::pair<int, int>> sizeIn(const SizeFields& fields, int largest) const;
+        struct Filming;
+        /// Draws the next picture, and then all the others.
+        void film(const std::shared_ptr<Filming>& it);
+        [[nodiscard]] static std::filesystem::path pictureOf(const std::filesystem::path& path, std::size_t number);
         struct Page
         {
             pdf::Sheet sheet;
@@ -47,6 +61,8 @@ namespace sketch::app
         // What was chosen the last time.
         int width_ = 0;
         bool smooth_ = true, transparent_ = false;
+        int filmWidth_ = 1280, rate_ = 25, filmKind_ = 0;
+        bool again_ = false;
         int unit_ = 2;
         int paper_ = 0, printer_ = 0;
         std::string scale_;

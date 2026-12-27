@@ -72,6 +72,18 @@ namespace sketch
         return out;
     }
 
+    Bytes encodeJpeg(const Image& image, int quality)
+    {
+        Bytes out;
+        const auto take = [](void* context, void* data, int size) {
+            auto& bytes = *static_cast<Bytes*>(context);
+            bytes.insert(bytes.end(), static_cast<const std::uint8_t*>(data), static_cast<const std::uint8_t*>(data) + size);
+        };
+        if (image.width <= 0 || image.height <= 0 || stbi_write_jpg_to_func(take, &out, image.width, image.height, 4, image.rgba.data(), quality) == 0)
+            throw std::runtime_error("The picture cannot be written.");
+        return out;
+    }
+
     Image resized(const Image& image, int width, int height)
     {
         Image out{width, height, std::vector<std::uint8_t>(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4)};

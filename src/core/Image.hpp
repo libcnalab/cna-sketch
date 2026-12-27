@@ -18,6 +18,8 @@ namespace sketch
     /// PNG, JPEG, BMP, GIF or TGA; nothing if it is none of these or larger than any picture should be.
     [[nodiscard]] std::optional<Image> decodeImage(const Bytes& file);
     [[nodiscard]] Bytes encodePng(const Image& image);
+    /// Without its transparency. @param quality from 1 to 100
+    [[nodiscard]] Bytes encodeJpeg(const Image& image, int quality);
     /// Smaller or larger; what is made smaller is averaged.
     [[nodiscard]] Image resized(const Image& image, int width, int height);
 }

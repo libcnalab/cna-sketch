@@ -69,13 +69,20 @@ namespace sketch
         onMotion();
     }
 
+    Camera Editor::onTheWay(const Camera& from, const Camera& to, double part, Vec2 size)
+    {
+        if (part >= 1)
+            return to;
+        return between(Projection(from, size.x, size.y).withoutPhoto(), Projection(to, size.x, size.y).withoutPhoto(), part * part * (3 - 2 * part));
+    }
+
     bool Editor::advance(double seconds)
     {
         if (flight_)
         {
             flight_->passed += seconds;
             const double part = std::clamp(flight_->passed / flight_->seconds, 0.0, 1.0);
-            const Camera next = part >= 1 ? flight_->to : between(flight_->from, Projection(flight_->to, size_.x, size_.y).withoutPhoto(), part * part * (3 - 2 * part));
+            const Camera next = onTheWay(flight_->from, flight_->to, part, size_);
             if (part >= 1)
                 flight_.reset();
             const auto flight = std::exchange(flight_, std::nullopt); // setCamera() ends a flight

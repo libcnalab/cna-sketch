@@ -23,6 +23,8 @@ namespace sketch
         /// @{
         [[nodiscard]] const Camera& camera() const { return camera_; }
         void setCamera(const Camera& camera, bool remember = false);
+        /// Between two cameras, slowly at both ends. @param part from 0 to 1 @param size of the view
+        [[nodiscard]] static Camera onTheWay(const Camera& from, const Camera& to, double part, Vec2 size);
         /// Goes to another view in some time, so that one sees how the two belong together.
         void flyTo(const Camera& camera, double seconds = 0.35);
         [[nodiscard]] bool isFlying() const { return flight_.has_value(); }

@@ -59,9 +59,24 @@ namespace sketch
         Camera result = b;
         const double near = distance(a.eye, a.target), far = distance(b.eye, b.target);
         result.target = a.target + (b.target - a.target) * part;
-        const Vec3 forward = turned(a.forward(), b.forward());
+        Vec3 forward, up;
+        const auto isLevel = [](const Camera& camera) { return std::abs(camera.right().z) < 1e-6 && camera.upward().z > -1e-6; };
+        if (isLevel(a) && isLevel(b))
+        {
+            // Around and up or down, each by itself: the horizon does not tilt on the way.
+            const Vec3 side = a.right(), other = b.right();
+            const double around = std::atan2(cross(side, other).z, dot(side, other)) * part;
+            const double rise = mixed(std::asin(std::clamp(a.forward().z, -1.0, 1.0)), std::asin(std::clamp(b.forward().z, -1.0, 1.0)));
+            const Vec3 heading = cross(Z_AXIS, Transform::rotation({}, Z_AXIS, around).vector(side));
+            forward = heading * std::cos(rise) + Z_AXIS * std::sin(rise);
+            up = Z_AXIS * std::cos(rise) - heading * std::sin(rise);
+        }
+        else
+        {
+            forward = turned(a.forward(), b.forward());
+            up = turned(a.upward(), b.upward());
+        }
         result.eye = result.target - forward * (near > 0 && far > 0 ? near * std::pow(far / near, part) : mixed(near, far));
-        const Vec3 up = turned(a.upward(), b.upward());
         result.up = std::abs(dot(up, forward)) < 0.999 ? up : b.up;
         result.fieldOfView = mixed(a.fieldOfView, b.fieldOfView);
         result.height = mixed(a.height, b.height);

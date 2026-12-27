@@ -4,6 +4,8 @@
 #include <array>
 #include <cmath>
 
+#include "CNAUI/scene/control/DialogPane.hpp"
+#include "CNAUI/scene/control/ProgressBar.hpp"
 #include "app/Configuration.hpp"
 #include "app/Dialogs.hpp"
 #include "app/Files.hpp"
@@ -11,6 +13,7 @@
 #include "core/Commands.hpp"
 #include "core/Export.hpp"
 #include "core/File.hpp"
+#include "core/Film.hpp"
 
 namespace sketch::app
 {
@@ -20,6 +23,7 @@ namespace sketch::app
     namespace
     {
         constexpr int LARGEST = 8192;
+        constexpr int FILM_QUALITY = 92;
 
         std::filesystem::path named(const std::filesystem::path& model, const std::string& extension)
         {
@@ -88,41 +92,52 @@ namespace sketch::app
         }
     }
 
-    void Exports::picture(const std::filesystem::path& model)
+    Exports::SizeFields Exports::askSize(double start)
     {
         const double shape = std::max(1.0, viewport_.getHeight()) / std::max(1.0, viewport_.getWidth());
-        const int start = width_ > 0 ? width_ : static_cast<int>(viewport_.getWidth());
-        auto width = std::make_shared<TextField>(std::to_string(start)), height = std::make_shared<TextField>(std::to_string(static_cast<int>(std::lround(start * shape))));
-        width->setPrefColumnCount(6);
-        height->setPrefColumnCount(6);
-        auto keep = option("Keep the proportions of the view", true), smooth = option("Smooth edges", smooth_), transparent = option("Transparent background", transparent_);
-        const auto follow = [keep](const std::shared_ptr<TextField>& from, const std::shared_ptr<TextField>& to, double times) {
+        SizeFields made{std::make_shared<TextField>(std::to_string(std::lround(start))), std::make_shared<TextField>(std::to_string(std::lround(start * shape))), option("Keep the proportions of the view", true)};
+        made.width->setPrefColumnCount(6);
+        made.height->setPrefColumnCount(6);
+        const auto follow = [keep = made.keep](const std::shared_ptr<TextField>& from, const std::shared_ptr<TextField>& to, double times) {
             return [keep, times, to = to.get(), from = from.get()] {
                 // Only what the user types counts; the other one follows.
                 if (const auto value = parseNumber(from->getText()); value && *value >= 1 && *value <= 1e6 && keep->isSelected() && from->isFocused())
                     to->setText(std::to_string(std::max(1L, std::lround(*value * times))));
             };
         };
-        width->textProperty().addListener([then = follow(width, height, shape)](const auto&, const std::string&, const std::string&) { then(); });
-        height->textProperty().addListener([then = follow(height, width, 1 / shape)](const auto&, const std::string&, const std::string&) { then(); });
+        made.width->textProperty().addListener([then = follow(made.width, made.height, shape)](const auto&, const std::string&, const std::string&) { then(); });
+        made.height->textProperty().addListener([then = follow(made.height, made.width, 1 / shape)](const auto&, const std::string&, const std::string&) { then(); });
+        return made;
+    }
+
+    std::optional<std::pair<int, int>> Exports::sizeIn(const SizeFields& fields, int largest) const
+    {
+        const auto w = parseNumber(fields.width->getText()), h = parseNumber(fields.height->getText());
+        if (w && h && *w >= 1 && *h >= 1 && *w <= largest && *h <= largest)
+            return std::pair{static_cast<int>(*w), static_cast<int>(*h)};
+        fail("This is no size of a picture.", "Width and height are numbers from 1 to " + std::to_string(largest) + ".");
+        return std::nullopt;
+    }
+
+    void Exports::picture(const std::filesystem::path& model)
+    {
+        const auto [width, height, keep] = askSize(width_ > 0 ? width_ : viewport_.getWidth());
+        auto smooth = option("Smooth edges", smooth_), transparent = option("Transparent background", transparent_);
         auto box = std::make_shared<VBox>(8);
         box->getChildren().addAll(line("Width", width, "pixels"), line("Height", height, "pixels"), keep, smooth, transparent);
         if (!dialogs::ask(stage_, "Export a Picture", box, width))
             return;
-        const auto w = parseNumber(width->getText()), h = parseNumber(height->getText());
-        if (!w || !h || *w < 1 || *h < 1 || *w > LARGEST || *h > LARGEST)
-        {
-            fail("The picture cannot be exported.", "Width and height are numbers from 1 to " + std::to_string(LARGEST) + ".");
+        const auto size = sizeIn({width, height, keep}, LARGEST);
+        if (!size)
             return;
-        }
-        width_ = static_cast<int>(*w);
+        width_ = size->first;
         smooth_ = smooth->isSelected();
         transparent_ = transparent->isSelected();
         const auto path = files::askSave(stage_, "Export a Picture", {"PNG pictures", {".png"}, "exports"}, utf8(named(model, ".png")));
         if (!path)
             return;
         editor_.tool().cancel();
-        viewport_.take({width_, static_cast<int>(*h), transparent_, smooth_, std::nullopt}, [this, path = *path](const sketch::Image& image, const std::string& reason) {
+        viewport_.take({width_, size->second, transparent_, smooth_, std::nullopt}, [this, path = *path](const sketch::Image& image, const std::string& reason) {
             try
             {
                 if (!reason.empty())
@@ -133,6 +148,189 @@ namespace sketch::app
             catch (const std::exception& error)
             {
                 fail("\"" + utf8(path.filename()) + "\" cannot be exported.", error.what());
+            }
+        });
+    }
+
+    /// A film that is being made. Whoever holds it last lets it end; the model is then as it was.
+    struct Exports::Filming
+    {
+        Filming(Editor& of, Model model) : editor(of), before(std::move(model)) {}
+        Filming(const Filming&) = delete;
+        Filming& operator=(const Filming&) = delete;
+        ~Filming()
+        {
+            editor.document.adjust([this](Model& model) { model = std::move(before); });
+            editor.changed();
+        }
+        Editor& editor;
+        Model before;
+        std::vector<film::Frame> frames;
+        std::size_t done = 0;
+        Viewport::Shot shot;
+        Camera from, to;
+        std::optional<std::size_t> scene;
+        std::optional<film::Avi> avi;
+        std::filesystem::path path;
+        std::vector<std::filesystem::path> written; ///< the single pictures
+        std::shared_ptr<Alert> window;
+        std::shared_ptr<ProgressBar> bar;
+        std::shared_ptr<Label> says;
+        bool isOver = false;
+    };
+
+    void Exports::animation(const std::filesystem::path& model)
+    {
+        constexpr int LARGEST_FILM = 4096;
+        const auto [width, height, keep] = askSize(filmWidth_);
+        auto rate = std::make_shared<TextField>(std::to_string(rate_));
+        rate->setPrefColumnCount(6);
+        auto kind = dialogs::choice({"Film (AVI)", "Single pictures (PNG)"}, filmKind_);
+        auto again = option("Return to the first scene at the end", again_), smooth = option("Smooth edges", smooth_);
+        auto box = std::make_shared<VBox>(8);
+        box->getChildren().addAll(line("Kind", kind), line("Width", width, "pixels"), line("Height", height, "pixels"), keep, line("Speed", rate, "pictures a second"), again, smooth);
+        if (!dialogs::ask(stage_, "Export the Animation", box, width))
+            return;
+        const auto size = sizeIn({width, height, keep}, LARGEST_FILM);
+        if (!size)
+            return;
+        const auto speed = parseNumber(rate->getText());
+        if (!speed || *speed < 1 || *speed > 60)
+        {
+            fail("This is no speed.", "A second has from 1 to 60 pictures.");
+            return;
+        }
+        filmWidth_ = size->first;
+        rate_ = static_cast<int>(*speed);
+        filmKind_ = dialogs::chosenIn(*kind);
+        again_ = again->isSelected();
+        smooth_ = smooth->isSelected();
+        const bool isFilm = filmKind_ == 0;
+        auto frames = film::frames(editor_.document.model(), rate_, again_);
+        if (frames.empty())
+        {
+            fail("There is no animation.", "It needs two scenes that are included in it.");
+            return;
+        }
+        const auto path = files::askSave(stage_, "Export the Animation", isFilm ? files::Kind{"AVI films", {".avi"}, "exports"} : files::Kind{"PNG pictures", {".png"}, "exports"}, utf8(named(model, isFilm ? ".avi" : ".png")));
+        if (!path)
+            return;
+        const auto start = [this, isFilm, frames = std::move(frames), path = *path, size = *size] {
+            editor_.tool().cancel();
+            auto filming = std::make_shared<Filming>(editor_, editor_.document.model());
+            filming->frames = frames;
+            filming->path = path;
+            filming->shot = {size.first, size.second, false, smooth_, editor_.camera()};
+            filming->to = editor_.camera();
+            try
+            {
+                if (isFilm)
+                    filming->avi.emplace(path, size.first, size.second, rate_);
+            }
+            catch (const std::exception& error)
+            {
+                fail("\"" + utf8(path.filename()) + "\" cannot be exported.", error.what());
+                return;
+            }
+            filming->bar = std::make_shared<ProgressBar>(0);
+            filming->bar->setPrefWidth(320);
+            filming->says = std::make_shared<Label>();
+            auto content = std::make_shared<VBox>(10);
+            content->getChildren().addAll(filming->says, filming->bar);
+            filming->window = std::make_shared<Alert>(Alert::AlertType::NONE, "", ButtonType::CANCEL);
+            filming->window->initOwner(&stage_);
+            filming->window->setTitle("Export the Animation");
+            filming->window->setHeaderText("");
+            filming->window->getDialogPane()->setContent(content);
+            filming->window->setOnHidden([weak = std::weak_ptr(filming)](const auto&) {
+                if (const auto one = weak.lock())
+                    one->isOver = true;
+            });
+            filming->window->show();
+            film(filming);
+        };
+        if (!isFilm)
+            if (const auto first = pictureOf(*path, 1); std::filesystem::exists(first))
+            {
+                editor_.confirm("Pictures like \"" + utf8(first.filename()) + "\" are there already. Replace them?", start);
+                return;
+            }
+        start();
+    }
+
+    std::filesystem::path Exports::pictureOf(const std::filesystem::path& path, std::size_t number)
+    {
+        std::string digits = std::to_string(number);
+        digits.insert(0, digits.size() < 4 ? 4 - digits.size() : 0, '0');
+        auto name = path.stem();
+        name += " " + digits;
+        name += path.extension();
+        return path.parent_path() / name;
+    }
+
+    void Exports::film(const std::shared_ptr<Filming>& it)
+    {
+        const auto end = [this, it](const std::string& reason) {
+            it->isOver = true;
+            it->window->close();
+            it->window.reset();
+            if (reason.empty())
+                return;
+            std::error_code ignored;
+            for (const auto& one : it->written)
+                std::filesystem::remove(one, ignored);
+            fail("\"" + utf8(it->path.filename()) + "\" cannot be exported.", reason);
+        };
+        const film::Frame frame = it->frames[it->done];
+        const auto& scenes = it->before.scenes;
+        if (it->scene != frame.scene)
+        {
+            // What a scene keeps comes at once, the camera on its way; as when it is played.
+            it->scene = frame.scene;
+            it->from = it->to;
+            if (scenes[frame.scene].keepsCamera)
+                it->to = scenes[frame.scene].camera;
+            commands::show(editor_.document, scenes[frame.scene]);
+            editor_.changed();
+        }
+        it->shot.camera = Editor::onTheWay(it->from, it->to, frame.part, {static_cast<double>(it->shot.width), static_cast<double>(it->shot.height)});
+        it->says->setText("Picture " + std::to_string(it->done + 1) + " of " + std::to_string(it->frames.size()));
+        it->bar->setProgress(static_cast<double>(it->done) / static_cast<double>(it->frames.size()));
+        viewport_.take(it->shot, [this, it, end](const sketch::Image& image, const std::string& reason) {
+            if (it->isOver)
+            {
+                it->window.reset();
+                std::error_code ignored;
+                for (const auto& one : it->written)
+                    std::filesystem::remove(one, ignored);
+                tell("The animation was not exported.");
+                return;
+            }
+            try
+            {
+                if (!reason.empty())
+                    throw std::runtime_error(reason);
+                if (it->avi)
+                    it->avi->add(encodeJpeg(image, FILM_QUALITY));
+                else
+                {
+                    const auto path = pictureOf(it->path, it->done + 1);
+                    file::writeBytes(path, encodePng(image));
+                    it->written.push_back(path);
+                }
+                if (++it->done < it->frames.size())
+                {
+                    film(it);
+                    return;
+                }
+                if (it->avi)
+                    it->avi->finish();
+                end({});
+                tell("Exported \"" + utf8(it->path.filename()) + "\", " + std::to_string(it->frames.size()) + " pictures.");
+            }
+            catch (const std::exception& error)
+            {
+                end(error.what());
             }
         });
     }
