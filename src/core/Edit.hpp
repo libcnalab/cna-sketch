@@ -12,6 +12,14 @@ namespace sketch
     /// Of texts and dimensions that are moved by themselves only the text and the line go, not what they point at or measure.
     /// What sticks to a face that moves goes with it, and so do the ends of dimensions and texts that are on what moves.
     void transformEntities(Document& document, const Selection& entities, const Transform& by);
+    /// The vertices of a curve in their order, and whether it is closed; empty when it is not in one piece.
+    [[nodiscard]] std::pair<std::vector<Id>, bool> verticesAlong(const Mesh& mesh, Id curve);
+    /// Whether a vertex can be moved by itself. It cannot be within a curve, except where it gives a circle another size.
+    [[nodiscard]] bool canPull(const Mesh& mesh, Id vertex);
+    /// Moves one vertex. A quarter of a circle or a corner of a polygon changes the radius, the end of an arc bends the
+    /// arc as a whole, and its middle makes it flatter or rounder.
+    /// @return what hangs on what has moved
+    Selection pull(Document& document, Id vertex, Vec3 to);
     /// Mesh::pushPull in the open group, with what sticks to the face.
     Id pushPull(Document& document, Id face, double by, bool keepStart = false);
     /// Puts copies of entities elsewhere, joined to what is there. @return the copies

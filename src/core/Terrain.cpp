@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cmath>
 #include <deque>
+#include <functional>
+#include <map>
 #include <numbers>
 
 #include "core/Commands.hpp"
@@ -329,26 +331,12 @@ namespace sketch::terrain
             return sum;
         }
 
-        /// The outer borders of all of them together. @param loops even-odd by group
-        std::vector<Outline> united(const std::vector<std::vector<Outline>>& groups)
+        /// The outer borders of those pieces of a flat mesh that are covered, taken together.
+        std::vector<Outline> outerBorders(Mesh& mesh, const std::function<bool(Vec2)>& covered)
         {
-            Mesh mesh;
-            Mesh::Drawing drawing;
-            for (const auto& loops : groups)
-                for (const Outline& loop : loops)
-                {
-                    std::vector<Vec3> path;
-                    for (const Vec2 p : loop)
-                        path.push_back({p.x, p.y, 0});
-                    mesh.addPath(path, true, drawing);
-                }
             for (const Id f : mesh.faces.ids().list())
-            {
-                const Vec2 p = above(middleOf(mesh, f));
-                const bool covered = std::ranges::any_of(groups, [&](const auto& loops) { return std::ranges::count_if(loops, [&](const Outline& loop) { return isIn(loop, p); }) % 2 == 1; });
-                if (!covered)
+                if (!covered(above(middleOf(mesh, f))))
                     mesh.removeFace(f);
-            }
             std::vector<Id> inner;
             for (const Id e : mesh.edges.ids())
                 if (mesh.edges[e].faces.size() == 2)
@@ -375,6 +363,23 @@ namespace sketch::terrain
                     outer.push_back(all[i]);
             }
             return outer;
+        }
+
+        /// The outer borders of all of them together. @param loops even-odd by group
+        std::vector<Outline> united(const std::vector<std::vector<Outline>>& groups)
+        {
+            Mesh mesh;
+            for (const auto& loops : groups)
+                for (const Outline& loop : loops)
+                {
+                    std::vector<Vec3> path;
+                    for (const Vec2 p : loop)
+                        path.push_back({p.x, p.y, 0});
+                    mesh.addPath(path, true, {});
+                }
+            return outerBorders(mesh, [&](Vec2 p) {
+                return std::ranges::any_of(groups, [&](const auto& loops) { return std::ranges::count_if(loops, [&](const Outline& loop) { return isIn(loop, p); }) % 2 == 1; });
+            });
         }
     }
 
@@ -718,13 +723,15 @@ namespace sketch::terrain
         double low = std::numeric_limits<double>::infinity();
         for (const auto& face : faces)
             low = std::min(low, face.box.low.z);
-        const auto taken = [&](bool lowest) {
-            std::vector<std::vector<Outline>> groups;
+        // Every face is gone around with its inside on the left. Where two faces meet, the line between them is gone along
+        // once in each direction and does not matter: of a ground of many triangles only its rim is left.
+        std::map<std::array<double, 4>, int> ways;
+        const auto take = [&](bool lowest) {
             for (const auto& face : faces)
             {
                 if (std::abs(face.plane.normal.z) < 1e-4 || (lowest && face.box.high.z > low + TOLERANCE))
                     continue;
-                auto& loops = groups.emplace_back();
+                std::vector<Outline> loops;
                 Vec3 end;
                 for (const auto& [a, b] : face.border)
                 {
@@ -733,13 +740,41 @@ namespace sketch::terrain
                     loops.back().push_back(above(a));
                     end = b;
                 }
+                const auto outer = std::ranges::max_element(loops, {}, [](const Outline& loop) { return std::abs(areaOf(loop)); });
+                for (auto loop = loops.begin(); loop != loops.end(); ++loop)
+                {
+                    if ((areaOf(*loop) > 0) != (loop == outer))
+                        std::ranges::reverse(*loop);
+                    for (std::size_t k = 0; k < loop->size(); ++k)
+                    {
+                        const Vec2 a = (*loop)[k], b = (*loop)[(k + 1) % loop->size()];
+                        if (const auto back = ways.find({b.x, b.y, a.x, a.y}); back == ways.end())
+                            ++ways[{a.x, a.y, b.x, b.y}];
+                        else if (--back->second == 0)
+                            ways.erase(back);
+                    }
+                }
             }
-            return groups;
         };
-        auto groups = taken(true);
-        if (groups.empty())
-            groups = taken(false);
-        return united(groups);
+        take(true);
+        if (ways.empty())
+            take(false);
+        Mesh mesh;
+        for (const auto& [way, count] : ways)
+        {
+            const Vec3 path[]{{way[0], way[1], 0}, {way[2], way[3], 0}};
+            mesh.addPath(path, false, {});
+        }
+        return outerBorders(mesh, [&](Vec2 p) {
+            int around = 0; // how many faces are over it
+            for (const auto& [way, count] : ways)
+            {
+                const Vec2 a{way[0], way[1]}, b{way[2], way[3]};
+                if ((a.y > p.y) != (b.y > p.y) && p.x < a.x + (b.x - a.x) * (p.y - a.y) / (b.y - a.y))
+                    around += (b.y > a.y ? 1 : -1) * count;
+            }
+            return around != 0;
+        });
     }
 
     std::string stamp(Mesh& mesh, const std::vector<Outline>& footprint, double height, double around)

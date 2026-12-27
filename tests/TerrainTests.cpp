@@ -233,6 +233,32 @@ TEST(Terrain, WhatABodyStandsOn)
     EXPECT_TRUE(terrain::footprintOf({}).empty());
 }
 
+TEST(Stamp, TheFootprintOfAGroundOfManyTrianglesIsItsRim)
+{
+    Mesh ground = terrain::grid(8000, 5000, 100);
+    std::map<Id, Vec3> to;
+    for (const Id v : ground.vertices.ids())
+        if (const Vec3 p = ground.position(v); p.x > 0 && p.y > 0 && p.x < 8000 && p.y < 5000)
+            to.emplace(v, p + Vec3{0, 0, 50 * std::sin(p.x / 700) * std::cos(p.y / 900)});
+    // A gap in it does not matter: what is stamped has a full bottom.
+    ground.moveVertices(to);
+    std::vector<solids::Flat> faces;
+    for (const Id f : ground.faces.ids())
+        if (const Vec3 p = ground.points(ground.faces[f].outer)[0]; !(p.x == 4000 && p.y == 2500))
+            faces.push_back(solids::flatOf(ground, f));
+    for (auto& face : faces)
+        face.box.high.z = 1000; // none lies flat at the bottom
+    const auto plan = terrain::footprintOf(faces);
+    ASSERT_EQ(plan.size(), 1U);
+    double area = 0;
+    for (std::size_t i = 0; i < plan[0].size(); ++i)
+    {
+        const Vec2 a = plan[0][i], b = plan[0][(i + 1) % plan[0].size()];
+        area += (a.x * b.y - a.y * b.x) / 2;
+    }
+    EXPECT_NEAR(area, 8000.0 * 5000, 1);
+}
+
 // ---- with the tools --------------------------------------------------------------------------------
 
 namespace

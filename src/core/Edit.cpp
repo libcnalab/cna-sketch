@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <set>
 
 namespace sketch
 {
@@ -289,6 +291,7 @@ namespace sketch
             for (const Id i : stuckTo(document.model(), d, carried))
                 if (!entities.contains({Entity::Kind::Instance, i}) && !d.instances[i].locked)
                     d.instances[i].at = by * d.instances[i].at;
+            std::set<Id> turned;
             if (by.isMirrored())
                 for (const Id f : mesh.faces.ids())
                     if (Face& face = mesh.faces[f]; whole(face.outer))
@@ -297,6 +300,7 @@ namespace sketch
                         std::ranges::reverse(face.outer);
                         for (auto& hole : face.holes)
                             std::ranges::reverse(hole);
+                        turned.insert(f);
                     }
             // A circle that moves as a whole stays one.
             std::map<Id, bool> curves;
@@ -317,7 +321,7 @@ namespace sketch
             std::map<Id, Vec3> to;
             for (const Id v : vertices)
                 to.emplace(v, by.point(mesh.position(v)));
-            mesh.moveVertices(to);
+            mesh.moveVertices(to, turned);
         }
         for (const Entity& e : entities)
             switch (e.kind)
@@ -344,6 +348,156 @@ namespace sketch
                 break;
             default: break;
             }
+    }
+
+    std::pair<std::vector<Id>, bool> verticesAlong(const Mesh& mesh, Id curve)
+    {
+        std::map<Id, std::vector<Id>> next;
+        std::size_t count = 0;
+        for (const Id e : mesh.edges.ids())
+            if (mesh.edges[e].curve == curve)
+            {
+                next[mesh.edges[e].a].push_back(mesh.edges[e].b);
+                next[mesh.edges[e].b].push_back(mesh.edges[e].a);
+                ++count;
+            }
+        if (next.empty())
+            return {};
+        const auto end = std::ranges::find_if(next, [](const auto& one) { return one.second.size() == 1; });
+        const bool closed = end == next.end();
+        std::vector<Id> order{closed ? next.begin()->first : end->first};
+        Id before = NONE;
+        while (true)
+        {
+            const auto& ways = next[order.back()];
+            const auto way = std::ranges::find_if(ways, [&](Id v) { return v != before; });
+            if (ways.size() > 2 || way == ways.end() || *way == order.front())
+                break;
+            before = order.back();
+            order.push_back(*way);
+        }
+        if (order.size() != count + (closed ? 0 : 1))
+            return {};
+        return {order, closed};
+    }
+
+    namespace
+    {
+        /// Where everything goes when a vertex is pulled somewhere.
+        struct Pulled
+        {
+            std::map<Id, Vec3> to;
+            std::map<Id, Curve> curves;
+            std::optional<std::pair<Vec3, double>> grown; ///< around what, and how much
+        };
+
+        /// The transformation that keeps a point and brings another one elsewhere, without changing any shape.
+        Transform turnedAndScaled(Vec3 fixed, Vec3 from, Vec3 to)
+        {
+            const Vec3 a = from - fixed, b = to - fixed;
+            Vec3 axis = cross(a, b);
+            if (length(axis) <= 1e-9 * length(a) * length(b))
+                axis = anyPerpendicular(normalized(a));
+            const double scale = length(b) / length(a);
+            return Transform::scaling(fixed, {scale, scale, scale}) * Transform::rotation(fixed, normalized(axis), std::atan2(length(cross(a, b)), dot(a, b)));
+        }
+
+        std::optional<Pulled> pulled(const Mesh& mesh, Id vertex, Vec3 to)
+        {
+            Pulled all;
+            const Vec3 from = mesh.position(vertex);
+            std::set<Id> curves;
+            for (const Id e : mesh.vertices[vertex].edges)
+                if (mesh.edges[e].curve != NONE && mesh.curves.has(mesh.edges[e].curve))
+                    curves.insert(mesh.edges[e].curve);
+            all.to[vertex] = to;
+            for (const Id c : curves)
+            {
+                const auto [order, closed] = verticesAlong(mesh, c);
+                const std::size_t count = order.size(), at = static_cast<std::size_t>(std::ranges::find(order, vertex) - order.begin());
+                Curve curve = mesh.curves[c];
+                if (count < 3 || at == count)
+                    return std::nullopt;
+                const bool isRound = curve.kind != Curve::Kind::Freehand && std::ranges::all_of(order, [&](Id v) { return std::abs(distance(mesh.position(v), curve.center) - curve.radius) <= TOLERANCE; });
+                if (closed)
+                {
+                    const bool isGrip = curve.kind == Curve::Kind::Polygon || (curve.kind == Curve::Kind::Circle && (count % 4 == 0 ? at % (count / 4) == 0 : at == 0));
+                    if (!isRound || !isGrip || curves.size() > 1)
+                        return std::nullopt;
+                    // Only what goes along the radius counts.
+                    const Vec3 arm = from - curve.center;
+                    const double times = dot(to - curve.center, arm) / dot(arm, arm);
+                    if (!(times * curve.radius > 10 * TOLERANCE))
+                        return Pulled{{{vertex, from}}, {}, {}};
+                    for (const Id v : order)
+                        all.to[v] = curve.center + (mesh.position(v) - curve.center) * times;
+                    curve.radius *= times;
+                    all.grown = {curve.center, times};
+                }
+                else if (at == 0 || at + 1 == count)
+                {
+                    const Vec3 fixed = mesh.position(at == 0 ? order.back() : order.front());
+                    if (same(fixed, from) || same(fixed, to, 10 * TOLERANCE))
+                        return Pulled{{{vertex, from}}, {}, {}};
+                    const Transform by = turnedAndScaled(fixed, from, to);
+                    for (const Id v : order)
+                        if (v != vertex)
+                            all.to[v] = by.point(mesh.position(v));
+                    curve.center = by.point(curve.center);
+                    curve.normal = normalized(by.vector(curve.normal));
+                    curve.radius *= length(by.x);
+                }
+                else if (isRound && curve.kind == Curve::Kind::Arc && count % 2 == 1 && at == count / 2 && curves.size() == 1)
+                {
+                    const Vec3 a = mesh.position(order.front()), b = mesh.position(order.back()), middle = lerp(a, b, 0.5), way = normalized(from - middle);
+                    const double half = distance(a, b) / 2, bulge = dot(to - middle, way);
+                    if (way == Vec3{} || half <= TOLERANCE || std::abs(bulge) <= 10 * TOLERANCE)
+                        return Pulled{{{vertex, from}}, {}, {}};
+                    curve.radius = (half * half + bulge * bulge) / (2 * std::abs(bulge));
+                    curve.center = middle + way * (bulge - (bulge > 0 ? curve.radius : -curve.radius));
+                    const double whole = 4 * std::atan(std::abs(bulge) / half); // from one end to the other
+                    const Vec3 top = middle + way * bulge - curve.center, side = normalized(b - a) * curve.radius;
+                    for (std::size_t i = 1; i + 1 < count; ++i)
+                    {
+                        const double angle = whole * (static_cast<double>(i) / static_cast<double>(count - 1) - 0.5);
+                        all.to[order[i]] = curve.center + top * std::cos(angle) + side * std::sin(angle);
+                    }
+                }
+                else
+                    return std::nullopt;
+                all.curves[c] = curve;
+            }
+            return all;
+        }
+    }
+
+    bool canPull(const Mesh& mesh, Id vertex) { return mesh.vertices.has(vertex) && pulled(mesh, vertex, mesh.position(vertex)).has_value(); }
+
+    Selection pull(Document& document, Id vertex, Vec3 to)
+    {
+        Definition& d = document.active();
+        const auto all = d.mesh.vertices.has(vertex) ? pulled(d.mesh, vertex, to) : std::nullopt;
+        if (!all)
+            return {};
+        const Selection none;
+        if (all->grown)
+        {
+            const auto [center, times] = *all->grown;
+            takeAlong(d, none, Transform::scaling(center, {times, times, times}), [](Vec3) { return false; }, {center});
+        }
+        Selection hanging;
+        for (const auto& [v, p] : all->to)
+        {
+            const Vec3 old = d.mesh.position(v);
+            if (old != p)
+                takeAlong(d, none, Transform::translation(p - old), [&](Vec3 q) { return same(q, old); }, {});
+            for (const Id e : d.mesh.vertices[v].edges)
+                hanging.insert({Entity::Kind::Edge, e});
+        }
+        for (const auto& [c, curve] : all->curves)
+            d.mesh.curves[c] = curve;
+        d.mesh.moveVertices(all->to);
+        return hanging;
     }
 
     Id pushPull(Document& document, Id face, double by, bool keepStart)

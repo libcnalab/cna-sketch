@@ -2,6 +2,7 @@
 #include <numbers>
 
 #include "Hand.hpp"
+#include "core/Edit.hpp"
 
 using namespace sketch;
 
@@ -407,4 +408,123 @@ TEST(Editor, FliesToStandardViews)
     while (hand.editor.advance(0.05))
         ;
     EXPECT_EQ(hand.editor.camera(), before);
+}
+
+// ---- a vertex by itself -----------------------------------------------------------------------------
+
+TEST(Move, ACornerByItself)
+{
+    Hand hand;
+    hand.box(100, 80, 60);
+    hand.use(ToolKind::Move);
+    hand.move({100, 0, 60});
+    EXPECT_TRUE(hand.editor.overlay().hovered.empty());
+    hand.click({100, 0, 60});
+    hand.move({100, 0, 90});
+    hand.click({100, 0, 90});
+    EXPECT_NE(hand.mesh().findVertex({100, 0, 90}), NONE);
+    EXPECT_NE(hand.mesh().findVertex({0, 0, 60}), NONE);
+    EXPECT_NE(hand.mesh().findVertex({100, 80, 60}), NONE);
+    EXPECT_EQ(hand.mesh().vertices.size(), 8U);
+    EXPECT_EQ(hand.mesh().faces.size(), 7U) << "the top is folded";
+    EXPECT_TRUE(hand.mesh().problems().empty());
+    ASSERT_TRUE(hand.type("50"));
+    EXPECT_NE(hand.mesh().findVertex({100, 0, 110}), NONE);
+    EXPECT_EQ(hand.mesh().vertices.size(), 8U);
+    hand.editor.undo();
+    EXPECT_EQ(hand.mesh().faces.size(), 6U);
+}
+
+TEST(Move, ACircleGetsAnotherRadiusAtItsQuarters)
+{
+    Hand hand;
+    hand.use(ToolKind::Circle);
+    hand.click({0, 0, 0});
+    hand.move({100, 0, 0});
+    hand.click({100, 0, 0});
+    hand.use(ToolKind::Move);
+    hand.click({100, 0, 0});
+    hand.move({150, 0, 0});
+    hand.click({150, 0, 0});
+    ASSERT_EQ(hand.mesh().curves.size(), 1U);
+    for (const Id c : hand.mesh().curves.ids())
+    {
+        EXPECT_EQ(hand.mesh().curves[c].kind, Curve::Kind::Circle);
+        EXPECT_NEAR(hand.mesh().curves[c].radius, 150, 1e-6);
+    }
+    for (const Id v : hand.mesh().vertices.ids())
+        EXPECT_NEAR(length(hand.mesh().position(v)), 150, 1e-6);
+    EXPECT_EQ(hand.mesh().faces.size(), 1U);
+    EXPECT_TRUE(hand.mesh().problems().empty());
+    // Elsewhere the circle goes as a whole.
+    const double a = std::numbers::pi / 12;
+    const Vec3 between = Vec3{std::cos(a), std::sin(a), 0} * 150;
+    ASSERT_NE(hand.mesh().findVertex(between), NONE);
+    EXPECT_FALSE(canPull(hand.mesh(), hand.mesh().findVertex(between)));
+    hand.move(between);
+    EXPECT_FALSE(hand.editor.overlay().hovered.empty());
+}
+
+TEST(Move, TheEndAndTheMiddleOfAnArc)
+{
+    Hand hand;
+    Document& document = hand.editor.document;
+    document.begin("Arc");
+    Curve arc;
+    arc.kind = Curve::Kind::Arc;
+    arc.radius = 100;
+    arc.segments = 12;
+    Mesh::Drawing drawing;
+    drawing.curve = document.mesh().curves.add(arc);
+    std::vector<Vec3> points;
+    for (int i = 0; i <= 12; ++i)
+        points.push_back(Vec3{-std::cos(std::numbers::pi * i / 12), std::sin(std::numbers::pi * i / 12), 0} * 100);
+    (void)document.mesh().addPath(points, false, drawing);
+    document.commit();
+    const auto isRound = [&] {
+        const auto& mesh = hand.mesh();
+        const Curve& curve = mesh.curves[*mesh.curves.ids().begin()];
+        EXPECT_EQ(curve.kind, Curve::Kind::Arc);
+        for (const Id v : mesh.vertices.ids())
+            EXPECT_NEAR(distance(mesh.position(v), curve.center), curve.radius, 1e-6);
+        EXPECT_EQ(mesh.edges.size(), 12U);
+        EXPECT_TRUE(mesh.problems().empty());
+        return curve.radius;
+    };
+    document.begin("Middle");
+    pull(document, hand.mesh().findVertex({0, 100, 0}), {0, 40, 0});
+    document.commit();
+    EXPECT_NEAR(isRound(), (100.0 * 100 + 40 * 40) / 80, 1e-6);
+    EXPECT_NE(hand.mesh().findVertex({-100, 0, 0}), NONE);
+    EXPECT_NE(hand.mesh().findVertex({0, 40, 0}), NONE);
+    document.begin("To the other side");
+    pull(document, hand.mesh().findVertex({0, 40, 0}), {0, -50, 0});
+    document.commit();
+    EXPECT_NEAR(isRound(), (100.0 * 100 + 50 * 50) / 100, 1e-6);
+    EXPECT_NE(hand.mesh().findVertex({0, -50, 0}), NONE);
+    document.begin("End");
+    pull(document, hand.mesh().findVertex({100, 0, 0}), {-100, 400, 0});
+    document.commit();
+    EXPECT_NEAR(isRound(), 2 * (100.0 * 100 + 50 * 50) / 100, 1e-6);
+    EXPECT_NE(hand.mesh().findVertex({-100, 0, 0}), NONE);
+    EXPECT_NE(hand.mesh().findVertex({-100, 400, 0}), NONE);
+}
+
+TEST(Move, ADimensionGoesWithACorner)
+{
+    Hand hand;
+    hand.box(100, 80, 60);
+    Document& document = hand.editor.document;
+    document.begin("Dimension");
+    Dimension one;
+    one.a = {0, 0, 60};
+    one.b = {100, 0, 60};
+    one.offset = {0, -20, 0};
+    const Id d = document.active().dimensions.add(one);
+    document.commit();
+    document.begin("Move");
+    pull(document, hand.mesh().findVertex({100, 0, 60}), {140, 0, 60});
+    document.commit();
+    EXPECT_NEAR(length(document.activeContent().dimensions[d].b - Vec3{140, 0, 60}), 0, 1e-9);
+    EXPECT_NEAR(length(document.activeContent().dimensions[d].a - Vec3{0, 0, 60}), 0, 1e-9);
 }

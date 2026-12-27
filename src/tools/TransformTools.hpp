@@ -34,7 +34,11 @@ namespace sketch
         /// Where the face looks to on which all of what is meant sticks: it stays there.
         [[nodiscard]] std::optional<Vec3> stickingTo(const Selection& what);
 
+        /// The vertex under the mouse that Move would take by itself.
+        [[nodiscard]] std::optional<Id> cornerUnderMouse();
+
         std::string name_;
+        std::optional<Id> corner_; ///< a vertex that is moved by itself; nothing is taken then
         bool isRunning_ = false, copies_ = false, mayCopy_ = true;
         Selection taken_;
         bool wasSelected_ = false;

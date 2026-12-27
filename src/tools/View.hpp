@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <limits>
 #include <algorithm>
 #include <functional>
 #include <memory>
@@ -129,7 +130,7 @@ namespace sketch
         [[nodiscard]] Selection pickRectangle(Vec2 a, Vec2 b, bool touching) const;
 
     private:
-        [[nodiscard]] std::optional<FaceHit> hit(const Ray& ray, bool activeOnly) const;
+        [[nodiscard]] std::optional<FaceHit> hit(const Ray& ray, bool activeOnly, double anyBefore = -std::numeric_limits<double>::infinity()) const;
         const Document& document_;
         Projection projection_;
         Shapes& shapes_;

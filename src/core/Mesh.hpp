@@ -290,7 +290,8 @@ namespace sketch
 
         /// Moves vertices and mends what is around: edges that have become points go, points that have become one are
         /// joined, faces that are no longer flat are folded.
-        void moveVertices(const std::map<Id, Vec3>& to);
+        /// @param turned faces whose loops the caller has reversed: they get a new plane even if nothing of them moves
+        void moveVertices(const std::map<Id, Vec3>& to, const std::set<Id>& turned = {});
         /// Applies a transformation to everything.
         void transform(const Transform& by);
 
@@ -348,5 +349,10 @@ namespace sketch
         void orientNew(Id face, const Drawing& drawing);
         void foldFace(Id face);
         void mergeVertices(Id from, Id into);
+        /// Joins a new vertex with the nearest other one, if that is at the same place.
+        /// @return the one that is there then
+        Id joinWithNear(Id vertex);
+        /// Those of some vertices that are where another vertex or an edge is.
+        [[nodiscard]] std::vector<Id> thoseThatMeet(const std::set<Id>& some) const;
     };
 }

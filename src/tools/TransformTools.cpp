@@ -73,7 +73,8 @@ namespace sketch
     {
         Selection chosen = editor_.document.selection();
         wasSelected_ = !chosen.empty();
-        if (!wasSelected_)
+        corner_ = name == "Move" ? cornerUnderMouse() : std::nullopt;
+        if (!wasSelected_ && !corner_)
         {
             const auto hit = editor_.view().pick(pixel_);
             if (!hit)
@@ -100,6 +101,17 @@ namespace sketch
         editor_.document.select(taken_);
         isRunning_ = true;
         return true;
+    }
+
+    std::optional<Id> TransformTool::cornerUnderMouse()
+    {
+        if (copies_ || !editor_.document.selection().empty() || !hasSnap_ || snap_.kind != Snap::Kind::Endpoint)
+            return std::nullopt;
+        if (const auto hit = editor_.view().pick(pixel_); hit && hit->kind != Entity::Kind::Edge && hit->kind != Entity::Kind::Face)
+            return std::nullopt;
+        const Mesh& mesh = editor_.document.activeContent().mesh;
+        const Id vertex = mesh.findVertex(local(snap_.point));
+        return vertex != NONE && canPull(mesh, vertex) ? std::optional(vertex) : std::nullopt;
     }
 
     std::optional<Vec3> TransformTool::stickingTo(const Selection& what)
@@ -134,6 +146,13 @@ namespace sketch
         const Transform place = editor_.document.activeTransform(), back = place.inverse();
         const auto by = [&](double times) { return back * transformation(times) * place; };
         result_ = taken_;
+        if (corner_)
+        {
+            if (const Mesh& mesh = editor_.document.activeContent().mesh; mesh.vertices.has(*corner_))
+                if (const Transform t = by(1); !t.isIdentity())
+                    result_ = pull(editor_.document, *corner_, t.point(mesh.position(*corner_)));
+            return;
+        }
         if (!copies_)
         {
             if (const Transform t = by(1); !t.isIdentity())
@@ -159,7 +178,7 @@ namespace sketch
             return;
         }
         if (!copies_)
-            result_ = settle(editor_.document, taken_);
+            result_ = settle(editor_.document, corner_ ? result_ : taken_);
         editor_.document.select(wasSelected_ ? result_ : Selection{});
         editor_.document.commit();
         made_ = editor_.document.revision();
@@ -208,6 +227,8 @@ namespace sketch
 
     void TransformTool::toggleCopy()
     {
+        if (isRunning_ && corner_)
+            return;
         copies_ = !copies_;
         if (isRunning_ && hasSnap_)
             find();
@@ -345,7 +366,7 @@ namespace sketch
             const auto hit = free ? editor_.view().pick(pixel_) : std::nullopt;
             grips_ = grips(hit);
             hovered_.reset();
-            under_ = hit ? wholeOf(editor_.document.activeContent().mesh, *hit) : free && !grips_.empty() ? Selection{{Entity::Kind::Instance, over_}} : Selection{};
+            under_ = cornerUnderMouse() ? Selection{} : hit ? wholeOf(editor_.document.activeContent().mesh, *hit) : free && !grips_.empty() ? Selection{{Entity::Kind::Instance, over_}} : Selection{};
             for (const auto& [at, turn] : grips_)
                 if (const auto pixel = editor_.projection().toPixel(at); pixel && length(*pixel - pixel_) <= 8)
                     hovered_ = turn;
@@ -434,7 +455,7 @@ namespace sketch
         by_ = {};
         sheet_.reset();
         pinned_.reset();
-        if (taken_.size() != 1 || copies_)
+        if (corner_ || taken_.size() != 1 || copies_)
             return;
         const Entity one = *taken_.begin();
         if (one.kind == Entity::Kind::Note)

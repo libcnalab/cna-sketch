@@ -187,7 +187,7 @@ namespace sketch
         }
     }
 
-    std::optional<FaceHit> View::hit(const Ray& ray, bool activeOnly) const
+    std::optional<FaceHit> View::hit(const Ray& ray, bool activeOnly, double anyBefore) const
     {
         const Model& model = document_.model();
         std::optional<FaceHit> best;
@@ -218,6 +218,8 @@ namespace sketch
                     if (hitTriangle(local, face.corners[i], face.corners[i + 1], face.corners[i + 2]))
                     {
                         best = FaceHit{place, face.id, ray.at(*t), *t, place.world.plane(face.plane)};
+                        if (*t < anyBefore)
+                            return best;
                         break;
                     }
             }
@@ -275,8 +277,9 @@ namespace sketch
     {
         const Vec3 forward = projection_.camera().forward();
         const Ray ray = projection_.camera().perspective ? Ray{projection_.camera().eye, normalized(p - projection_.camera().eye)} : Ray{p - forward * projection_.depth(p), forward};
-        const auto face = faceAlong(ray);
-        return !face || face->distance >= dot(p - ray.origin, ray.direction) - std::max(3 * TOLERANCE, 0.5 * projection_.pixelSize(p));
+        const double before = dot(p - ray.origin, ray.direction) - std::max(3 * TOLERANCE, 0.5 * projection_.pixelSize(p));
+        const auto face = hit(ray, false, before);
+        return !face || face->distance >= before;
     }
 
     // ---- choosing ----------------------------------------------------------------------------------

@@ -4,6 +4,7 @@
 #include <map>
 #include <numbers>
 
+#include "core/Edit.hpp"
 #include "core/Commands.hpp"
 #include "core/Openings.hpp"
 
@@ -238,47 +239,12 @@ namespace sketch::commands
         }
     }
 
-    namespace
-    {
-        /// The vertices of a curve in their order, and whether it is closed; empty when it is not in one piece.
-        std::pair<std::vector<Id>, bool> pointsOf(const Mesh& mesh, Id curve)
-        {
-            std::map<Id, std::vector<Id>> next;
-            std::size_t count = 0;
-            for (const Id e : mesh.edges.ids())
-                if (mesh.edges[e].curve == curve)
-                {
-                    next[mesh.edges[e].a].push_back(mesh.edges[e].b);
-                    next[mesh.edges[e].b].push_back(mesh.edges[e].a);
-                    ++count;
-                }
-            if (next.empty())
-                return {};
-            const auto end = std::ranges::find_if(next, [](const auto& one) { return one.second.size() == 1; });
-            const bool closed = end == next.end();
-            std::vector<Id> order{closed ? next.begin()->first : end->first};
-            Id before = NONE;
-            while (true)
-            {
-                const auto& ways = next[order.back()];
-                const auto way = std::ranges::find_if(ways, [&](Id v) { return v != before; });
-                if (ways.size() > 2 || way == ways.end() || *way == order.front())
-                    break;
-                before = order.back();
-                order.push_back(*way);
-            }
-            if (order.size() != count + (closed ? 0 : 1))
-                return {};
-            return {order, closed};
-        }
-    }
-
     bool canReshape(const Document& document, Id curve)
     {
         const Mesh& mesh = document.activeContent().mesh;
         if (!mesh.curves.has(curve) || mesh.curves[curve].kind == Curve::Kind::Freehand || !(mesh.curves[curve].radius > 0))
             return false;
-        const auto [points, closed] = pointsOf(mesh, curve);
+        const auto [points, closed] = verticesAlong(mesh, curve);
         if (points.size() < 3 || closed != (mesh.curves[curve].kind != Curve::Kind::Arc))
             return false;
         for (std::size_t i = 0; i < points.size(); ++i)
@@ -296,7 +262,7 @@ namespace sketch::commands
         if (!canReshape(document, curve) || !(radius > TOLERANCE) || segments > 999)
             return false;
         const Mesh& before = document.activeContent().mesh;
-        const auto [order, closed] = pointsOf(before, curve);
+        const auto [order, closed] = verticesAlong(before, curve);
         if (segments < (closed ? 3 : 1))
             return false;
         Curve shape = before.curves[curve];
@@ -406,7 +372,7 @@ namespace sketch::commands
         }
         else
         {
-            const auto order = pointsOf(mesh, curve);
+            const auto order = verticesAlong(mesh, curve);
             if (order.first.size() < 2)
                 return std::nullopt;
             closed = order.second;
@@ -483,7 +449,7 @@ namespace sketch::commands
                             even = false;
                             break;
                         }
-            const auto [order, closed] = pointsOf(mesh, curve);
+            const auto [order, closed] = verticesAlong(mesh, curve);
             const auto isEnd = [&](Id v) { return std::ranges::any_of(division->points, [&](Vec3 p) { return same(p, mesh.position(v)); }); };
             const std::size_t count = order.size(), begin = static_cast<std::size_t>(std::ranges::find_if(order, isEnd) - order.begin());
             std::vector<std::vector<Id>> pieces;

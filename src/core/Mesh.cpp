@@ -580,7 +580,7 @@ namespace sketch
             const auto [a, b] = ends(e);
             const double t = nearestOnSegment(a, b, p);
             if (const Vec3 foot = lerp(a, b, t); same(foot, p))
-                return splitEdge(e, foot);
+                return joinWithNear(splitEdge(e, foot));
         }
         return addVertex(p);
     }
@@ -633,8 +633,10 @@ namespace sketch
             if (same(p, lerp(a, b, near->first)) && !same(p, c) && !same(p, d) && !same(p, a) && !same(p, b))
                 crossings.emplace_back(e, p);
         }
+        // Where several cross at the same place there is only one.
         for (const auto& [e, p] : crossings)
-            splitEdge(e, p);
+            if (edges.has(e))
+                (void)joinWithNear(splitEdge(e, p));
         // Every vertex on the way is a stop.
         std::vector<std::pair<double, Id>> stops;
         for (const Id v : vertices.ids())
@@ -1659,9 +1661,83 @@ namespace sketch
         dropLooseVertex(into);
     }
 
-    void Mesh::moveVertices(const std::map<Id, Vec3>& to)
+    Id Mesh::joinWithNear(Id vertex)
     {
-        std::set<Id> moved, touched;
+        const Vec3 p = position(vertex);
+        Id near = NONE;
+        double nearest = TOLERANCE * TOLERANCE;
+        for (const Id w : vertices.ids())
+            if (const Vec3 d = position(w) - p; w != vertex && dot(d, d) <= nearest)
+            {
+                nearest = dot(d, d);
+                near = w;
+            }
+        if (near == NONE)
+            return vertex;
+        mergeVertices(vertex, near);
+        return near;
+    }
+
+    std::vector<Id> Mesh::thoseThatMeet(const std::set<Id>& some) const
+    {
+        // They are put into the boxes of a grid, so that everything else is compared only with those in the same box.
+        Box all;
+        for (const Id v : some)
+            all.add(position(v));
+        const double size = std::max(1.0, all.diagonal() / std::sqrt(static_cast<double>(some.size())));
+        using Place = std::array<std::int64_t, 3>;
+        const auto placeOf = [&](Vec3 p) {
+            const auto number = [&](double x, double low) { return static_cast<std::int64_t>(std::floor((x - low) / size)); };
+            return Place{number(p.x, all.low.x), number(p.y, all.low.y), number(p.z, all.low.z)};
+        };
+        std::map<Place, std::vector<Id>> grid;
+        for (const Id v : some)
+            grid[placeOf(position(v))].push_back(v);
+        std::set<Id> met;
+        const Vec3 room{2 * TOLERANCE, 2 * TOLERANCE, 2 * TOLERANCE};
+        const auto compare = [&](Vec3 a, Vec3 b, Id first, Id second) {
+            Box box;
+            box.add(a);
+            box.add(b);
+            box.low -= room;
+            box.high += room;
+            if (!box.overlaps(all))
+                return;
+            box.low = {std::max(box.low.x, all.low.x), std::max(box.low.y, all.low.y), std::max(box.low.z, all.low.z)};
+            box.high = {std::min(box.high.x, all.high.x), std::min(box.high.y, all.high.y), std::min(box.high.z, all.high.z)};
+            const auto look = [&](const std::vector<Id>& there) {
+                for (const Id v : there)
+                    if (v != first && v != second)
+                        if (const Vec3 p = position(v); same(lerp(a, b, nearestOnSegment(a, b, p)), p, 2 * TOLERANCE))
+                            met.insert(v);
+            };
+            const Place low = placeOf(box.low), high = placeOf(box.high);
+            if (static_cast<double>(high[0] - low[0] + 1) * static_cast<double>(high[1] - low[1] + 1) * static_cast<double>(high[2] - low[2] + 1) > static_cast<double>(grid.size()))
+            {
+                for (const auto& [place, there] : grid)
+                    if (place[0] >= low[0] && place[0] <= high[0] && place[1] >= low[1] && place[1] <= high[1] && place[2] >= low[2] && place[2] <= high[2])
+                        look(there);
+                return;
+            }
+            for (auto x = low[0]; x <= high[0]; ++x)
+                for (auto y = low[1]; y <= high[1]; ++y)
+                    for (auto z = low[2]; z <= high[2]; ++z)
+                        if (const auto there = grid.find({x, y, z}); there != grid.end())
+                            look(there->second);
+        };
+        for (const Id v : vertices.ids())
+            compare(position(v), position(v), v, v);
+        for (const Id e : edges.ids())
+        {
+            const auto [a, b] = ends(e);
+            compare(a, b, edges[e].a, edges[e].b);
+        }
+        return {met.begin(), met.end()};
+    }
+
+    void Mesh::moveVertices(const std::map<Id, Vec3>& to, const std::set<Id>& turned)
+    {
+        std::set<Id> moved, touched = turned;
         std::map<Id, Vec3> old;
         for (const auto& [v, p] : to)
             if (vertices.has(v) && vertices[v].position != p)
@@ -1672,7 +1748,7 @@ namespace sketch
                 for (const Id e : vertices[v].edges)
                     touched.insert(edges[e].faces.begin(), edges[e].faces.end());
             }
-        if (moved.empty())
+        if (moved.empty() && touched.empty())
             return;
         // What the corners of a face do, its texture does; where they do different things it stays in its place.
         const auto wayOf = [&](const Loop& loop, const Plane& plane) -> std::function<Vec3(Vec3)> {
@@ -1719,6 +1795,8 @@ namespace sketch
                 const Plane before = std::exchange(face.plane, plane);
                 if (face.look.frontPlacement || face.look.backPlacement)
                     carryTextures(face, before, wayOf(face.outer, plane));
+                if (area(f) <= 0) // nothing is left beside its holes
+                    removeFace(f);
             }
             else
                 foldFace(f); // the old plane still tells how to divide it
@@ -1743,20 +1821,13 @@ namespace sketch
                 curves[c].kind = curves[c].kind == Curve::Kind::Polygon ? Curve::Kind::Polygon : Curve::Kind::Freehand;
         }
         // What has met joins.
-        for (const Id v : moved)
+        for (const Id v : thoseThatMeet(moved))
         {
             if (!vertices.has(v))
                 continue;
             const Vec3 p = position(v);
-            Id met = NONE;
-            for (const Id w : vertices.ids())
-                if (w != v && same(position(w), p))
-                    met = w;
-            if (met != NONE)
-            {
-                mergeVertices(v, met);
+            if (joinWithNear(v) != v)
                 continue;
-            }
             for (const Id e : edges.ids())
             {
                 if (edges[e].a == v || edges[e].b == v)
@@ -1764,7 +1835,10 @@ namespace sketch
                 const auto [a, b] = ends(e);
                 if (const Vec3 foot = lerp(a, b, nearestOnSegment(a, b, p)); same(foot, p))
                 {
-                    mergeVertices(v, splitEdge(e, foot));
+                    const Id there = splitEdge(e, foot);
+                    mergeVertices(v, there);
+                    if (vertices.has(there))
+                        (void)joinWithNear(there);
                     break;
                 }
             }
