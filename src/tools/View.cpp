@@ -309,13 +309,37 @@ namespace sketch
         return {widest + 6, lines * std::round(height * 17 / 13) + 2};
     }
 
+    std::optional<Vec3> textEndOf(const Note& note, const Transform& world, const Projection& projection, double scale)
+    {
+        const Vec3 anchor = world.point(note.anchor);
+        if (note.leader != Note::Leader::View)
+            return world.point(note.anchor + note.offset);
+        const auto at = projection.toPixel(anchor);
+        if (!at)
+            return std::nullopt;
+        // As far away as the anchor.
+        const Ray ray = projection.ray(*at + note.beside * scale);
+        return ray.at(projection.depth(anchor) / std::max(1e-6, dot(ray.direction, projection.camera().forward())));
+    }
+
+    double levelPartOf(const Note& note, const Transform& world, const Projection& projection, double scale)
+    {
+        const auto end = textEndOf(note, world, projection, scale);
+        const auto from = projection.toPixel(world.point(note.anchor)), to = end ? projection.toPixel(*end) : std::nullopt;
+        return from && to && to->x < from->x - 0.5 ? -LEVEL_PART : LEVEL_PART;
+    }
+
     std::optional<LabelBox> labelOf(const Note& note, const Transform& world, const Projection& projection, const Notation& notation)
     {
         const Vec2 size = labelSize(note.text, note.onScreen ? notation.screenSize : notation.textSize, note.onScreen ? notation.screenFont : notation.textFont);
         if (note.onScreen)
             return LabelBox{{note.place.x * projection.width(), note.place.y * projection.height()}, size};
-        const auto at = projection.toPixel(world.point(note.anchor + note.offset));
-        return at ? std::optional(LabelBox{{at->x, at->y - size.y / 2}, size}) : std::nullopt;
+        const auto end = textEndOf(note, world, projection);
+        const auto at = end ? projection.toPixel(*end) : std::nullopt;
+        if (!at)
+            return std::nullopt;
+        const double level = levelPartOf(note, world, projection);
+        return LabelBox{{at->x + level - (level < 0 ? size.x : 0), at->y - size.y / 2}, size};
     }
 
     std::string textOf(const Dimension& dimension, const Transform& world, const Units& units)
@@ -353,6 +377,21 @@ namespace sketch
         if (length(way) < 1)
             return box;
         const Vec2 along = way * (1 / length(way));
+        if (isLinear && dimension.where != Dimension::Where::Middle)
+        {
+            // Beyond an end, in the direction of the line or, level, as far away as the box needs.
+            const bool level = notation.place == Notation::Place::Level;
+            const double half = level ? std::min(size.x / 2 / std::max(1e-9, std::abs(along.x)), size.y / 2 / std::max(1e-9, std::abs(along.y))) : size.x / 2;
+            const bool atStart = dimension.where == Dimension::Where::Start;
+            const Vec2 middle = (atStart ? *pp : *qq) + along * ((atStart ? -1 : 1) * (half + 6));
+            box.at = middle - size * 0.5;
+            if (!level)
+            {
+                const Vec2 reading = along.x < -1e-6 || (std::abs(along.x) <= 1e-6 && along.y > 0) ? along * -1.0 : along;
+                box.angle = std::atan2(reading.y, reading.x);
+            }
+            return box;
+        }
         // At the end of a line from a circle the text goes on in its direction.
         const bool isAfter = !isLinear && dot(dimension.offset, dimension.b - dimension.a) >= 0;
         if (notation.place == Notation::Place::Level)

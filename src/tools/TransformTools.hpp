@@ -84,6 +84,12 @@ namespace sketch
         Selection under_; ///< the mouse: what a click would take when nothing is selected
         Id over_ = NONE; ///< the instance to which the crosses belong
         double angle_ = 0;
+        /// A text or a dimension by itself goes in a plane: beside its place as it is seen, or on that of the dimension.
+        [[nodiscard]] std::optional<Plane> planeOf(const Entity& mark) const;
+        std::optional<Plane> sheet_;
+        /// A text that has its place on the screen goes by pixels.
+        std::optional<Id> pinned_;
+        Vec2 pressed_;
     };
 
     /// A protractor: a centre, a direction to begin with, and an angle. It turns things or makes a guide line.

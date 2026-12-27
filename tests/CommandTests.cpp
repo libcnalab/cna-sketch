@@ -495,3 +495,145 @@ TEST(File, KeepsWhatTheCommandsMake)
     ASSERT_TRUE(back.model.scenes[0].picture);
     EXPECT_EQ(*back.model.scenes[0].picture, (Bytes{1, 2, 3}));
 }
+
+TEST(MarkTools, OnlyTheTextIsMovedByItself)
+{
+    Hand hand;
+    hand.box(200, 100, 80);
+    Editor& editor = hand.editor;
+    Document& document = editor.document;
+    document.begin("Marks");
+    document.active().notes.add({"Corner", {200, 0, 80}, {40, -20, 60}, false, {}, 0});
+    document.active().dimensions.add({{0, 0, 0}, {200, 0, 0}, {0, -50, 0}, "", 0});
+    document.active().dimensions.add({{0, 0, 0}, {50, 0, 0}, {30, 0, 0}, "", 0, Dimension::Kind::Radius});
+    document.commit();
+    const auto note = [&]() -> const Note& { return document.activeContent().notes[0]; };
+    const auto move = [&](Vec3 from, Vec2 by) {
+        const Vec2 a = hand.at(from);
+        editor.mouseMove(a, {});
+        editor.mouseDown(a, {});
+        editor.mouseMove(a + by * 0.5, {});
+        editor.mouseMove(a + by, {});
+        editor.mouseUp(a + by, {});
+    };
+    // With the Move tool: the arrow stays at the corner, and the text goes with the mouse.
+    document.select({{Entity::Kind::Note, 0}});
+    hand.use(ToolKind::Move);
+    const Vec2 before = hand.at(note().anchor + note().offset);
+    move(note().anchor + note().offset, {60, -30});
+    EXPECT_EQ(note().anchor, (Vec3{200, 0, 80}));
+    EXPECT_NEAR(length(hand.at(note().anchor + note().offset) - (before + Vec2{60, -30})), 0, 1e-6);
+    // The line of a dimension stays at a right angle to what it measures.
+    document.select({{Entity::Kind::Dimension, 0}});
+    hand.use(ToolKind::Move);
+    const Vec2 from = hand.at({100, -50, 0}), to = hand.at({130, -120, 0});
+    move({100, -50, 0}, to - from);
+    const Dimension& line = document.activeContent().dimensions[0];
+    EXPECT_EQ(line.a, (Vec3{0, 0, 0}));
+    EXPECT_NEAR(distance(line.offset, {0, -120, 0}), 0, 1e-6);
+    // The one of a radius turns around the center.
+    document.begin("Move");
+    transformEntities(document, {{Entity::Kind::Dimension, 1}}, Transform::translation({-80, 100, 0}));
+    document.commit();
+    const Dimension& round = document.activeContent().dimensions[1];
+    EXPECT_NEAR(distance(round.b, {0, 50, 0}), 0, 1e-9);
+    EXPECT_NEAR(distance(round.offset, {0, 50, 0}), 0, 1e-9);
+    // With what they are on they go as a whole.
+    editor.selectAll();
+    const Selection all = document.selection();
+    document.begin("Move");
+    transformEntities(document, all, Transform::translation({0, 0, 10}));
+    document.commit();
+    EXPECT_EQ(note().anchor, (Vec3{200, 0, 90}));
+}
+
+TEST(MarkTools, ATextBesideItsPlaceStaysThereWhenTheViewTurns)
+{
+    Hand hand;
+    Editor& editor = hand.editor;
+    Document& document = editor.document;
+    hand.box(200, 100, 80);
+    document.begin("Marks");
+    document.active().notes.add({"Corner", {200, 0, 80}, {40, -20, 60}, false, {}, 0});
+    document.commit();
+    document.select({{Entity::Kind::Note, 0}});
+    const auto note = [&]() -> const Note& { return document.activeContent().notes[0]; };
+    const auto box = [&] { return labelOf(note(), {}, editor.projection(), document.model().notation).value(); };
+    const Vec2 was = box().at;
+    editor.setLeader(Note::Leader::View);
+    EXPECT_NEAR(length(box().at - was), 0, 1e-6);
+    const Vec2 beside = box().at - hand.at(note().anchor);
+    editor.orbit({500, 400}, {700, 450});
+    EXPECT_NEAR(length(box().at - hand.at(note().anchor) - beside), 0, 1e-6);
+    // It is moved by pixels then.
+    hand.use(ToolKind::Move);
+    const Vec2 a = box().middle();
+    editor.mouseMove(a, {});
+    editor.mouseDown(a, {});
+    editor.mouseMove(a + Vec2{10, 5}, {});
+    editor.mouseMove(a + Vec2{25, 5}, {});
+    editor.mouseUp(a + Vec2{25, 5}, {});
+    EXPECT_NEAR(length(box().at - hand.at(note().anchor) - beside - Vec2{25, 5}), 0, 1e-6);
+    EXPECT_FALSE(document.isRunning());
+    const Vec2 now = box().at;
+    editor.setLeader(Note::Leader::Fixed);
+    EXPECT_NEAR(length(box().at - now), 0, 1e-6);
+    document.begin("Look");
+    document.active().notes[0].end = Notation::End::Dot;
+    document.active().notes[0].leader = Note::Leader::None;
+    document.commit();
+    const file::Contents back = file::read(file::write({document.model(), editor.camera(), {}}));
+    EXPECT_EQ(back.model.root().notes[0].end, Notation::End::Dot);
+    EXPECT_EQ(back.model.root().notes[0].leader, Note::Leader::None);
+}
+
+TEST(MarkTools, ATextOnTheLeftIsBeforeItsLine)
+{
+    Hand hand;
+    const Projection seen = hand.editor.projection();
+    const Vec3 right = seen.camera().right();
+    const Note onRight{"Text", {}, right * 100, false, {}, 0}, onLeft{"Text", {}, right * -100, false, {}, 0};
+    const auto a = labelOf(onRight, {}, seen, {}), b = labelOf(onLeft, {}, seen, {});
+    ASSERT_TRUE(a && b);
+    EXPECT_GT(a->at.x, seen.toPixel(right * 100)->x);
+    EXPECT_LT(b->at.x + b->size.x, seen.toPixel(right * -100)->x);
+}
+
+TEST(MarkTools, TheTextOfADimensionCanStandBesideIt)
+{
+    Hand hand;
+    const Projection seen = hand.editor.projection();
+    Model model;
+    Dimension one{{0, 0, 0}, {200, 0, 0}, {0, -50, 0}, "", 0};
+    const Vec2 start = seen.toPixel({0, -50, 0}).value(), end = seen.toPixel({200, -50, 0}).value();
+    one.where = Dimension::Where::End;
+    const auto after = labelOf(one, {}, seen, model);
+    one.where = Dimension::Where::Start;
+    const auto before = labelOf(one, {}, seen, model);
+    ASSERT_TRUE(before && after);
+    EXPECT_FALSE(after->contains(end));
+    EXPECT_FALSE(before->contains(start));
+    EXPECT_GT(dot(after->middle() - end, end - start), 0);
+    EXPECT_LT(dot(before->middle() - start, end - start), 0);
+}
+
+TEST(Commands, ARadiusStaysOneInAGroup)
+{
+    Hand hand;
+    Document& document = hand.editor.document;
+    hand.box(200, 100, 80);
+    document.begin("Marks");
+    document.active().dimensions.add({{0, 0, 0}, {50, 0, 0}, {30, 0, 0}, "", 0, Dimension::Kind::Radius, true});
+    document.commit();
+    hand.editor.selectAll();
+    Selection all = document.selection();
+    all.insert({Entity::Kind::Dimension, 0});
+    document.select(all);
+    commands::makeInstance(document, Definition::Kind::Group, "");
+    const Id group = *document.activeContent().instances.ids().begin();
+    const Definition& inside = document.model().definition(document.activeContent().instances[group].definition);
+    ASSERT_EQ(inside.dimensions.size(), 1U);
+    const Dimension& one = inside.dimensions[*inside.dimensions.ids().begin()];
+    EXPECT_EQ(one.kind, Dimension::Kind::Radius);
+    EXPECT_TRUE(one.hidden);
+}

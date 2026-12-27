@@ -19,6 +19,7 @@ namespace sketch::file
     namespace
     {
         // ---- small things --------------------------------------------------------------------------
+        Json out(Vec2 p) { return {p.x, p.y}; }
         Json out(Vec3 v) { return Json::array({v.x, v.y, v.z}); }
         Vec3 vec3(const json& j) { return {j.at(0).get<double>(), j.at(1).get<double>(), j.at(2).get<double>()}; }
         Json out(Color c)
@@ -110,6 +111,8 @@ namespace sketch::file
         constexpr Names<Style::Faces, 5> FACES{{"wireframe", "hiddenLine", "shaded", "textured", "monochrome"}};
         constexpr Names<Style::EdgeColors, 3> EDGE_COLORS{{"same", "byMaterial", "byAxis"}};
         constexpr Names<Watermark::Fit, 4> FITS{{"stretch", "whole", "tile", "place"}};
+        constexpr Names<Dimension::Where, 3> WHERES{{"middle", "start", "end"}};
+        constexpr Names<Note::Leader, 3> LEADERS{{"fixed", "view", "none"}};
         constexpr Names<Dimension::Kind, 3> DIMENSIONS{{"linear", "radius", "diameter"}};
         constexpr Names<Notation::End, 5> ENDS{{"none", "slash", "dot", "arrow", "openArrow"}};
         constexpr Names<Notation::Place, 4> PLACES{{"level", "above", "within", "beyond"}};
@@ -247,6 +250,12 @@ namespace sketch::file
                     one["place"] = Json::array({note.place.x, note.place.y});
                 else
                     one.update({{"anchor", out(note.anchor)}, {"offset", out(note.offset)}});
+                if (note.end)
+                    one["end"] = ENDS(*note.end);
+                if (note.leader != Note::Leader::Fixed)
+                    one["leader"] = LEADERS(note.leader);
+                if (note.leader == Note::Leader::View)
+                    one["beside"] = out(note.beside);
                 putLayer(one, note.layer, numbers);
                 put(one, "hidden", note.hidden);
                 j["texts"].push_back(std::move(one));
@@ -258,6 +267,8 @@ namespace sketch::file
                 put(one, "text", dimension.text);
                 if (dimension.kind != Dimension::Kind::Linear)
                     one["kind"] = DIMENSIONS(dimension.kind);
+                if (dimension.where != Dimension::Where::Middle)
+                    one["textAt"] = WHERES(dimension.where);
                 putLayer(one, dimension.layer, numbers);
                 put(one, "hidden", dimension.hidden);
                 j["dimensions"].push_back(std::move(one));
@@ -275,7 +286,6 @@ namespace sketch::file
             return j;
         }
 
-        Json out(Vec2 p) { return {p.x, p.y}; }
         Json out(const Camera& c)
         {
             Json j = {{"eye", out(c.eye)}, {"target", out(c.target)}, {"up", out(c.up)}, {"perspective", c.perspective}};
@@ -722,12 +732,17 @@ namespace sketch::file
                 }
                 note.layer = optionalIndex(one, "layer", counts.layers, 0);
                 get(one, "hidden", note.hidden);
+                if (one.contains("end"))
+                    ENDS.read(one, "end", note.end.emplace());
+                LEADERS.read(one, "leader", note.leader);
+                get(one, "beside", note.beside);
                 d.notes.add(std::move(note));
             });
             each("dimensions", [&](const json& one) {
                 Dimension dimension{vec3(one.at("from")), vec3(one.at("to")), vec3(one.at("offset")), {}, optionalIndex(one, "layer", counts.layers, 0)};
                 get(one, "text", dimension.text);
                 DIMENSIONS.read(one, "kind", dimension.kind);
+                WHERES.read(one, "textAt", dimension.where);
                 get(one, "hidden", dimension.hidden);
                 d.dimensions.add(std::move(dimension));
             });

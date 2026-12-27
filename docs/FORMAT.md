@@ -49,9 +49,11 @@ mesh with the face stays whole; whoever shows it computes the opening. A definit
 - `instances`: `definition`, `at`, `name`, `material` (for faces without one), `layer`, `hidden`, `locked`, `castsShadows`, `receivesShadows`, `glued` (it sticks to the face it lies on). `at` has 12 numbers: the images of the
   x, y and z axes and of the origin.
 - `guides`: `point`, and for a line `direction`; guides, texts, dimensions and sections can be `hidden`, too
-- `texts`: `text` with `anchor` and `offset`, or with `place` on the screen, from 0 to 1; `layer`
+- `texts`: `text` with `anchor` and `offset`, or with `place` on the screen, from 0 to 1; `layer`; `end` of the line if it is not that of `notation`;
+  `leader`: `"view"` if the text stays `beside` the anchor as it is seen, by so many pixels right and down, or `"none"` if there is no line
 - `dimensions`: `from`, `to`, `offset` of the line from the measured points, `text` instead of the length (`<>` in it stands for the length), `layer`, and `kind`
-  (`"radius"`, `"diameter"`) for one of a circle or an arc: `to` is on the circle, `from` its center or the point opposite, `offset` leads from `to` to the text
+  (`"radius"`, `"diameter"`) for one of a circle or an arc: `to` is on the circle, `from` its center or the point opposite, `offset` leads from `to` to the text;
+  `textAt` (`"start"`, `"end"`) if the text of a straight one is beyond an end of the line
 - `sections`: `normal` (what is on its side is cut away), `center`, `size`, `name`, `active`, `layer`
 
 A placement is six numbers `[a, b, c, d, e, f]` that take a point (u, v) of the face's plane, in millimetres from the origin, to

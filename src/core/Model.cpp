@@ -136,6 +136,28 @@ namespace sketch
         }
     }
 
+    std::set<Id> Model::usedLayers() const
+    {
+        std::set<Id> used{0, activeLayer};
+        for (const Id id : definitions.ids())
+        {
+            const Definition& d = definition(id);
+            for (const Id f : d.mesh.faces.ids())
+                used.insert(d.mesh.faces[f].look.layer);
+            for (const Id e : d.mesh.edges.ids())
+                used.insert(d.mesh.edges[e].layer);
+            for (const Id i : d.instances.ids())
+                used.insert(d.instances[i].layer);
+            for (const Id n : d.notes.ids())
+                used.insert(d.notes[n].layer);
+            for (const Id n : d.dimensions.ids())
+                used.insert(d.dimensions[n].layer);
+            for (const Id n : d.sections.ids())
+                used.insert(d.sections[n].layer);
+        }
+        return used;
+    }
+
     int Model::purge(bool components, bool someMaterials, bool someLayers)
     {
         int count = 0;
@@ -156,31 +178,16 @@ namespace sketch
                     ++count;
                 }
         }
-        std::set<Id> usedMaterials, usedLayers{0, activeLayer};
+        std::set<Id> usedMaterials;
         for (const Id id : definitions.ids())
         {
             const Definition& d = definition(id);
             for (const Id f : d.mesh.faces.ids())
-            {
                 usedMaterials.insert({d.mesh.faces[f].look.front, d.mesh.faces[f].look.back});
-                usedLayers.insert(d.mesh.faces[f].look.layer);
-            }
             for (const Id e : d.mesh.edges.ids())
-            {
                 usedMaterials.insert(d.mesh.edges[e].material);
-                usedLayers.insert(d.mesh.edges[e].layer);
-            }
             for (const Id i : d.instances.ids())
-            {
                 usedMaterials.insert(d.instances[i].material);
-                usedLayers.insert(d.instances[i].layer);
-            }
-            for (const Id n : d.notes.ids())
-                usedLayers.insert(d.notes[n].layer);
-            for (const Id n : d.dimensions.ids())
-                usedLayers.insert(d.dimensions[n].layer);
-            for (const Id n : d.sections.ids())
-                usedLayers.insert(d.sections[n].layer);
         }
         if (someMaterials)
         {
@@ -209,8 +216,8 @@ namespace sketch
             std::erase_if(textures, [&](const auto& item) { return !pictures.contains(item.first); });
         }
         if (someLayers)
-            for (const Id l : layers.ids().list())
-                if (!usedLayers.contains(l))
+            for (const std::set<Id> used = usedLayers(); const Id l : layers.ids().list())
+                if (!used.contains(l))
                 {
                     layers.remove(l);
                     // The index may be given to another layer, which scenes would take for this one.

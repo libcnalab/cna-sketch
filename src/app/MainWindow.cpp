@@ -619,6 +619,49 @@ namespace sketch::app
             separate();
             add("Edit Text", [this, one = *selection.begin()] { editor_.writeAgain(one); });
         }
+        // Several entries of which one is what is now.
+        const auto choices = [&](const std::string& name, const std::vector<std::tuple<std::string, bool, std::function<void()>>>& items) {
+            auto sub = std::make_shared<Menu>(name);
+            for (const auto& [text, chosen, action] : items)
+            {
+                auto entry = std::make_shared<CheckMenuItem>(text);
+                entry->setSelected(chosen);
+                entry->setOnAction(action);
+                sub->getItems().add(entry);
+            }
+            menu->getItems().add(sub);
+        };
+        if (const auto notes = document.selected(Entity::Kind::Note); !notes.empty() && notes.size() == selection.size() && std::ranges::none_of(notes, [&](Id n) { return content.notes[n].onScreen; }))
+        {
+            if (notes.size() > 1)
+                separate();
+            const Note first = content.notes[*notes.begin()];
+            const auto ending = [&](const char* text, std::optional<Notation::End> end) {
+                return std::tuple(std::string(text), first.end == end, std::function<void()>(command([notes, end](Document& d) {
+                                      commands::change(d, "Arrow", [&](Model&) {
+                                          for (const Id n : notes)
+                                              d.active().notes[n].end = end;
+                                      });
+                                  })));
+            };
+            choices("Arrow", {ending("As in Model Info", std::nullopt), ending("None", Notation::End::None), ending("Slash", Notation::End::Slash), ending("Dot", Notation::End::Dot), ending("Closed Arrow", Notation::End::Arrow), ending("Open Arrow", Notation::End::OpenArrow)});
+            const auto leading = [&](const char* text, Note::Leader leader) { return std::tuple(std::string(text), first.leader == leader, std::function<void()>([this, leader] { editor_.setLeader(leader); })); };
+            choices("Leader", {leading("Fixed in the Model", Note::Leader::Fixed), leading("Beside, as Seen", Note::Leader::View), leading("Hidden", Note::Leader::None)});
+        }
+        if (const auto dimensions = document.selected(Entity::Kind::Dimension); !dimensions.empty() && dimensions.size() == selection.size() && std::ranges::all_of(dimensions, [&](Id n) { return content.dimensions[n].kind == Dimension::Kind::Linear; }))
+        {
+            if (dimensions.size() > 1)
+                separate();
+            const auto placed = [&](const char* text, Dimension::Where where) {
+                return std::tuple(std::string(text), content.dimensions[*dimensions.begin()].where == where, std::function<void()>(command([dimensions, where](Document& d) {
+                                      commands::change(d, "Text Position", [&](Model&) {
+                                          for (const Id n : dimensions)
+                                              d.active().dimensions[n].where = where;
+                                      });
+                                  })));
+            };
+            choices("Text Position", {placed("Outside, at the Start", Dimension::Where::Start), placed("In the Middle", Dimension::Where::Middle), placed("Outside, at the End", Dimension::Where::End)});
+        }
         if (selection.size() == 1 && selection.begin()->kind == Entity::Kind::Dimension && content.dimensions[selection.begin()->id].kind != Dimension::Kind::Linear)
         {
             const Id id = selection.begin()->id;

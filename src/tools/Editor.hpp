@@ -102,6 +102,8 @@ namespace sketch
         void selectAll();
         /// Lets the user change a text or what stands at a dimension, where it is.
         void writeAgain(const Entity& entity);
+        /// What the lines of the selected texts do when the view turns. They stay where they are now.
+        void setLeader(Note::Leader leader);
         void selectNone();
         void copySelection();
         void cutSelection();

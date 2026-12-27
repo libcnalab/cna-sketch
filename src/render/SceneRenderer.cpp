@@ -1160,9 +1160,12 @@ namespace sketch
             for (const Id n : definition.notes.ids())
             {
                 const Note& note = definition.notes[n];
-                if (note.onScreen || length(note.offset) < TOLERANCE || !isShown(model, note))
+                const auto textEnd = textEndOf(note, place.world, projection, scale);
+                if (note.onScreen || note.leader == Note::Leader::None || !textEnd || !isShown(model, note))
                     continue;
-                const Vec3 a = place.world.point(note.anchor), text = place.world.point(note.anchor + note.offset);
+                const Vec3 a = place.world.point(note.anchor), text = *textEnd;
+                if (distance(a, text) < TOLERANCE)
+                    continue;
                 // The end at the text comes nearer to the viewer, which is not seen, so that the line does not run into
                 // the face it points at.
                 const Vec3 back = camera.perspective ? eye - text : -forward;
@@ -1171,7 +1174,8 @@ namespace sketch
                 const bool chosen = place.where == Place::Where::Active && marked.contains({Entity::Kind::Note, n});
                 const Color color = chosen ? selected : notation.textColor.value_or(inkOn(style.background));
                 loose.line(a, b, color, scale);
-                end(notation.textEnd, a, normalized(a - text), color, 3);
+                loose.line(b, b + camera.right() * (levelPartOf(note, place.world, projection, scale) * projection.pixelSize(b) * scale), color, scale);
+                end(note.end.value_or(notation.textEnd), a, normalized(a - text), color, 3);
             }
             for (const Id n : definition.dimensions.ids())
             {

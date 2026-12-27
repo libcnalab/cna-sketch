@@ -62,29 +62,6 @@ namespace sketch
         [[nodiscard]] bool isLine() const { return direction != Vec3{}; }
     };
 
-    /// A note that points at a place, or one that stands still on the screen.
-    struct Note
-    {
-        std::string text;
-        Vec3 anchor, offset; ///< the text is at anchor + offset
-        bool onScreen = false;
-        Vec2 place; ///< on the screen, from 0 to 1
-        Id layer = 0;
-        bool hidden = false;
-    };
-
-    struct Dimension
-    {
-        /// Of a round dimension b is on the circle, a in its center or opposite to b, and the offset leads from b to the text.
-        enum class Kind : std::uint8_t { Linear, Radius, Diameter };
-        Vec3 a, b, offset; ///< the line is beside the measured points by the offset
-        std::string text;  ///< instead of the length, if not empty; "<>" in it is the length
-        Id layer = 0;
-        Kind kind = Kind::Linear;
-        bool hidden = false;
-        [[nodiscard]] Vec3 center() const { return kind == Kind::Diameter ? (a + b) * 0.5 : a; }
-    };
-
     /// How the texts and dimensions of a model look.
     struct Notation
     {
@@ -96,6 +73,38 @@ namespace sketch
         std::string dimensionFont, textFont, screenFont; ///< names of families; empty: that of the program
         std::optional<Color> dimensionColor, textColor, screenColor; ///< none: what is seen best before the background
         friend bool operator==(const Notation&, const Notation&) = default;
+    };
+
+    /// A note that points at a place, or one that stands still on the screen.
+    struct Note
+    {
+        std::string text;
+        Vec3 anchor, offset; ///< the text is at anchor + offset
+        bool onScreen = false;
+        Vec2 place; ///< on the screen, from 0 to 1
+        Id layer = 0;
+        bool hidden = false;
+        std::optional<Notation::End> end = {}; ///< of the line; none: as usual in the model
+        /// What the line does when the view turns: its text stays at its place in the model, or beside the anchor as it is
+        /// seen; or there is no line, and the text stays in the model.
+        enum class Leader : std::uint8_t { Fixed, View, None };
+        Leader leader = Leader::Fixed;
+        Vec2 beside = {}; ///< for View: from the anchor to the text, in pixels
+    };
+
+    struct Dimension
+    {
+        /// Of a round dimension b is on the circle, a in its center or opposite to b, and the offset leads from b to the text.
+        enum class Kind : std::uint8_t { Linear, Radius, Diameter };
+        Vec3 a, b, offset; ///< the line is beside the measured points by the offset
+        std::string text;  ///< instead of the length, if not empty; "<>" in it is the length
+        Id layer = 0;
+        Kind kind = Kind::Linear;
+        bool hidden = false;
+        /// Where the text of a linear one is: in the middle of the line, or beyond one of its ends.
+        enum class Where : std::uint8_t { Middle, Start, End };
+        Where where = Where::Middle;
+        [[nodiscard]] Vec3 center() const { return kind == Kind::Diameter ? (a + b) * 0.5 : a; }
     };
 
     struct Section
@@ -259,6 +268,8 @@ namespace sketch
         [[nodiscard]] Id findMaterial(const std::string& name) const;
         /// Removes the contents of groups that are not there any more.
         void dropUnusedGroups();
+        /// Those that something is on, and the active one.
+        [[nodiscard]] std::set<Id> usedLayers() const;
         /// Removes definitions, materials and textures that nothing uses. @return how many
         int purge(bool components, bool someMaterials, bool someLayers);
     };

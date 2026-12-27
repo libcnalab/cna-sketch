@@ -53,7 +53,9 @@ namespace sketch::commands
             for (const Id n : d.dimensions.ids())
             {
                 Dimension& one = d.dimensions[n];
-                one = {by.point(one.a), by.point(one.b), by.vector(one.offset), one.text, one.layer};
+                one.a = by.point(one.a);
+                one.b = by.point(one.b);
+                one.offset = by.vector(one.offset);
             }
             for (const Id s : d.sections.ids())
             {

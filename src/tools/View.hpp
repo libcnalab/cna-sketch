@@ -155,6 +155,11 @@ namespace sketch
     [[nodiscard]] Vec2 labelSize(const std::string& text, double height = 13, const std::string& font = "");
     /// Whoever can draw letters says how wide a line of them is; until then it is guessed.
     void measureLinesWith(std::function<double(const std::string& line, double height, const std::string& font)> measure);
+    /// Where the line of a text ends, in the model. @param scale pixels of the projection for one of the user interface
+    [[nodiscard]] std::optional<Vec3> textEndOf(const Note& note, const Transform& world, const Projection& projection, double scale = 1);
+    /// The last part of that line is level: so long it is, in pixels, to the right or, below 0, to the left.
+    inline constexpr double LEVEL_PART = 14;
+    [[nodiscard]] double levelPartOf(const Note& note, const Transform& world, const Projection& projection, double scale = 1);
     [[nodiscard]] std::optional<LabelBox> labelOf(const Note& note, const Transform& world, const Projection& projection, const Notation& notation);
     [[nodiscard]] std::optional<LabelBox> labelOf(const Dimension& dimension, const Transform& world, const Projection& projection, const Model& model);
     /// The line with the number, in the model.

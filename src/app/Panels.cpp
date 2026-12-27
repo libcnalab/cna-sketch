@@ -289,10 +289,22 @@ namespace sketch::app
                                                  });
                                              })}));
                 auto group = std::make_shared<ToggleGroup>();
+                const auto head = [](const char* text, double width) {
+                    auto one = std::make_shared<Label>(text);
+                    one->setMinWidth(width);
+                    one->setPrefWidth(width);
+                    one->setStyle("-fx-text-fill: #666666; -fx-font-size: 11px;");
+                    return one;
+                };
+                auto names = head("Name", 60);
+                names->setMaxWidth(1e6);
+                HBox::setHgrow(names, Priority::ALWAYS);
+                box->getChildren().add(line({head("Draw", 32), head("Visible", 40), names, head("Color", 56), head("", 58)}));
                 for (const Id l : model().layers.ids())
                 {
                     const Layer layer = model().layers[l];
                     auto active = std::make_shared<RadioButton>();
+                    active->setMinWidth(32);
                     active->setToggleGroup(group);
                     active->setSelected(l == model().activeLayer);
                     active->setTooltip(std::make_shared<Tooltip>("Draw on this layer"));
@@ -301,10 +313,11 @@ namespace sketch::app
                     HBox::setHgrow(name, Priority::ALWAYS);
                     name->setMinWidth(60);
                     auto visible = check("", layer.visible, [this, l](bool on) { edit(l, [&](Layer& to) { to.visible = on; }); });
-                    visible->setTooltip(std::make_shared<Tooltip>("Visible"));
+                    visible->setMinWidth(40);
                     visible->setDisable(l == model().activeLayer);
                     auto shade = color(layer.color, [this, l](Color c) { edit(l, [&](Layer& to) { to.color = c; }); });
                     std::static_pointer_cast<Region>(shade)->setPrefWidth(56);
+                    std::static_pointer_cast<Region>(shade)->setMinWidth(56);
                     shade->setStyle("-fx-color-label-visible: false;");
                     auto remove = button("Delete", [this, l] { application::Platform::runLater([this, l] { askRemove(l); }); });
                     remove->setDisable(l == 0);
@@ -328,6 +341,11 @@ namespace sketch::app
             {
                 if (!model().layers.has(layer))
                     return;
+                if (layer != model().activeLayer && !model().usedLayers().contains(layer))
+                {
+                    run([&] { commands::removeLayer(document(), layer, false); }); // there is nothing to ask about
+                    return;
+                }
                 const ButtonType keep("Move to " + model().layers[0].name, ButtonBar::ButtonData::YES), drop("Delete it, too", ButtonBar::ButtonData::NO);
                 Alert alert(Alert::AlertType::CONFIRMATION, "What shall happen to what is on the layer?", keep, drop, ButtonType::CANCEL);
                 alert.initOwner(&context_.stage);

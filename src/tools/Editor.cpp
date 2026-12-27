@@ -746,6 +746,28 @@ namespace sketch
         });
     }
 
+    void Editor::setLeader(Note::Leader leader)
+    {
+        tool().cancel();
+        const Projection seen = projection();
+        const Transform world = document.activeTransform();
+        commands::change(document, "Leader", [&](Model&) {
+            for (const Id n : document.selected(Entity::Kind::Note))
+            {
+                Note& note = document.active().notes[n];
+                const auto end = textEndOf(note, world, seen);
+                const auto from = seen.toPixel(world.point(note.anchor)), to = end ? seen.toPixel(*end) : std::nullopt;
+                if (note.onScreen || !from || !to)
+                    continue;
+                if (leader == Note::Leader::View)
+                    note.beside = *to - *from;
+                note.offset = world.inverse().point(*end) - note.anchor;
+                note.leader = leader;
+            }
+        });
+        changed();
+    }
+
     void Editor::selectNone()
     {
         document.clearSelection();

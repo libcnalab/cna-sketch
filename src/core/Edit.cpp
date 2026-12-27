@@ -52,6 +52,31 @@ namespace sketch
             dimension.offset = by.vector(dimension.offset);
             return dimension;
         }
+        /// Only the text goes, and the arrow stays at its place.
+        Note slid(Note note, Vec3 by)
+        {
+            note.offset += by;
+            return note;
+        }
+        /// Only the line goes, and what is measured stays.
+        Dimension slid(Dimension dimension, Vec3 by)
+        {
+            if (dimension.kind == Dimension::Kind::Linear)
+            {
+                const Vec3 along = normalized(dimension.b - dimension.a), to = dimension.offset + by;
+                dimension.offset = to - along * dot(to, along);
+                return dimension;
+            }
+            // The text goes around the circle, and the line with it.
+            const Vec3 center = dimension.center(), text = dimension.b + dimension.offset + by, way = normalized(text - center);
+            if (way == Vec3{})
+                return dimension;
+            dimension.b = center + way * distance(dimension.b, center);
+            if (dimension.kind == Dimension::Kind::Diameter)
+                dimension.a = center * 2 - dimension.b;
+            dimension.offset = text - dimension.b;
+            return dimension;
+        }
         /// The places of a list with gaps are no range for the algorithms.
         template <typename Ids, typename Test>
         bool anyOf(const Ids& ids, const Test& test)
@@ -214,6 +239,16 @@ namespace sketch
     void transformEntities(Document& document, const Selection& entities, const Transform& by)
     {
         Definition& d = document.active();
+        // Texts and dimensions by themselves are moved away from what they belong to, and still belong to it.
+        if (by == Transform::translation(by.t) && std::ranges::all_of(entities, [](const Entity& e) { return e.kind == Entity::Kind::Note || e.kind == Entity::Kind::Dimension; }))
+        {
+            for (const Entity& e : entities)
+                if (e.kind == Entity::Kind::Note && d.notes.has(e.id))
+                    d.notes[e.id] = slid(d.notes[e.id], by.t);
+                else if (e.kind == Entity::Kind::Dimension && d.dimensions.has(e.id))
+                    d.dimensions[e.id] = slid(d.dimensions[e.id], by.t);
+            return;
+        }
         Mesh& mesh = d.mesh;
         const std::set<Id> vertices = verticesOf(mesh, entities);
         if (!d.dimensions.empty() || !d.notes.empty())

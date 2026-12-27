@@ -282,6 +282,8 @@ namespace sketch
         TransformTool::cancel();
         hovered_.reset();
         turning_.reset();
+        sheet_.reset();
+        pinned_.reset();
         grips_.clear();
         under_.clear();
         over_ = NONE;
@@ -322,6 +324,13 @@ namespace sketch
             request.planeOnly = true;
             return;
         }
+        if (isRunning_ && sheet_)
+        {
+            request.plane = sheet_;
+            request.planeOnly = true;
+            request.edges = false;
+            return;
+        }
         if (!isRunning_ || !on_)
             return;
         request.plane = Plane::through(from_, *on_);
@@ -348,12 +357,56 @@ namespace sketch
             apply();
             return;
         }
+        if (pinned_)
+        {
+            const Vec2 by = pixel_ - pressed_;
+            Note& note = editor_.document.active().notes[*pinned_];
+            if (note.onScreen)
+                note.place = note.place + Vec2{by.x / editor_.size().x, by.y / editor_.size().y};
+            else
+                note.beside = note.beside + by;
+            return;
+        }
         by_ = along(snap_.point - from_);
         apply();
     }
 
+    std::optional<Plane> MoveTool::planeOf(const Entity& mark) const
+    {
+        const Definition& d = editor_.document.activeContent();
+        const Transform world = editor_.document.activeTransform();
+        const Vec3 forward = editor_.camera().forward();
+        if (mark.kind == Entity::Kind::Note)
+            return Plane::through(world.point(d.notes[mark.id].anchor + d.notes[mark.id].offset), forward);
+        if (mark.kind != Entity::Kind::Dimension)
+            return std::nullopt;
+        const Dimension& one = d.dimensions[mark.id];
+        Vec3 normal = cross(one.b - one.a, one.offset);
+        if (one.kind != Dimension::Kind::Linear)
+        {
+            normal = {};
+            for (const Id c : d.mesh.curves.ids())
+                if (same(d.mesh.curves[c].center, one.center()))
+                    normal = d.mesh.curves[c].normal;
+        }
+        normal = length(normal) > 1e-9 ? world.normal(normalized(normal)) : forward;
+        // Seen from its edge no plane says where the mouse is.
+        const Vec3 at = world.point(one.b + one.offset);
+        return std::abs(dot(normalized(normal), editor_.projection().ray(pixel_).direction)) > 0.02 ? std::optional(Plane::through(at, normal)) : std::nullopt;
+    }
+
     void MoveTool::clicked()
     {
+        if (isRunning_ && pinned_)
+        {
+            isRunning_ = false;
+            pinned_.reset();
+            releaseLock();
+            length(pixel_ - pressed_) > 0 ? editor_.document.commit() : editor_.document.abort();
+            if (!wasSelected_)
+                editor_.document.clearSelection();
+            return;
+        }
         if (isRunning_)
         {
             finish();
@@ -379,12 +432,32 @@ namespace sketch
         on_ = stickingTo(taken_);
         from_ = snap_.point;
         by_ = {};
+        sheet_.reset();
+        pinned_.reset();
+        if (taken_.size() != 1 || copies_)
+            return;
+        const Entity one = *taken_.begin();
+        if (one.kind == Entity::Kind::Note)
+            if (const Note& note = editor_.document.activeContent().notes[one.id]; note.onScreen || note.leader == Note::Leader::View)
+            {
+                pinned_ = one.id;
+                pressed_ = pixel_;
+                return;
+            }
+        sheet_ = planeOf(one);
+        const Ray ray = editor_.projection().ray(pixel_);
+        if (const auto t = sheet_ ? sheet_->hit(ray) : std::nullopt; t && *t > 0)
+            from_ = ray.at(*t);
+        else
+            sheet_.reset();
     }
 
     bool MoveTool::key(Key key, bool pressed, Modifiers modifiers)
     {
         if (key == Key::Ctrl && pressed)
         {
+            if (pinned_)
+                return false;
             toggleCopy();
             return true;
         }
@@ -415,6 +488,8 @@ namespace sketch
 
     bool MoveTool::enter(const std::string& text)
     {
+        if (pinned_)
+            return false; // it has no length
         if (turning_ || (!isRunning_ && lastTurn_))
         {
             if (!isRunning_)
