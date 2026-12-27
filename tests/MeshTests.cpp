@@ -200,6 +200,38 @@ TEST(Mesh, PullingAPieceOfTheTop)
     expectSound(mesh);
 }
 
+TEST(Mesh, PushingStopsAtTheFirstFaceInTheWay)
+{
+    const auto edgeAt = [](const Mesh& mesh, Vec3 a, Vec3 b) {
+        for (const Id e : mesh.edges.ids())
+            if (distance(lerp(mesh.position(mesh.edges[e].a), mesh.position(mesh.edges[e].b), 0.5), lerp(a, b, 0.5)) < 1e-6)
+                return e;
+        return NONE;
+    };
+    for (const double by : {30.0, -30.0}) // the upper edge of the left side goes in or out
+    {
+        Mesh mesh = box(100, 80, 50);
+        const Id edge = edgeAt(mesh, {0, 0, 50}, {0, 80, 50});
+        ASSERT_NE(edge, NONE);
+        std::map<Id, Vec3> to;
+        for (const Id v : {mesh.edges[edge].a, mesh.edges[edge].b})
+            to[v] = mesh.position(v) + Vec3{by, 0, 0};
+        mesh.moveVertices(to);
+        expectSound(mesh);
+        const auto limit = mesh.pushLimit(faceAt(mesh, {100, 40, 25}));
+        ASSERT_TRUE(limit);
+        EXPECT_NEAR(*limit, by > 0 ? 70 : 100, 1e-9);
+        const auto slope = mesh.pushLimit(faceAt(mesh, {by / 2, 40, 25}));
+        ASSERT_TRUE(slope);
+        EXPECT_EQ(*slope, 0) << "one of the faces next to it goes back below it";
+        mesh.pushPull(faceAt(mesh, {100, 40, 25}), -*limit);
+        EXPECT_NEAR(mesh.volume(), 30 * 50 / 2 * 80, 1e-6);
+        EXPECT_EQ(mesh.faces.size(), 5U);
+        EXPECT_TRUE(mesh.isSolid());
+        expectSound(mesh);
+    }
+}
+
 TEST(Mesh, PushingAPocketAndThroughTheBody)
 {
     Mesh mesh = box(100, 100, 30);

@@ -14,7 +14,7 @@ SketchUp 8; the lists below say what is missing.
 
 ## How it was tested
 
-- 258 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
+- 260 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
 - By eye, in a private X server with software OpenGL (`tools/run_in_window.sh`): drawing and typed dimensions, most tools, all panels, styles,
   shadows, fog, sections, scenes and their animation, components, opening and saving.
 - By eye, for Materials, Components and Styles: choosing and applying from the library, the color wheel, tinted textures, opacity, both ways of
@@ -37,6 +37,7 @@ SketchUp 8; the lists below say what is missing.
 - By eye: Layers: adding, choosing and deleting an empty one, the menu. Not tried: Sort by Name, Purge.
 - By eye: Shadows: the time from sunrise to sunset, the date, the night, a low sun (no hidden edges shine through), the brightness of faces and of shadows as measured. Not tried: choosing a time zone, Light and Dark in the window, a parallel projection with a low sun.
 - By eye: Entity Info with the material of faces, edges, components and of several things, chosen from a list; a box that is neither on nor off. Not tried: painting a component from there.
+- By eye and by tests: pushing a face stops at the first face in its way, a sloped one, too; a face beside which another goes back below it cannot be pushed in.
 - By eye: the grips of Scale, of which those behind the model are hidden.
 - By eye: Move takes a corner of a box by itself, an edge, and a circle at its quarter. Only by tests: the end and the middle of an arc. Not tried: the corners of a polygon.
 - Speed is measured with `tools/measure_speed.cpp` (target `measure_speed`). With 19600 loose boxes in one mesh a line takes 0.16 s, each movement of Push/Pull 0.06 s; drawing the view is not measured.

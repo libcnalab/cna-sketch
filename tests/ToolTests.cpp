@@ -157,6 +157,31 @@ TEST(Tools, PushingThrough)
     EXPECT_NEAR(hand.mesh().volume(), 400000 - 30 * 20 * 50, 1e-3);
 }
 
+TEST(Tools, ASlopedFaceIsNotPushedOutOfItsBody)
+{
+    Hand hand;
+    hand.box(100, 80, 50);
+    hand.use(ToolKind::Move);
+    hand.click({100, 40, 50});
+    hand.move({80, 40, 50});
+    EXPECT_TRUE(hand.type("30"));
+    const double before = hand.mesh().volume();
+    EXPECT_NEAR(before, (100 + 70) / 2.0 * 50 * 80, 1e-3);
+    hand.use(ToolKind::PushPull);
+    hand.click({85, 40, 25});
+    hand.move({60, 40, 10});
+    hand.messages.clear();
+    EXPECT_TRUE(hand.type("10"));
+    EXPECT_FALSE(hand.messages.empty()) << "told that it cannot go there";
+    EXPECT_NEAR(hand.mesh().volume(), before, 1e-3);
+    // Outwards it goes.
+    hand.click({85, 40, 25});
+    hand.move({110, 40, 40});
+    EXPECT_TRUE(hand.type("10"));
+    EXPECT_NEAR(hand.mesh().volume(), before + std::hypot(30, 50) * 80 * 10, 1e-3);
+    EXPECT_TRUE(hand.mesh().isSolid());
+}
+
 TEST(Tools, Selecting)
 {
     Hand hand;

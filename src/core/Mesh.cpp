@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "core/Mesh.hpp"
 
+#include <array>
+#include <cmath>
 #include <functional>
 #include <numeric>
 #include <ranges>
@@ -1150,27 +1152,83 @@ namespace sketch
         for (const Id e : faceEdges(face))
             if (edges[e].faces.size() < 2)
                 return std::nullopt; // not a part of a body
-        // From the middle of every triangle, and from near its corners.
-        std::vector<Vec3> samples;
-        const auto corners = triangles(face);
-        for (std::size_t i = 0; i + 2 < corners.size(); i += 3)
+        // What of the other faces lies behind this one, seen along its normal? The nearest of it stops the push, be it the other
+        // side or a sloped face next to this one.
+        const Vec3 right = anyPerpendicular(f.plane.normal), up = cross(f.plane.normal, right), origin = position(f.outer[0]);
+        const auto flat = [&](Vec3 p) { return Vec3{dot(p - origin, right), dot(p - origin, up), -f.plane.distance(p)}; }; // z: how deep
+        struct Piece
         {
-            const Vec3 middle = (corners[i] + corners[i + 1] + corners[i + 2]) / 3;
-            samples.push_back(middle);
-            for (std::size_t k = 0; k < 3; ++k)
-                samples.push_back(lerp(corners[i + k], middle, 0.01));
-        }
+            std::array<Vec3, 3> corners;
+            Vec2 low, high;
+        };
+        const auto piecesOf = [&](Id g) {
+            std::vector<Piece> pieces;
+            const auto corners = triangles(g);
+            for (std::size_t i = 0; i + 2 < corners.size(); i += 3)
+            {
+                Piece one{{flat(corners[i]), flat(corners[i + 1]), flat(corners[i + 2])}, {}, {}};
+                const auto [x0, x1] = std::minmax({one.corners[0].x, one.corners[1].x, one.corners[2].x});
+                const auto [y0, y1] = std::minmax({one.corners[0].y, one.corners[1].y, one.corners[2].y});
+                one.low = {x0, y0};
+                one.high = {x1, y1};
+                const auto& c = one.corners;
+                const double turn = (c[1].x - c[0].x) * (c[2].y - c[0].y) - (c[1].y - c[0].y) * (c[2].x - c[0].x);
+                if (turn < 0)
+                    std::swap(one.corners[1], one.corners[2]);
+                if (turn != 0)
+                    pieces.push_back(one);
+            }
+            return pieces;
+        };
+        const std::vector<Piece> here = piecesOf(face);
+        // What is left of a polygon where a linear function is not negative.
+        const auto cut = [](std::vector<Vec3>& polygon, const auto& value) {
+            std::vector<Vec3> left;
+            for (std::size_t i = 0; i < polygon.size(); ++i)
+            {
+                const Vec3 a = polygon[i], b = polygon[(i + 1) % polygon.size()];
+                const double atA = value(a), atB = value(b);
+                if (atA >= 0)
+                    left.push_back(a);
+                if ((atA < 0) != (atB < 0))
+                    left.push_back(lerp(a, b, atA / (atA - atB)));
+            }
+            polygon = std::move(left);
+        };
         std::optional<double> limit;
         for (const Id g : faces.ids())
         {
             const Face& other = faces[g];
-            if (g == face || dot(other.plane.normal, f.plane.normal) > -1 + 1e-9)
+            if (g == face || dot(other.plane.normal, f.plane.normal) > -1e-6)
+                continue; // it does not end the body in this direction
+            if (limit && std::ranges::all_of(other.outer, [&](Id v) { return -f.plane.distance(position(v)) >= *limit; }))
                 continue;
-            const double depth = -f.plane.distance(position(other.outer[0]));
-            if (depth <= TOLERANCE || (limit && depth >= *limit))
-                continue;
-            if (std::ranges::any_of(samples, [&](Vec3 p) { return faceContains(g, p - f.plane.normal * depth); }))
-                limit = depth;
+            for (const Piece& there : piecesOf(g))
+                for (const Piece& one : here)
+                {
+                    if (there.high.x <= one.low.x + TOLERANCE || there.high.y <= one.low.y + TOLERANCE || there.low.x >= one.high.x - TOLERANCE || there.low.y >= one.high.y - TOLERANCE)
+                        continue;
+                    const auto common = [&](double within) {
+                        std::vector<Vec3> polygon(there.corners.begin(), there.corners.end());
+                        for (std::size_t k = 0; k < 3 && !polygon.empty(); ++k)
+                        {
+                            const Vec3 a = one.corners[k], b = one.corners[(k + 1) % 3];
+                            const double side = std::hypot(b.x - a.x, b.y - a.y);
+                            cut(polygon, [&](Vec3 p) { return ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) / side - within; });
+                        }
+                        cut(polygon, [](Vec3 p) { return p.z; });
+                        return polygon;
+                    };
+                    // What only touches the border is not in the way.
+                    if (common(2 * TOLERANCE).size() < 3)
+                        continue;
+                    const auto polygon = common(0);
+                    if (polygon.empty())
+                        continue;
+                    const double depth = std::ranges::min(polygon, {}, &Vec3::z).z;
+                    if (!limit || depth < *limit)
+                        limit = depth <= TOLERANCE ? 0 : depth;
+                }
         }
         return limit;
     }

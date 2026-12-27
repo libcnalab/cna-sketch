@@ -33,7 +33,8 @@ namespace sketch
         by_ = length(pixel_ - pressed_) < 3 && !hasMoved_ ? 0 : rounded(dot(snap_.point - from_, direction_));
         hasMoved_ = hasMoved_ || length(pixel_ - pressed_) >= 3;
         // Pushing cannot go farther than the other side; near it, the other side is meant.
-        if (limit_ && !keepStart_ && by_ < -*limit_ + 4 * editor_.projection().pixelSize(snap_.point))
+        const double near = 4 * editor_.projection().pixelSize(snap_.point);
+        if (limit_ && !keepStart_ && by_ < -*limit_ + (*limit_ > 2 * near ? near : 0))
         {
             by_ = -*limit_;
             limited_ = true;
@@ -140,12 +141,12 @@ namespace sketch
         else
             editor_.document.restart();
         // The number goes the way the face is being moved; without one, towards the viewer.
-        const bool inwards = by_ != 0 ? by_ < 0 : dot(direction_, editor_.camera().forward()) > 0;
+        const bool inwards = by_ != 0 ? by_ < 0 : limited_ || dot(direction_, editor_.camera().forward()) > 0;
         by_ = inwards ? -*value : *value;
         if (limit_ && !keepStart_ && by_ < -*limit_)
         {
             by_ = -*limit_;
-            editor_.tell("Limited to " + formatLength(*limit_, editor_.units()) + ", where the other side is.");
+            editor_.tell(*limit_ > 0 ? "Limited to " + formatLength(*limit_, editor_.units()) + ", where another face is." : "This face cannot be pushed in: a face next to it goes back below it.");
         }
         preview();
         finish();
@@ -193,7 +194,7 @@ namespace sketch
                 overlay.tip = Overlay::Label{{pixel_.x + 18, pixel_.y + 20}, snap_.tip};
             }
             if (limited_)
-                overlay.tip = Overlay::Label{{pixel_.x + 18, pixel_.y + 20}, "Offset limited to " + formatLength(-by_, editor_.units())};
+                overlay.tip = Overlay::Label{{pixel_.x + 18, pixel_.y + 20}, "Offset limited to " + formatLength(std::abs(by_), editor_.units())};
             return;
         }
         if (hovered_ != NONE)

@@ -285,7 +285,8 @@ namespace sketch
         /// @param soft for every point of the path whether the surface is smooth there
         /// @return what is in the way, for the user; empty when it is done
         std::string sweep(Id face, std::vector<Vec3> path, bool closed, std::vector<char> soft);
-        /// How far a face can be pushed inwards until it meets the other side of its body.
+        /// How far a face can be pushed inwards until it meets another face of its body, be it the other side or a sloped one. It is
+        /// 0 if a face next to it goes back below it.
         [[nodiscard]] std::optional<double> pushLimit(Id face) const;
 
         /// Moves vertices and mends what is around: edges that have become points go, points that have become one are
