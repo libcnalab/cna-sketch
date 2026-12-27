@@ -75,7 +75,7 @@ namespace sketch::app
         class EntityInfo final : public Panel
         {
         public:
-            explicit EntityInfo(Context& context) : Panel(context, "Entity Info", 270, 320) {}
+            explicit EntityInfo(Context& context) : Panel(context, "Entity Info", 270, 340) {}
 
         protected:
             std::string state() const override { return std::to_string(document().revision()) + "/" + std::to_string(document().selectionRevision()); }
@@ -87,7 +87,7 @@ namespace sketch::app
                 const Units& units = model().units;
                 if (selection.empty())
                 {
-                    box->getChildren().add(note("Nothing is selected."));
+                    box->getChildren().add(heading("No Selection"));
                     return box;
                 }
                 const auto edges = document().selected(Entity::Kind::Edge), faces = document().selected(Entity::Kind::Face), instances = document().selected(Entity::Kind::Instance);
@@ -201,19 +201,72 @@ namespace sketch::app
                     for (const Id f : faces)
                         area += areaOf(model(), d, f);
                     box->getChildren().add(row("Area", std::make_shared<Label>(formatArea(area, units))));
-                    const auto side = [&](const char* label, bool back) {
-                        const FaceLook& look = d.mesh.faces[*faces.begin()].look;
-                        const Id m = back ? look.back : look.front;
-                        const Material shown = model().materials.has(m) ? model().materials[m] : Material{"Default", back ? model().style.back : model().style.front, "", 0, 0};
-                        auto paint = button(shown.name, [this, back] { run([&] { commands::paint(document(), document().selection(), model().materials.has(context_.editor.paint) ? context_.editor.paint : NONE, back); }); });
+                }
+                // What it is painted with. Of faces alone both sides are told, of anything else what is seen from in front.
+                const auto paintedWith = [&](const Entity& e, bool back) -> std::optional<Id> {
+                    switch (e.kind)
+                    {
+                    case Entity::Kind::Edge: return d.mesh.edges[e.id].material;
+                    case Entity::Kind::Face: return back ? d.mesh.faces[e.id].look.back : d.mesh.faces[e.id].look.front;
+                    case Entity::Kind::Instance: return d.instances[e.id].material;
+                    default: return std::nullopt;
+                    }
+                };
+                const auto side = [&](const char* label, bool back) {
+                    std::optional<Id> one;
+                    bool several = false;
+                    for (const Entity& e : selection)
+                        if (const auto with = paintedWith(e, back))
+                        {
+                            const Id known = model().materials.has(*with) ? *with : NONE;
+                            several = several || (one && *one != known);
+                            one = known;
+                        }
+                    if (!one)
+                        return;
+                    const Material usual{"Default", faces.empty() ? model().style.edge : back ? model().style.back : model().style.front, "", 0, 0};
+                    const Material shown = several ? Material{"Several", {200, 200, 200, 255}, "", 0, 0} : *one == NONE ? usual : model().materials[*one];
+                    auto paint = button(shown.name, {});
+                    if (!several && (*one != NONE || instances.empty()))
                         paint->setGraphic(swatch(shown, pictureOf(model(), shown), 16));
-                        paint->setTooltip(std::make_shared<Tooltip>("Click to paint with the material that is chosen in Materials"));
-                        box->getChildren().add(row(label, paint));
-                    };
+                    paint->setTooltip(std::make_shared<Tooltip>("Choose another material"));
+                    paint->setOnAction([this, usual, back, at = paint.get()] {
+                        menu_ = std::make_shared<ContextMenu>();
+                        const auto offer = [&](const std::string& name, Id id) {
+                            add(*menu_, name, [this, id, back] { run([&] { commands::paint(document(), document().selection(), model().materials.has(id) ? id : NONE, back); }); });
+                            const Material& it = id == NONE ? usual : model().materials[id];
+                            menu_->getItems().get(menu_->getItems().size() - 1)->setGraphic(swatch(it, pictureOf(model(), it), 16));
+                        };
+                        offer("Default", NONE);
+                        std::vector<Id> all = model().materials.ids().list();
+                        std::ranges::stable_sort(all, {}, [&](Id m) { return small(model().materials[m].name); });
+                        if (const Id brush = context_.editor.paint; model().materials.has(brush))
+                        {
+                            offer(model().materials[brush].name + " (chosen in Materials)", brush);
+                            std::erase(all, brush);
+                        }
+                        if (!all.empty())
+                            menu_->getItems().add(std::make_shared<SeparatorMenuItem>());
+                        for (const Id m : all)
+                            offer(model().materials[m].name, m);
+                        menu_->show(*at, geometry::Side::BOTTOM, 0, 0);
+                    });
+                    box->getChildren().add(row(label, paint));
+                };
+                if (faces.size() == selection.size())
+                {
                     side("Front", false);
                     side("Back", true);
                 }
-                const auto flag = [&](const std::string& text, bool value, auto set) { box->getChildren().add(check(text, value, [this, set](bool on) { run([&] { set(on); }); })); };
+                else
+                    side("Material", false);
+                // A box is neither on nor off if some of it is and some is not.
+                const auto flag = [&](const std::string& text, bool value, auto set, bool mixed = false) {
+                    auto one = check(text, value, [this, set](bool on) { run([&] { set(on); }); });
+                    one->setIndeterminate(mixed);
+                    box->getChildren().add(one);
+                };
+                const auto differs = [](const auto& all, const auto& of) { return !all.empty() && std::ranges::any_of(all, [&](const auto& e) { return of(e) != of(*all.begin()); }); };
                 const auto isHidden = [&](const Entity& e) -> bool {
                     switch (e.kind)
                     {
@@ -235,7 +288,7 @@ namespace sketch::app
                         box->getChildren().add(row("Length", std::make_shared<Label>(formatLength(distance(d.dimensions[first.id].a, d.dimensions[first.id].b), units))));
                     box->getChildren().add(row("Text", button(note || !d.dimensions[first.id].text.empty() ? "Edit" : "Write Instead", [this, first] { context_.editor.writeAgain(first); })));
                 }
-                flag("Hidden", isHidden(first), [this](bool on) { commands::setHidden(document(), on); });
+                flag("Hidden", isHidden(first), [this](bool on) { commands::setHidden(document(), on); }, differs(selection, isHidden));
                 if (!instances.empty() || !faces.empty())
                 {
                     const bool ofFace = instances.empty();
@@ -244,7 +297,7 @@ namespace sketch::app
                     flag("Receives shadows", ofFace ? look.receivesShadows : d.instances[*instances.begin()].receivesShadows, [this](bool on) { commands::setReceivesShadows(document(), on); });
                 }
                 if (!instances.empty())
-                    flag("Locked", d.instances[*instances.begin()].locked, [this](bool on) { commands::setLocked(document(), on); });
+                    flag("Locked", d.instances[*instances.begin()].locked, [this](bool on) { commands::setLocked(document(), on); }, differs(instances, [&](Id i) { return d.instances[i].locked; }));
                 if (!edges.empty())
                 {
                     const auto set = [this](bool Edge::*member, const char* name) {
@@ -256,8 +309,8 @@ namespace sketch::app
                             document().commit();
                         };
                     };
-                    flag("Soft", d.mesh.edges[*edges.begin()].soft, set(&Edge::soft, "Soften"));
-                    flag("Smooth", d.mesh.edges[*edges.begin()].smooth, set(&Edge::smooth, "Smooth"));
+                    flag("Soft", d.mesh.edges[*edges.begin()].soft, set(&Edge::soft, "Soften"), differs(edges, [&](Id e) { return d.mesh.edges[e].soft; }));
+                    flag("Smooth", d.mesh.edges[*edges.begin()].smooth, set(&Edge::smooth, "Smooth"), differs(edges, [&](Id e) { return d.mesh.edges[e].smooth; }));
                 }
                 if (selection.size() == 1 && first.kind == Entity::Kind::Section)
                     flag("Active", d.sections[first.id].active, [this, id = first.id](bool on) { commands::activateSection(document(), on ? id : NONE); });

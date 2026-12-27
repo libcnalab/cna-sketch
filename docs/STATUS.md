@@ -36,6 +36,7 @@ SketchUp 8; the lists below say what is missing.
 - By eye: Scenes with its row of icons, going to a scene with a double-click, three of the four ways of listing and the menu; the Outliner with its icons. Not tried: Large Pictures, hiding the details, Update the Picture, Sort by Name, a group in the Outliner.
 - By eye: Layers: adding, choosing and deleting an empty one, the menu. Not tried: Sort by Name, Purge.
 - By eye: Shadows: the time from sunrise to sunset, the date, the night, a low sun (no hidden edges shine through), the brightness of faces and of shadows as measured. Not tried: choosing a time zone, Light and Dark in the window, a parallel projection with a low sun.
+- By eye: Entity Info with the material of faces, edges, components and of several things, chosen from a list; a box that is neither on nor off. Not tried: painting a component from there.
 - By eye: the grips of Scale, of which those behind the model are hidden.
 - By eye: Move takes a corner of a box by itself, an edge, and a circle at its quarter. Only by tests: the end and the middle of an arc. Not tried: the corners of a polygon.
 - Speed is measured with `tools/measure_speed.cpp` (target `measure_speed`). With 19600 loose boxes in one mesh a line takes 0.16 s, each movement of Push/Pull 0.06 s; drawing the view is not measured.
