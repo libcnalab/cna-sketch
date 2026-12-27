@@ -20,7 +20,7 @@ The JSON is UTF-8. Lengths are millimetres, whatever units the user sees; z poin
 |---|---|
 | `title`, `description` | |
 | `units` | what the user sees: `length` (`"mm"`, `"cm"`, `"m"`, `"in"`, `"ft"`, `"ft-in"`), `decimals` (for feet and inches: the fraction as a power of 1/2), `angleDecimals`, `lengthStep` (what is drawn by hand has multiples of it as lengths; usually 0: any), `angleStep` (degrees that catch when turning by hand, usually 15), `showsUnit` (usually true) |
-| `notation` | how texts and dimensions look: `dimensionEnd` and `textEnd` (`"none"`, `"slash"`, `"dot"`, `"arrow"`, `"openArrow"`), `place` of the numbers (`"level"` as the screen, or along the line `"above"`, `"within"` or `"beyond"` it), `dimensionSize`, `textSize`, `screenSize` in pixels, `dimensionColor`, `textColor`, `screenColor`, `dimensionFont`, `textFont`, `screenFont` (names of families; without one, that of the program) |
+| `notation` | how texts and dimensions look: `dimensionEnd` and `textEnd` (`"none"`, `"slash"`, `"dot"`, `"arrow"`, `"openArrow"`), `place` of the numbers (`"level"` as the screen, or along the line `"above"`, `"within"` or `"beyond"` it), `dimensionSize`, `textSize`, `screenSize` in pixels, `dimensionColor`, `textColor`, `screenColor`, `dimensionFont`, `textFont`, `screenFont` (names of families; without one, that of the program); dimensions whose line looks shorter than `shortest` pixels or is seen at less than `flattest` degrees are not shown |
 | `camera` | `eye`, `target`, `up`, `perspective`, and `fieldOfView` in degrees or, without perspective, the `height` that is seen. With two-point perspective `shift`: how far the middle of the picture is above the horizon, in heights of the picture; programs that do not know it show the same place with a level view |
 | `style`, `shadows`, `fog` | see below |
 | `styles`, `activeStyle` | the styles of the model: `name`, `description`, `style`; and the index of the one that `style` began as |
@@ -53,7 +53,8 @@ mesh with the face stays whole; whoever shows it computes the opening. A definit
   `leader`: `"view"` if the text stays `beside` the anchor as it is seen, by so many pixels right and down, or `"none"` if there is no line
 - `dimensions`: `from`, `to`, `offset` of the line from the measured points, `text` instead of the length (`<>` in it stands for the length), `layer`, and `kind`
   (`"radius"`, `"diameter"`) for one of a circle or an arc: `to` is on the circle, `from` its center or the point opposite, `offset` leads from `to` to the text;
-  `textAt` (`"start"`, `"end"`) if the text of a straight one is beyond an end of the line
+  `textAt` (`"start"`, `"end"`) if the text of a straight one is beyond an end of the line; `end` and `place` if they are not those of `notation`
+- texts and dimensions can have a `font`, `size` and `color` of their own instead of those of `notation`
 - `sections`: `normal` (what is on its side is cut away), `center`, `size`, `name`, `active`, `layer`
 
 A placement is six numbers `[a, b, c, d, e, f]` that take a point (u, v) of the face's plane, in millimetres from the origin, to

@@ -69,6 +69,12 @@ namespace sketch::commands
     void makeUnique(Document& document);
     [[nodiscard]] bool canMakeUnique(const Document& document);
     void setLocked(Document& document, bool locked);
+    /// @name How the selected texts and dimensions look; what is not set is as usual in the model
+    /// @{
+    void changeWriting(Document& document, const std::function<void(OwnWriting&)>& change);
+    void setEnds(Document& document, std::optional<Notation::End> end);
+    void setPlace(Document& document, std::optional<Notation::Place> place);
+    /// @}
     /// Names one group or component of the open group.
     void renameInstance(Document& document, Id instance, const std::string& name);
     void rename(Document& document, Id definition, const std::string& name, const std::string& description);

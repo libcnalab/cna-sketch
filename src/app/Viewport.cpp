@@ -371,11 +371,11 @@ namespace sketch::app
             for (const Id n : d.notes.ids())
                 if (isShown(model, d.notes[n]))
                     if (const auto box = labelOf(d.notes[n], place.world, projection, model.notation))
-                        all.push_back({*box, d.notes[n].text, active && editor_.document.isSelected({Entity::Kind::Note, n}), d.notes[n].onScreen ? model.notation.screenSize : model.notation.textSize, d.notes[n].onScreen ? model.notation.screenColor : model.notation.textColor, d.notes[n].onScreen ? model.notation.screenFont : model.notation.textFont});
+                        all.push_back({*box, d.notes[n].text, active && editor_.document.isSelected({Entity::Kind::Note, n}), d.notes[n].writing(model.notation)});
             for (const Id n : d.dimensions.ids())
                 if (isShown(model, d.dimensions[n]))
                     if (const auto box = labelOf(d.dimensions[n], place.world, projection, model))
-                        all.push_back({*box, textOf(d.dimensions[n], place.world, model.units), active && editor_.document.isSelected({Entity::Kind::Dimension, n}), model.notation.dimensionSize, model.notation.dimensionColor, model.notation.dimensionFont});
+                        all.push_back({*box, textOf(d.dimensions[n], place.world, model.units), active && editor_.document.isSelected({Entity::Kind::Dimension, n}), d.dimensions[n].writing(model.notation)});
         });
         return all;
     }
@@ -386,7 +386,7 @@ namespace sketch::app
         for (const Label& label : all)
         {
             g.save();
-            g.setFont(fontOf(label.font, label.size));
+            g.setFont(fontOf(label.writing.font, label.writing.size));
             if (label.box.angle != 0)
             {
                 const Vec2 middle = label.box.middle();
@@ -394,8 +394,8 @@ namespace sketch::app
                 g.rotate(label.box.angle * 180 / std::numbers::pi);
                 g.translate(-middle.x, -middle.y);
             }
-            const double line = std::round(label.size * 17.0 / 13);
-            g.setFill(label.selected && withSelection ? paint::Color::rgb(30, 90, 240) : toUi(label.color.value_or(inkOn(editor_.document.model().style.background))));
+            const double line = std::round(label.writing.size * 17.0 / 13);
+            g.setFill(label.selected && withSelection ? paint::Color::rgb(30, 90, 240) : toUi(label.writing.color.value_or(inkOn(editor_.document.model().style.background))));
             double y = label.box.at.y + 1 + line / 2;
             std::size_t from = 0;
             while (from <= label.text.size())

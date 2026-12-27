@@ -115,6 +115,27 @@ namespace sketch::file
         constexpr Names<Note::Leader, 3> LEADERS{{"fixed", "view", "none"}};
         constexpr Names<Dimension::Kind, 3> DIMENSIONS{{"linear", "radius", "diameter"}};
         constexpr Names<Notation::End, 5> ENDS{{"none", "slash", "dot", "arrow", "openArrow"}};
+        void putWriting(Json& one, const OwnWriting& own)
+        {
+            if (own.font)
+                one["font"] = *own.font;
+            if (own.size)
+                one["size"] = *own.size;
+            if (own.color)
+                one["color"] = out(*own.color);
+        }
+        void getWriting(const json& one, OwnWriting& own)
+        {
+            if (one.contains("font"))
+                get(one, "font", own.font.emplace());
+            if (one.contains("size"))
+            {
+                get(one, "size", own.size.emplace());
+                own.size = std::clamp(*own.size, 6, 96);
+            }
+            if (one.contains("color"))
+                get(one, "color", own.color.emplace());
+        }
         constexpr Names<Notation::Place, 4> PLACES{{"level", "above", "within", "beyond"}};
         constexpr Names<Units::Length, 6> LENGTHS{{"mm", "cm", "m", "in", "ft", "ft-in"}};
 
@@ -270,6 +291,7 @@ namespace sketch::file
                     one["leader"] = LEADERS(note.leader);
                 if (note.leader == Note::Leader::View)
                     one["beside"] = out(note.beside);
+                putWriting(one, note.own);
                 putLayer(one, note.layer, numbers);
                 putHidden(one, note.hidden, numbers);
                 j["texts"].push_back(std::move(one));
@@ -283,6 +305,11 @@ namespace sketch::file
                     one["kind"] = DIMENSIONS(dimension.kind);
                 if (dimension.where != Dimension::Where::Middle)
                     one["textAt"] = WHERES(dimension.where);
+                if (dimension.end)
+                    one["end"] = ENDS(*dimension.end);
+                if (dimension.place)
+                    one["place"] = PLACES(*dimension.place);
+                putWriting(one, dimension.own);
                 putLayer(one, dimension.layer, numbers);
                 putHidden(one, dimension.hidden, numbers);
                 j["dimensions"].push_back(std::move(one));
@@ -779,6 +806,7 @@ namespace sketch::file
                     ENDS.read(one, "end", note.end.emplace());
                 LEADERS.read(one, "leader", note.leader);
                 get(one, "beside", note.beside);
+                getWriting(one, note.own);
                 d.notes.add(std::move(note));
             });
             each("dimensions", [&](const json& one) {
@@ -786,6 +814,11 @@ namespace sketch::file
                 get(one, "text", dimension.text);
                 DIMENSIONS.read(one, "kind", dimension.kind);
                 WHERES.read(one, "textAt", dimension.where);
+                if (one.contains("end"))
+                    ENDS.read(one, "end", dimension.end.emplace());
+                if (one.contains("place"))
+                    PLACES.read(one, "place", dimension.place.emplace());
+                getWriting(one, dimension.own);
                 getHidden(one, dimension.hidden, counts);
                 d.dimensions.add(std::move(dimension));
             });
@@ -827,6 +860,8 @@ namespace sketch::file
             put(one, "dimensionFont", n.dimensionFont);
             put(one, "textFont", n.textFont);
             put(one, "screenFont", n.screenFont);
+            put(one, "shortest", n.shortest);
+            put(one, "flattest", n.flattest);
             j["notation"] = std::move(one);
         }
         j["camera"] = out(contents.camera);
@@ -931,6 +966,10 @@ namespace sketch::file
                 get(*one, "dimensionFont", n.dimensionFont);
                 get(*one, "textFont", n.textFont);
                 get(*one, "screenFont", n.screenFont);
+                get(*one, "shortest", n.shortest);
+                get(*one, "flattest", n.flattest);
+                n.shortest = std::clamp(n.shortest, 0, 1000);
+                n.flattest = std::clamp(n.flattest, 0, 90);
                 for (const auto& [key, value] : {std::pair{"dimensionColor", &n.dimensionColor}, {"textColor", &n.textColor}, {"screenColor", &n.screenColor}})
                     if (const auto it = one->find(key); it != one->end())
                         *value = color(*it);

@@ -937,6 +937,62 @@ TEST(MarkTools, ATextOnTheLeftIsBeforeItsLine)
     EXPECT_LT(b->at.x + b->size.x, seen.toPixel(right * -100)->x);
 }
 
+TEST(MarkTools, ATextCanLookDifferentFromTheOthers)
+{
+    Hand hand;
+    Document& document = hand.editor.document;
+    document.begin("Marks");
+    document.active().notes.add({"One", {}, {0, 0, 100}, false, {}, 0});
+    document.active().notes.add({"Two", {}, {0, 0, 200}, false, {}, 0});
+    document.active().dimensions.add({{0, 0, 0}, {2000, 0, 0}, {0, -50, 0}, "", 0});
+    document.commit();
+    document.select({{Entity::Kind::Note, 0}, {Entity::Kind::Dimension, 0}});
+    commands::changeWriting(document, [](OwnWriting& w) { w.size = 30; w.color = Color{200, 0, 0, 255}; });
+    commands::setEnds(document, Notation::End::Slash);
+    commands::setPlace(document, Notation::Place::Above);
+    commands::change(document, "Size", [](Model& m) { m.notation.textSize = 9; m.notation.textFont = "Some"; });
+
+    const file::Contents back = file::read(file::write({document.model(), hand.editor.camera(), {}}));
+    for (const Model* model : {&document.model(), &back.model})
+    {
+        const Definition& d = model->root();
+        const Notation& usual = model->notation;
+        EXPECT_EQ(d.notes[0].writing(usual), (Writing{"Some", 30, Color{200, 0, 0, 255}}));
+        EXPECT_EQ(d.notes[1].writing(usual), (Writing{"Some", 9, {}}));
+        EXPECT_EQ(d.notes[0].end, Notation::End::Slash);
+        EXPECT_FALSE(d.notes[1].end);
+        EXPECT_EQ(d.dimensions[0].writing(usual).size, 30);
+        EXPECT_EQ(d.dimensions[0].end, Notation::End::Slash);
+        EXPECT_EQ(d.dimensions[0].place, Notation::Place::Above);
+    }
+    const auto size = [&](Id n) { return labelOf(document.activeContent().notes[n], {}, hand.editor.projection(), document.model().notation).value().size; };
+    EXPECT_GT(size(0).y, size(1).y * 2);
+}
+
+TEST(MarkTools, DimensionsThatCannotBeReadAreHidden)
+{
+    Hand hand;
+    Model model;
+    const Dimension one{{0, 0, 0}, {1000, 0, 0}, {0, -50, 0}, "", 0};
+    Camera camera;
+    camera.target = {500, 0, 0};
+    camera.eye = {500, -8000, 100};
+    const Projection across(camera, 800, 600);
+    camera.eye = {-8000, 0, 100};
+    const Projection along(camera, 800, 600);
+    EXPECT_TRUE(labelOf(one, {}, across, model) && labelOf(one, {}, along, model));
+    model.notation.flattest = 15;
+    EXPECT_TRUE(isLegible(one, {}, across, model.notation));
+    EXPECT_FALSE(isLegible(one, {}, along, model.notation));
+    EXPECT_FALSE(labelOf(one, {}, along, model));
+    model.notation.flattest = 0;
+    model.notation.shortest = 50;
+    EXPECT_TRUE(isLegible(one, {}, across, model.notation));
+    EXPECT_FALSE(isLegible(one, {}, along, model.notation));
+    model.notation.shortest = 500;
+    EXPECT_FALSE(isLegible(one, {}, across, model.notation));
+}
+
 TEST(MarkTools, TheTextOfADimensionCanStandBesideIt)
 {
     Hand hand;

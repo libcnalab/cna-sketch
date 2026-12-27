@@ -14,7 +14,7 @@ SketchUp 8; the lists below say what is missing.
 
 ## How it was tested
 
-- 285 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
+- 287 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
 - By eye, in a private X server with software OpenGL (`tools/run_in_window.sh`): drawing and typed dimensions, most tools, all panels, styles,
   shadows, fog, sections, scenes and their animation, components, opening and saving.
 - By eye, for Materials, Components and Styles: choosing and applying from the library, the color wheel, tinted textures, opacity, both ways of
@@ -57,6 +57,7 @@ SketchUp 8; the lists below say what is missing.
 - By eye and by tests: Layers: several at once with Ctrl or Shift, shown, hidden and deleted together; a new one is given its name at once.
 - By eye and by tests: Scenes: several at once with Ctrl or Shift, changed, updated and deleted together; what they take over is asked for. By eye: Rename Scene is not tried yet.
 - By eye: the Outliner: several entries at once with Ctrl or Shift, its menu, Rename.
+- By tests and by eye: texts and dimensions can each have their own font, size, color and ends; by tests only: dimensions too short or too flat to be read are hidden.
 - By eye: the grips of Scale, of which those behind the model are hidden.
 - By eye: Move takes a corner of a box by itself, an edge, and a circle at its quarter. Only by tests: the end and the middle of an arc. Not tried: the corners of a polygon.
 - Speed is measured with `tools/measure_speed.cpp` (target `measure_speed`). With 19600 loose boxes in one mesh a line takes 0.16 s, each movement of Push/Pull 0.06 s; drawing the view is not measured.

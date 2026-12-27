@@ -72,6 +72,10 @@ namespace sketch::app
 
         // ---- Entity Info ---------------------------------------------------------------------------
 
+        constexpr std::array SIZES{9, 10, 11, 12, 13, 14, 16, 18, 20, 24, 30, 36, 48};
+        const std::vector<std::string> ENDINGS{"None", "Slash", "Dot", "Closed Arrow", "Open Arrow"};
+        const std::vector<std::string> PLACES{"Level with the screen", "Above the line", "In the line", "Beyond the line"};
+
         class EntityInfo final : public Panel
         {
         public:
@@ -286,6 +290,8 @@ namespace sketch::app
                         box->getChildren().add(row("Length", std::make_shared<Label>(formatLength(distance(d.dimensions[first.id].a, d.dimensions[first.id].b), units))));
                     box->getChildren().add(row("Text", button(note || !d.dimensions[first.id].text.empty() ? "Edit" : "Write Instead", [this, first] { context_.editor.writeAgain(first); })));
                 }
+                if (std::ranges::all_of(selection, [](const Entity& e) { return e.kind == Entity::Kind::Note || e.kind == Entity::Kind::Dimension; }))
+                    look(*box, first, std::ranges::any_of(selection, [](const Entity& e) { return e.kind == Entity::Kind::Note; }));
                 flag("Hidden", isHidden(first), [this](bool on) { commands::setHidden(document(), on); }, differs(selection, isHidden));
                 if (!instances.empty() || !faces.empty())
                 {
@@ -313,6 +319,71 @@ namespace sketch::app
                 if (selection.size() == 1 && first.kind == Entity::Kind::Section)
                     flag("Active", d.sections[first.id].active, [this, id = first.id](bool on) { commands::activateSection(document(), on ? id : NONE); });
                 return box;
+            }
+
+        private:
+            /// How the selected texts and dimensions look; what is shown is that of the first.
+            void look(VBox& box, const Entity& first, bool withNotes)
+            {
+                const Definition& d = document().activeContent();
+                const bool isNote = first.kind == Entity::Kind::Note;
+                const Notation& notation = model().notation;
+                const OwnWriting own = isNote ? d.notes[first.id].own : d.dimensions[first.id].own;
+                const Writing now = isNote ? d.notes[first.id].writing(notation) : d.dimensions[first.id].writing(notation);
+                const auto set = [this](std::function<void(OwnWriting&)> how) { run([&] { commands::changeWriting(document(), how); }); };
+                static const std::string USUAL = "As in Model Info";
+
+                std::vector<std::string> fonts{USUAL};
+                std::ranges::copy(text::Font::getFamilies(), std::back_inserter(fonts));
+                if (own.font && std::ranges::find(fonts, *own.font) == fonts.end())
+                    fonts.push_back(*own.font); // not on this computer
+                const int font = own.font ? static_cast<int>(std::ranges::find(fonts, *own.font) - fonts.begin()) : 0;
+                box.getChildren().add(row("Font", choice(fonts, font, [set, fonts](int i) {
+                                              set([&](OwnWriting& w) {
+                                                  w.font.reset();
+                                                  if (i > 0)
+                                                      w.font = fonts[static_cast<std::size_t>(i)];
+                                              });
+                                          })));
+
+                std::vector<int> sizes(SIZES.begin(), SIZES.end());
+                if (own.size && std::ranges::find(sizes, *own.size) == sizes.end())
+                    sizes.insert(std::ranges::lower_bound(sizes, *own.size), *own.size);
+                std::vector<std::string> names{USUAL};
+                for (const int size : sizes)
+                    names.push_back(std::to_string(size));
+                const int size = own.size ? static_cast<int>(std::ranges::find(sizes, *own.size) - sizes.begin()) + 1 : 0;
+                box.getChildren().add(row("Size, pixels", choice(names, size, [set, sizes](int i) {
+                                              set([&](OwnWriting& w) {
+                                                  w.size.reset();
+                                                  if (i > 0)
+                                                      w.size = sizes[static_cast<std::size_t>(i - 1)];
+                                              });
+                                          })));
+
+                auto usual = button(USUAL, [set] { set([](OwnWriting& w) { w.color.reset(); }); });
+                usual->setDisable(!own.color);
+                box.getChildren().add(row("Color", line({color(now.color.value_or(inkOn(model().style.background)), [set](Color c) { set([&](OwnWriting& w) { w.color = c; }); }), usual})));
+
+                const auto withUsual = [](const std::vector<std::string>& all) {
+                    std::vector<std::string> some{USUAL};
+                    some.insert(some.end(), all.begin(), all.end());
+                    return some;
+                };
+                if (!(isNote && d.notes[first.id].onScreen))
+                {
+                    const auto end = isNote ? d.notes[first.id].end : d.dimensions[first.id].end;
+                    box.getChildren().add(row("Ends", choice(withUsual(ENDINGS), end ? static_cast<int>(*end) + 1 : 0, [this](int i) {
+                                                  run([&] { commands::setEnds(document(), i > 0 ? std::optional(static_cast<Notation::End>(i - 1)) : std::nullopt); });
+                                              })));
+                }
+                if (!withNotes)
+                {
+                    const auto place = d.dimensions[first.id].place;
+                    box.getChildren().add(row("Place", choice(withUsual(PLACES), place ? static_cast<int>(*place) + 1 : 0, [this](int i) {
+                                                  run([&] { commands::setPlace(document(), i > 0 ? std::optional(static_cast<Notation::Place>(i - 1)) : std::nullopt); });
+                                              })));
+                }
             }
         };
 
@@ -1527,7 +1598,6 @@ namespace sketch::app
             /// The font, the size and the color of some writing.
             void writing(VBox& box, std::string Notation::* font, int Notation::* size, std::optional<Color> Notation::* ink)
             {
-                static constexpr std::array SIZES{9, 10, 11, 12, 13, 14, 16, 18, 20, 24, 30, 36, 48};
                 const Notation& now = model().notation;
                 std::vector<std::string> fonts{"Usual"};
                 std::ranges::copy(text::Font::getFamilies(), std::back_inserter(fonts));
@@ -1552,15 +1622,28 @@ namespace sketch::app
             }
             [[nodiscard]] std::shared_ptr<Node> ends(Notation::End Notation::* which)
             {
-                return choice({"None", "Slash", "Dot", "Closed Arrow", "Open Arrow"}, static_cast<int>(model().notation.*which), [this, which](int i) { change("Ends of Lines", [&](Model& m) { m.notation.*which = static_cast<Notation::End>(i); }); });
+                return choice(ENDINGS, static_cast<int>(model().notation.*which), [this, which](int i) { change("Ends of Lines", [&](Model& m) { m.notation.*which = static_cast<Notation::End>(i); }); });
             }
             void dimensions(VBox& box)
             {
                 box.getChildren().add(heading("Numbers"));
                 writing(box, &Notation::dimensionFont, &Notation::dimensionSize, &Notation::dimensionColor);
-                box.getChildren().add(row("Place", choice({"Level with the screen", "Above the line", "In the line", "Beyond the line"}, static_cast<int>(model().notation.place), [this](int i) { change("Place of Numbers", [&](Model& m) { m.notation.place = static_cast<Notation::Place>(i); }); })));
+                box.getChildren().add(row("Place", choice(PLACES, static_cast<int>(model().notation.place), [this](int i) { change("Place of Numbers", [&](Model& m) { m.notation.place = static_cast<Notation::Place>(i); }); })));
                 box.getChildren().add(heading("Lines"));
                 box.getChildren().add(row("Ends", ends(&Notation::dimensionEnd)));
+                box.getChildren().add(heading("Hide dimensions"));
+                const auto least = [this](int Notation::* which, int most) {
+                    auto one = field(std::to_string(model().notation.*which), [this, which, most](const std::string& text) {
+                        if (const auto value = parseNumber(text); value && *value >= 0 && *value <= most)
+                            change("Hide Dimensions", [&](Model& m) { m.notation.*which = static_cast<int>(std::lround(*value)); });
+                        else
+                            rebuildLater();
+                    });
+                    one->setPrefColumnCount(5);
+                    return one;
+                };
+                box.getChildren().add(row("Shorter than", line({least(&Notation::shortest, 1000), std::make_shared<Label>("pixels")})));
+                box.getChildren().add(row("Seen at less than", line({least(&Notation::flattest, 90), std::make_shared<Label>("degrees")})));
                 box.getChildren().add(line({button("Select All Dimensions", [this] {
                     run([&] {
                         Selection all;

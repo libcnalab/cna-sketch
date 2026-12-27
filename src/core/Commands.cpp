@@ -607,6 +607,39 @@ namespace sketch::commands
         changeAxes(document, instance == NONE ? document.activeDefinition() : active.instances[instance].definition, to);
     }
 
+    void changeWriting(Document& document, const std::function<void(OwnWriting&)>& change)
+    {
+        const auto notes = document.selected(Entity::Kind::Note), dimensions = document.selected(Entity::Kind::Dimension);
+        if (!notes.empty() || !dimensions.empty())
+            run(document, "Look of Texts", [&] {
+                for (const Id n : notes)
+                    change(document.active().notes[n].own);
+                for (const Id n : dimensions)
+                    change(document.active().dimensions[n].own);
+            });
+    }
+
+    void setEnds(Document& document, std::optional<Notation::End> end)
+    {
+        const auto notes = document.selected(Entity::Kind::Note), dimensions = document.selected(Entity::Kind::Dimension);
+        if (!notes.empty() || !dimensions.empty())
+            run(document, "Ends of Lines", [&] {
+                for (const Id n : notes)
+                    document.active().notes[n].end = end;
+                for (const Id n : dimensions)
+                    document.active().dimensions[n].end = end;
+            });
+    }
+
+    void setPlace(Document& document, std::optional<Notation::Place> place)
+    {
+        if (const auto dimensions = document.selected(Entity::Kind::Dimension); !dimensions.empty())
+            run(document, "Place of Numbers", [&] {
+                for (const Id n : dimensions)
+                    document.active().dimensions[n].place = place;
+            });
+    }
+
     void renameInstance(Document& document, Id instance, const std::string& name)
     {
         const auto& all = document.activeContent().instances;

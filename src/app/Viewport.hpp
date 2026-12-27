@@ -53,9 +53,7 @@ namespace sketch::app
             LabelBox box;
             std::string text;
             bool selected;
-            int size;
-            std::optional<sketch::Color> color;
-            std::string font;
+            Writing writing;
         };
         /// As they are seen in a view of this size.
         [[nodiscard]] std::vector<Label> labels(Vec2 size, const sketch::Camera& camera) const;

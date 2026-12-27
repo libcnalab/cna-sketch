@@ -166,6 +166,8 @@ namespace sketch
     [[nodiscard]] double levelPartOf(const Note& note, const Transform& world, const Projection& projection, double scale = 1);
     [[nodiscard]] std::optional<LabelBox> labelOf(const Note& note, const Transform& world, const Projection& projection, const Notation& notation);
     [[nodiscard]] std::optional<LabelBox> labelOf(const Dimension& dimension, const Transform& world, const Projection& projection, const Model& model);
+    /// Whether its line is long enough, and not seen too much from its end, for what the model wants to be shown.
+    [[nodiscard]] bool isLegible(const Dimension& dimension, const Transform& world, const Projection& projection, const Notation& notation);
     /// The line with the number, in the model.
     [[nodiscard]] std::pair<Vec3, Vec3> lineOf(const Dimension& dimension, const Transform& world);
     [[nodiscard]] std::string textOf(const Dimension& dimension, const Transform& world, const Units& units);

@@ -336,7 +336,7 @@ namespace sketch
 
     std::optional<LabelBox> labelOf(const Note& note, const Transform& world, const Projection& projection, const Notation& notation)
     {
-        const Vec2 size = labelSize(note.text, note.onScreen ? notation.screenSize : notation.textSize, note.onScreen ? notation.screenFont : notation.textFont);
+        const Vec2 size = labelSize(note.text, note.writing(notation).size, note.writing(notation).font);
         if (note.onScreen)
             return LabelBox{{note.place.x * projection.width(), note.place.y * projection.height()}, size};
         const auto end = textEndOf(note, world, projection);
@@ -367,10 +367,26 @@ namespace sketch
         return dot(o, b - a) >= 0 ? std::pair{b, b + o} : std::pair{a, b};
     }
 
+    bool isLegible(const Dimension& dimension, const Transform& world, const Projection& projection, const Notation& notation)
+    {
+        if (notation.shortest <= 0 && notation.flattest <= 0)
+            return true;
+        const auto [p, q] = lineOf(dimension, world);
+        const Vec3 middle = lerp(p, q, 0.5), way = normalized(q - p);
+        const Camera& camera = projection.camera();
+        const Vec3 look = camera.perspective ? normalized(middle - camera.eye) : camera.forward();
+        const double seen = length(cross(way, look)); // the sine of the angle between them
+        return distance(p, q) * seen >= notation.shortest * projection.pixelSize(middle) && seen >= std::sin(notation.flattest * std::numbers::pi / 180) - 1e-9;
+    }
+
     std::optional<LabelBox> labelOf(const Dimension& dimension, const Transform& world, const Projection& projection, const Model& model)
     {
         const Notation& notation = model.notation;
-        const Vec2 size = labelSize(textOf(dimension, world, model.units), notation.dimensionSize, notation.dimensionFont);
+        if (!isLegible(dimension, world, projection, notation))
+            return std::nullopt;
+        const Writing writing = dimension.writing(notation);
+        const Notation::Place place = dimension.place.value_or(notation.place);
+        const Vec2 size = labelSize(textOf(dimension, world, model.units), writing.size, writing.font);
         const auto [p, q] = lineOf(dimension, world);
         const bool isLinear = dimension.kind == Dimension::Kind::Linear;
         const auto at = projection.toPixel(isLinear ? lerp(p, q, 0.5) : world.point(dimension.b + dimension.offset));
@@ -385,7 +401,7 @@ namespace sketch
         if (isLinear && dimension.where != Dimension::Where::Middle)
         {
             // Beyond an end, in the direction of the line or, level, as far away as the box needs.
-            const bool level = notation.place == Notation::Place::Level;
+            const bool level = place == Notation::Place::Level;
             const double half = level ? std::min(size.x / 2 / std::max(1e-9, std::abs(along.x)), size.y / 2 / std::max(1e-9, std::abs(along.y))) : size.x / 2;
             const bool atStart = dimension.where == Dimension::Where::Start;
             const Vec2 middle = (atStart ? *pp : *qq) + along * ((atStart ? -1 : 1) * (half + 6));
@@ -399,7 +415,7 @@ namespace sketch
         }
         // At the end of a line from a circle the text goes on in its direction.
         const bool isAfter = !isLinear && dot(dimension.offset, dimension.b - dimension.a) >= 0;
-        if (notation.place == Notation::Place::Level)
+        if (place == Notation::Place::Level)
         {
             if (isAfter)
                 box.at.x += along.x < 0 ? -size.x / 2 : size.x / 2;
@@ -410,10 +426,10 @@ namespace sketch
         box.angle = std::atan2(reading.y, reading.x);
         if (isAfter)
             box.at = box.at + along * (size.x / 2);
-        if (notation.place == Notation::Place::Within || !isLinear)
+        if (place == Notation::Place::Within || !isLinear)
             return box;
         Vec2 up{reading.y, -reading.x};
-        if (notation.place == Notation::Place::Beyond)
+        if (place == Notation::Place::Beyond)
             if (const auto measured = projection.toPixel(world.point(lerp(dimension.a, dimension.b, 0.5))); measured && dot(up, *at - *measured) < 0)
                 up = up * -1.0;
         box.at = box.at + up * (size.y / 2 + 1);
@@ -610,7 +626,7 @@ namespace sketch
                 chosen.insert({Entity::Kind::Note, n});
         for (const Id n : active.dimensions.ids())
         {
-            if (!isShown(model, active.dimensions[n]))
+            if (!isShown(model, active.dimensions[n]) || !isLegible(active.dimensions[n], world, projection_, model.notation))
                 continue;
             const auto [p, q] = lineOf(active.dimensions[n], world);
             take(Entity::Kind::Dimension, n, partOf(p, q));

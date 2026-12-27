@@ -713,12 +713,7 @@ namespace sketch::app
                 separate();
             const Note first = content.notes[*notes.begin()];
             const auto ending = [&](const char* text, std::optional<Notation::End> end) {
-                return std::tuple(std::string(text), first.end == end, std::function<void()>(command([notes, end](Document& d) {
-                                      commands::change(d, "Arrow", [&](Model&) {
-                                          for (const Id n : notes)
-                                              d.active().notes[n].end = end;
-                                      });
-                                  })));
+                return std::tuple(std::string(text), first.end == end, std::function<void()>(command([end](Document& d) { commands::setEnds(d, end); })));
             };
             choices("Arrow", {ending("As in Model Info", std::nullopt), ending("None", Notation::End::None), ending("Slash", Notation::End::Slash), ending("Dot", Notation::End::Dot), ending("Closed Arrow", Notation::End::Arrow), ending("Open Arrow", Notation::End::OpenArrow)});
             const auto leading = [&](const char* text, Note::Leader leader) { return std::tuple(std::string(text), first.leader == leader, std::function<void()>([this, leader] { editor_.setLeader(leader); })); };

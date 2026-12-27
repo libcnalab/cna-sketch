@@ -74,7 +74,27 @@ namespace sketch
         int dimensionSize = 13, textSize = 13, screenSize = 13; ///< in pixels
         std::string dimensionFont, textFont, screenFont; ///< names of families; empty: that of the program
         std::optional<Color> dimensionColor, textColor, screenColor; ///< none: what is seen best before the background
+        int shortest = 0;   ///< in pixels: dimensions whose line looks shorter are not shown
+        int flattest = 0;   ///< in degrees: nor those whose line is seen at a smaller angle
         friend bool operator==(const Notation&, const Notation&) = default;
+    };
+
+    /// The letters of a text or a dimension.
+    struct Writing
+    {
+        std::string font;
+        int size = 13;
+        std::optional<Color> color;
+        friend bool operator==(const Writing&, const Writing&) = default;
+    };
+    /// What one text or dimension has differently from the others of the model.
+    struct OwnWriting
+    {
+        std::optional<std::string> font;
+        std::optional<int> size;
+        std::optional<Color> color;
+        [[nodiscard]] Writing over(const Writing& usual) const { return {font.value_or(usual.font), size.value_or(usual.size), color ? color : usual.color}; }
+        friend bool operator==(const OwnWriting&, const OwnWriting&) = default;
     };
 
     /// A note that points at a place, or one that stands still on the screen.
@@ -92,6 +112,8 @@ namespace sketch
         enum class Leader : std::uint8_t { Fixed, View, None };
         Leader leader = Leader::Fixed;
         Vec2 beside = {}; ///< for View: from the anchor to the text, in pixels
+        OwnWriting own = {};
+        [[nodiscard]] Writing writing(const Notation& of) const { return own.over(onScreen ? Writing{of.screenFont, of.screenSize, of.screenColor} : Writing{of.textFont, of.textSize, of.textColor}); }
     };
 
     struct Dimension
@@ -106,6 +128,10 @@ namespace sketch
         /// Where the text of a linear one is: in the middle of the line, or beyond one of its ends.
         enum class Where : std::uint8_t { Middle, Start, End };
         Where where = Where::Middle;
+        std::optional<Notation::End> end = {};     ///< none: as usual in the model
+        std::optional<Notation::Place> place = {}; ///< the same
+        OwnWriting own = {};
+        [[nodiscard]] Writing writing(const Notation& of) const { return own.over({of.dimensionFont, of.dimensionSize, of.dimensionColor}); }
         [[nodiscard]] Vec3 center() const { return kind == Kind::Diameter ? (a + b) * 0.5 : a; }
     };
 

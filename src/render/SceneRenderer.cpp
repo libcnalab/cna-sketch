@@ -1228,7 +1228,7 @@ namespace sketch
                 const double near = 3 * distance(a, text);
                 const Vec3 b = text + normalized(back) * (camera.perspective ? std::min(near, 0.7 * length(back)) : near);
                 const bool chosen = place.where == Place::Where::Active && marked.contains({Entity::Kind::Note, n});
-                const Color color = chosen ? selected : notation.textColor.value_or(inkOn(style.background));
+                const Color color = chosen ? selected : note.writing(notation).color.value_or(inkOn(style.background));
                 loose.line(a, b, color, scale);
                 loose.line(b, b + camera.right() * (levelPartOf(note, place.world, projection, scale) * projection.pixelSize(b) * scale), color, scale);
                 end(note.end.value_or(notation.textEnd), a, normalized(a - text), color, 3);
@@ -1236,10 +1236,11 @@ namespace sketch
             for (const Id n : definition.dimensions.ids())
             {
                 const Dimension& one = definition.dimensions[n];
-                if (!isShown(model, one))
+                const Projection seen(camera, width / scale, height / scale);
+                if (!isShown(model, one) || !isLegible(one, place.world, seen, notation))
                     continue;
                 const bool chosen = place.where == Place::Where::Active && marked.contains({Entity::Kind::Dimension, n});
-                const Color color = chosen ? selected : notation.dimensionColor.value_or(inkOn(style.background));
+                const Color color = chosen ? selected : one.writing(notation).color.value_or(inkOn(style.background));
                 const auto [p, q] = lineOf(one, place.world);
                 const double pixel = projection.pixelSize(lerp(p, q, 0.5)) * scale;
                 const Vec3 a = place.world.point(one.a), b = place.world.point(one.b), o = place.world.vector(one.offset), along = normalized(q - p);
@@ -1251,7 +1252,7 @@ namespace sketch
                     loose.line(b, q + out, color, scale);
                 }
                 // The line has a gap for the number where it crosses it.
-                const auto label = labelOf(one, place.world, Projection(camera, width / scale, height / scale), model);
+                const auto label = labelOf(one, place.world, seen, model);
                 const auto pp = projection.toPixel(p), qq = projection.toPixel(q);
                 double from = 1, to = 1;
                 if (label && pp && qq)
@@ -1284,7 +1285,7 @@ namespace sketch
                     loose.line(p, lerp(p, q, from), color, scale);
                 if (to < 1 - 1e-6)
                     loose.line(lerp(p, q, to), q, color, scale);
-                const Notation::End mark = notation.dimensionEnd;
+                const Notation::End mark = one.end.value_or(notation.dimensionEnd);
                 const bool isArrow = mark == Notation::End::Arrow || mark == Notation::End::OpenArrow;
                 if (!isLinear && dot(o, b - a) >= 0)
                     end(mark, b, isArrow ? -along : along, color, 0);
