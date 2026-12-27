@@ -631,7 +631,8 @@ namespace sketch
         toClip = cropped(toClip * projection.projectionMatrix(nearest, farthest));
 
         // The ground is a plane: 1 if its upper side is seen, -1 if its lower one, 0 if none is.
-        const int groundSide = !camera.perspective || !style.showGround || picture.behind || picture.photo != nullptr ? 0 : eye.z >= 0 ? 1 : style.groundFromBelow ? -1 : 0;
+        const int groundSide = !camera.perspective || model.fog.shown || !style.showGround || picture.behind || picture.photo != nullptr ? 0 : eye.z >= 0 ? 1 : style.groundFromBelow ? -1 : 0;
+        const Color mist = model.fog.useBackground ? style.background : model.fog.color;
         const auto fadeOf = [&](const Place& place) {
             if (place.where == Place::Where::Outside && !document.path().empty())
                 return place.similar ? picture.surroundings.fadeSimilar : picture.surroundings.fadeRest;
@@ -647,7 +648,7 @@ namespace sketch
             const double begin = extent.isEmpty() ? 0 : std::max(0.0, projection.depth(extent.center()) - size / 2);
             Device::set(effect, "FogOn", model.fog.shown ? 1 : 0);
             effect.SetUniformVec2("FogRange", static_cast<float>(begin + size * model.fog.from), static_cast<float>(begin + size * model.fog.to));
-            Device::set(effect, "FogColor", model.fog.useBackground ? (style.showSky ? Color{235, 241, 246, 255} : style.background) : model.fog.color);
+            Device::set(effect, "FogColor", mist);
         };
         // What lies in the plane of a cut is cut away: numbers of single precision could not decide it.
         const double inPlane = 0.02 + farthest * 2e-6;
@@ -734,12 +735,12 @@ namespace sketch
         }
 
         // ---- behind everything ----
-        const Color clear = picture.behind.value_or(style.background);
+        const Color clear = picture.behind.value_or(model.fog.shown ? mist : style.background); // the sky is in the fog, too
         graphics.Clear(gfx::ClearOptions::Target | gfx::ClearOptions::DepthBuffer, xna::Color(clear.r, clear.g, clear.b), 1.0F, 0);
         graphics.setBlendStateProperty(gfx::BlendState::Opaque);
         graphics.setDepthStencilStateProperty(gfx::DepthStencilState::None);
         graphics.setRasterizerStateProperty(gfx::RasterizerState::CullNone);
-        if (!picture.behind && camera.perspective && (style.showSky || style.showGround))
+        if (!picture.behind && camera.perspective && !model.fog.shown && (style.showSky || style.showGround))
         {
             SkyVertex corners[4];
             for (int i = 0; i < 4; ++i)
@@ -832,7 +833,7 @@ namespace sketch
             drawWatermarks(false);
         drawPhoto(1);
 
-        const auto drawLoose = [&](const Loose& loose, const Matrix& clip, double pull, bool dotted = false) {
+        const auto drawLoose = [&](const Loose& loose, const Matrix& clip, double pull, bool dotted = false, bool inFog = false) {
             const Matrix still = matrixOf({});
             graphics.setBlendStateProperty(d.over);
             graphics.setRasterizerStateProperty(gfx::RasterizerState::CullNone);
@@ -865,7 +866,8 @@ namespace sketch
                 Device::set(*d.edges, "ProfileWidth", 0.0);
                 Device::set(*d.edges, "Extension", 0.0);
                 Device::set(*d.edges, "DepthCue", Vec3{});
-                Device::set(*d.edges, "FogOn", 0);
+                if (!inFog)
+                    Device::set(*d.edges, "FogOn", 0);
                 Device::set(*d.edges, "Fade", 0.0);
                 Device::set(*d.edges, "DashLength", 7 * scale);
                 Device::set(*d.edges, "Stub", 0.0);
@@ -904,7 +906,7 @@ namespace sketch
                 longLine(axes, o, o + directions[i] * l, shades[i], scale, false);
                 longLine(axes, o, o - directions[i] * l, shades[i], scale, true);
             }
-            drawLoose(axes, clip, pull);
+            drawLoose(axes, clip, pull, false, true);
         };
         // The dashes begin at the point of a guide, so that they are at the same places however far it goes.
         const auto drawGuides = [&](const Matrix& clip, double far, double pull) {
@@ -922,7 +924,7 @@ namespace sketch
                     for (const Vec3 half : {way, -way})
                         longLine(guides, p, p + half, chosen ? selected : style.guides, scale, true);
                 }
-            drawLoose(guides, clip, pull);
+            drawLoose(guides, clip, pull, false, true);
         };
         // Axes and guides go on beyond everything. What of them is behind the model it covers afterwards.
         const double beyondAll = std::max(1e7, farthest * 50);

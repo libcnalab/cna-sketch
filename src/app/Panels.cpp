@@ -792,6 +792,8 @@ namespace sketch::app
                 const Fog& f = model().fog;
                 std::ostringstream text;
                 text << f.shown << f.useBackground << ' ' << f.from << ' ' << f.to << ' ' << int{f.color.r} << ',' << int{f.color.g} << ',' << int{f.color.b};
+                if (const Color b = model().style.background; f.useBackground)
+                    text << ' ' << int{b.r} << ',' << int{b.g} << ',' << int{b.b};
                 return text.str();
             }
             std::shared_ptr<Node> build() override
@@ -802,8 +804,14 @@ namespace sketch::app
                 box->getChildren().add(check("Show fog", f.shown, [change](bool on) { change([&](Fog& to) { to.shown = on; }); }));
                 box->getChildren().add(row("Begins at", slider(0, 1, f.from, [change](double v) { change([&](Fog& to) { to.from = v; }); })));
                 box->getChildren().add(row("Full at", slider(0, 2, f.to, [change](double v) { change([&](Fog& to) { to.to = v; }); })));
-                box->getChildren().add(check("Use the color of the background", f.useBackground, [change](bool on) { change([&](Fog& to) { to.useBackground = on; }); }));
-                box->getChildren().add(row("Color", color(f.color, [change](Color c) { change([&](Fog& to) { to.color = c; }); })));
+                const auto recolor = [this](const std::function<void(Fog&)>& how) { run([&] { document().adjust([&](Model& m) { how(m.fog); }, true); }); };
+                box->getChildren().add(check("Use the color of the background", f.useBackground, [recolor](bool on) { recolor([&](Fog& to) { to.useBackground = on; }); }));
+                box->getChildren().add(row("Color", color(f.useBackground ? model().style.background : f.color, [recolor](Color c) {
+                    recolor([&](Fog& to) {
+                        to.color = c;
+                        to.useBackground = false;
+                    });
+                })));
                 return box;
             }
         };
