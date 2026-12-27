@@ -164,7 +164,7 @@ namespace sketch
         if (!isDown_)
             return;
         const Vec2 d = pixel - std::exchange(at_, pixel);
-        turnHead(editor_, d.x * 0.004, -d.y * 0.004);
+        turnHead(editor_, d.x * 0.002, -d.y * 0.002);
     }
     bool LookAroundTool::enter(const std::string& text)
     {

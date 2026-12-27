@@ -22,12 +22,13 @@ uniform vec4 Veil;       // the color of the ground; a: how much of it covers wh
 uniform float EyeHeight; // above the ground
 uniform vec4 Behind;     // the color of the background
 uniform vec4 Above;      // that of the sky; a: whether there is one
+uniform float SkyTop;    // how far up the picture goes, one unit ahead
 vec3 faded(vec3 color, vec3 p, float fade)
 {
     // Towards what is behind the model, as if one could see through a little.
     if (fade <= 0.0) return color;
-    float up = Forward.w > 0.5 ? Forward.z : normalize(p).z;
-    vec3 back = up >= 0.0 && Above.a > 0.0 ? mix(mix(Above.rgb, vec3(1.0), 0.8), Above.rgb, clamp(up * 5.0, 0.0, 1.0)) : Behind.rgb;
+    float up = Forward.w > 0.5 ? Forward.z : p.z / max(dot(p, Forward.xyz), 1e-3);
+    vec3 back = up >= 0.0 && Above.a > 0.0 ? mix(mix(Above.rgb, vec3(1.0), 0.75), Above.rgb, clamp(up / SkyTop, 0.0, 1.0)) : Behind.rgb;
     return mix(color, back, fade);
 }
 bool isCut(vec3 p)
@@ -383,13 +384,14 @@ uniform vec4 Background;
 uniform vec4 Sky;
 uniform vec4 Ground;
 uniform int ShowSky;
+uniform float SkyTop; // how far up the picture goes, one unit ahead
 uniform int ShowGround; // 1: from above, -1: from below
 void main()
 {
-    float up = normalize(vRay).z;
+    float up = vRay.z;
     vec3 color = Background.rgb;
-    vec3 horizon = mix(Sky.rgb, vec3(1.0), 0.8);
-    if (up >= 0.0 && ShowSky == 1) color = mix(horizon, Sky.rgb, clamp(up * 5.0, 0.0, 1.0));
+    vec3 horizon = mix(Sky.rgb, vec3(1.0), 0.75);
+    if (up >= 0.0 && ShowSky == 1) color = mix(horizon, Sky.rgb, clamp(up / SkyTop, 0.0, 1.0));
     if (up * float(ShowGround) < 0.0) color = mix(color, Ground.rgb, Ground.a);
     oColor = vec4(color, 1.0);
 }

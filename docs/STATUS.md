@@ -95,6 +95,8 @@ SketchUp 8; the lists below say what is missing.
   hiding guides and section planes.
 - By eye: a scene of Blender 4.3 (a textured box, a smooth cylinder, two heads, one of them mirrored) as OBJ, and written on as COLLADA by Assimp, looks right.
 - By eye: ground from contours with a bay in them.
+- Side by side with SketchUp 8: the sky changes evenly from the horizon to the top of the picture; Look Around turns by 0.002 for a pixel. How fast one walks there could not be told: it depends on
+  how many pictures a second there are.
 - Side by side with SketchUp 8: what is locked is neither hidden nor made a part of a group or a component.
 - Side by side with SketchUp 8: Entity Info gives a free edge another length and an arc another radius between its ends; arcs and circles are as long as what they stand for.
 - Side by side with SketchUp 8: an open group has a frame that is as far around it on the screen however large it is, and what lies outside fades into the background.

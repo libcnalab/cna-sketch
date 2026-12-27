@@ -654,6 +654,12 @@ namespace sketch
             return place.hiddenShown ? 0.4 : 0.0;
         };
         bool veils = groundSide != 0;
+        // The sky changes evenly from the horizon to the upper border of the picture.
+        double skyTop = 1e-3;
+        for (const double x : {0.0, static_cast<double>(width)})
+            for (const double y : {0.0, static_cast<double>(height)})
+                if (const Vec3 way = projection.ray({x, y}).direction; dot(way, forward) > 1e-6)
+                    skyTop = std::max(skyTop, way.z / dot(way, forward));
         // What is seen through that which is faded, below the horizon.
         Color backdrop = model.fog.shown ? mist : style.background;
         if (groundSide == 1)
@@ -672,6 +678,7 @@ namespace sketch
             effect.SetUniformVec2("FogRange", static_cast<float>(begin + size * model.fog.from), static_cast<float>(begin + size * model.fog.to));
             Device::set(effect, "FogColor", mist);
             Device::set(effect, "Behind", backdrop);
+            Device::set(effect, "SkyTop", skyTop);
             Device::set(effect, "Above", style.showSky && !model.fog.shown ? style.sky : Color{0, 0, 0, 0});
         };
         // What lies in the plane of a cut is cut away: numbers of single precision could not decide it.
@@ -783,6 +790,7 @@ namespace sketch
             Device::set(*d.sky, "Background", style.background);
             Device::set(*d.sky, "Sky", style.sky);
             Device::set(*d.sky, "Ground", style.ground);
+            Device::set(*d.sky, "SkyTop", skyTop);
             Device::set(*d.sky, "ShowSky", style.showSky ? 1 : 0);
             Device::set(*d.sky, "ShowGround", groundSide);
             graphics.SetVertexBuffer(&buffer);
