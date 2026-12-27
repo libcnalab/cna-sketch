@@ -265,14 +265,21 @@ namespace sketch
             return;
         }
         const Vec3 from = *from_, to = snap_.point;
+        const bool aims = isAiming();
         from_.reset();
-        const Vec3 eye = from + Z_AXIS * height_;
+        // A click stands there and looks as before, level; a drag puts the eye at that very point and says where it looks.
+        const Vec3 eye = aims ? from : from + Z_AXIS * height_;
         const Vec3 forward = editor_.camera().forward();
-        // A click stands there and looks as before, level; a drag also says where to.
-        const Vec3 direction = distance(from, to) > 10 ? to - eye : Vec3{forward.x, forward.y, 0};
+        const Vec3 direction = aims ? to - from : Vec3{forward.x, forward.y, 0};
         editor_.setCamera(lookingFrom(editor_.camera(), eye, length(direction) > 1e-9 ? direction : Y_AXIS), true);
         editor_.use(ToolKind::LookAround);
     }
+    bool PositionCameraTool::isAiming() const
+    {
+        const auto at = from_ ? editor_.projection().toPixel(*from_) : std::nullopt;
+        return at && length(pixel_ - *at) > DRAG && !same(*from_, snap_.point);
+    }
+    std::string PositionCameraTool::measure() const { return formatLength(isAiming() ? 0 : height_, editor_.units()); }
     void PositionCameraTool::up(Vec2 pixel, Modifiers modifiers)
     {
         if (!isDown_ || !from_)
@@ -289,12 +296,11 @@ namespace sketch
         height_ = *height;
         return true;
     }
-    std::string PositionCameraTool::measure() const { return formatLength(height_, editor_.units()); }
     void PositionCameraTool::draw(Overlay& overlay) const
     {
         PointTool::draw(overlay);
-        if (from_)
-            overlay.lines.push_back({*from_ + Z_AXIS * height_, snap_.point, colors::BLACK, 1, true});
+        if (isAiming())
+            overlay.lines.push_back({*from_, snap_.point, colors::BLACK, 1, true});
     }
     double PositionCameraTool::standing() { return EYE_HEIGHT; }
 }

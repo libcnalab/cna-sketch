@@ -145,6 +145,8 @@ namespace sketch
         void clicked() override;
 
     private:
+        /// The mouse has gone on with the button down, to what is to be looked at.
+        [[nodiscard]] bool isAiming() const;
         std::optional<Vec3> from_;
         double height_ = standing();
     };

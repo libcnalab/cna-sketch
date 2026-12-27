@@ -484,6 +484,17 @@ TEST(Tools, Walking)
     EXPECT_NEAR(hand.editor.camera().forward().z, 0, 1e-9);
 }
 
+TEST(Tools, TheEyeIsWhereDraggingBegins)
+{
+    Hand hand;
+    hand.box(400, 300, 200);
+    hand.use(ToolKind::PositionCamera);
+    hand.drag({400, 0, 200}, {0, 300, 200});
+    EXPECT_NEAR(distance(hand.editor.camera().eye, {400, 0, 200}), 0, 1e-6) << "the corner, not a man above it";
+    EXPECT_NEAR(distance(hand.editor.camera().forward(), normalized(Vec3{-400, 300, 0})), 0, 1e-6);
+    EXPECT_EQ(hand.editor.toolKind(), ToolKind::LookAround);
+}
+
 TEST(PushPull, WhatWasSelectedStaysSelected)
 {
     Hand hand;
