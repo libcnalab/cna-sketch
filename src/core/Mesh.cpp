@@ -848,14 +848,19 @@ namespace sketch
                 cells.push_back({borders[i], {}, outlines[i], {}, areas[i]});
             }
         // The outside of each part that hangs together is a hole of the smallest piece around it.
+        std::vector<const std::vector<Vec2>*> pieces;
+        for (const Cell& cell : cells)
+            pieces.push_back(&cell.outline);
+        const OutlineFinder finder(pieces);
         for (std::size_t i = 0; i < cycles.size(); ++i)
         {
             if (areas[i] >= -TOLERANCE * TOLERANCE)
                 continue;
             const std::unordered_set<Id> own(borders[i].begin(), borders[i].end());
             Cell* around = nullptr;
-            for (auto& cell : cells)
+            for (const std::size_t c : finder.around(outlines[i][0]))
             {
+                Cell& cell = cells[c];
                 if (cell.area <= -areas[i] || (around != nullptr && cell.area >= around->area))
                     continue;
                 if (std::ranges::any_of(cell.outer, [&](Id v) { return own.contains(v); }))
@@ -917,6 +922,10 @@ namespace sketch
             Id was = NONE;
         };
         std::vector<Wanted> wanted;
+        std::vector<const std::vector<Vec2>*> outlines;
+        for (const Old& entry : old)
+            outlines.push_back(&entry.loops[0]);
+        const OutlineFinder finder(outlines);
         for (std::size_t c = 0; c < cells.size(); ++c)
         {
             const Cell& cell = cells[c];
@@ -924,8 +933,8 @@ namespace sketch
             if (!sample)
                 continue;
             Old* before = nullptr;
-            for (auto& entry : old)
-                if (covers(entry.loops, *sample))
+            for (const std::size_t o : finder.around(*sample))
+                if (Old& entry = old[o]; covers(entry.loops, *sample))
                 {
                     if (before == nullptr)
                         before = &entry;
@@ -976,7 +985,8 @@ namespace sketch
             if (entry.pieces.size() != 1)
                 continue;
             const Cell& cell = cells[entry.pieces[0]];
-            const bool stays = std::ranges::any_of(wanted, [&](const Wanted& w) { return w.cell == entry.pieces[0] && w.was == entry.id; });
+            const auto at = std::ranges::lower_bound(wanted, entry.pieces[0], {}, &Wanted::cell); // they are in the order of the cells
+            const bool stays = at != wanted.end() && at->cell == entry.pieces[0] && at->was == entry.id;
             if (!stays)
                 continue;
             auto now = faceEdges(entry.id), then = loopEdges(cell.outer);

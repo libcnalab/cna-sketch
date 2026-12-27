@@ -1065,9 +1065,9 @@ namespace sketch::app
                 count("Edges", static_cast<std::size_t>(all.edges));
                 count("Faces", static_cast<std::size_t>(all.faces));
                 count("Groups", static_cast<std::size_t>(all.groups));
-                count("Component instances", static_cast<std::size_t>(all.instances));
+                count("Instances", static_cast<std::size_t>(all.instances));
                 count("Guides", static_cast<std::size_t>(all.guides + all.guidePoints));
-                count("Section planes", static_cast<std::size_t>(all.sections));
+                count("Sections", static_cast<std::size_t>(all.sections));
                 std::size_t definitions = 0;
                 for (const Id id : model().definitions.ids())
                     definitions += id != Model::ROOT && model().definition(id).kind == Definition::Kind::Component ? 1U : 0U;

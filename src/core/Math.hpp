@@ -186,6 +186,26 @@ namespace sketch
     [[nodiscard]] double doubleArea(const std::vector<Vec2>& loop);
     /// Whether @p p is inside by the even-odd rule. On the border either answer is possible.
     [[nodiscard]] bool isInside(const std::vector<Vec2>& loop, Vec2 p);
+    /// Finds quickly which of many outlines may contain a point.
+    class OutlineFinder
+    {
+    public:
+        explicit OutlineFinder(const std::vector<const std::vector<Vec2>*>& outlines);
+        /// The numbers of the outlines around which a rectangle contains the point, in their order.
+        [[nodiscard]] std::vector<std::size_t> around(Vec2 p) const;
+
+    private:
+        struct Bounds
+        {
+            Vec2 min, max;
+        };
+        [[nodiscard]] std::size_t column(double x) const;
+        [[nodiscard]] std::size_t line(double y) const;
+        std::vector<Bounds> bounds_;
+        Bounds all_{};
+        std::size_t side_ = 1;                       ///< of the grid that lies over all of them
+        std::vector<std::vector<std::size_t>> grid_; ///< what touches each of its squares
+    };
     /// Newell's normal, of the length of twice the area; good for loops that are not quite flat.
     [[nodiscard]] Vec3 loopNormal(const std::vector<Vec3>& loop);
     /// A point well inside a polygon with holes: not on the border and not next to it.

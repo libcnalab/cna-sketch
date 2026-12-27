@@ -707,10 +707,12 @@ namespace sketch
     {
         return !a_ ? "Click the start point." : !b_ ? "Click the end point or type a length." : "Click to set the bulge or type it. \"500r\" is a radius, \"12s\" the number of segments.";
     }
-    std::string ArcTool::measureLabel() const { return a_ && !b_ ? "Length" : "Bulge"; }
+    std::string ArcTool::measureLabel() const { return b_ || (!a_ && canRepeat()) ? "Bulge" : "Length"; }
     std::string ArcTool::measure() const
     {
-        return !a_ ? "" : formatLength(b_ ? length(bulge_) : distance(*a_, snap_.point), editor_.units());
+        if (!a_)
+            return canRepeat() ? formatLength(length(bulge_), editor_.units()) : ""; // of the one that was drawn last
+        return formatLength(b_ ? length(bulge_) : distance(*a_, snap_.point), editor_.units());
     }
 
     void ArcTool::draw(Overlay& overlay) const

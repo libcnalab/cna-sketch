@@ -43,6 +43,8 @@ add_executable(make_example EXCLUDE_FROM_ALL tools/make_example.cpp)
 target_link_libraries(make_example PRIVATE sketch_core sketch_flags)
 add_executable(export_model EXCLUDE_FROM_ALL tools/export_model.cpp)
 target_link_libraries(export_model PRIVATE sketch_core sketch_flags)
+add_executable(measure_speed EXCLUDE_FROM_ALL tools/measure_speed.cpp)
+target_link_libraries(measure_speed PRIVATE sketch_tools sketch_flags)
 add_executable(show_library EXCLUDE_FROM_ALL tools/show_library.cpp)
 target_link_libraries(show_library PRIVATE sketch_core sketch_flags)
 

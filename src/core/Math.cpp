@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 #include "core/Math.hpp"
 
+#include <limits>
+#include <cmath>
+#include <algorithm>
 #include <numeric>
 
 namespace sketch
@@ -110,6 +113,52 @@ namespace sketch
                 inside = !inside;
         }
         return inside;
+    }
+
+    OutlineFinder::OutlineFinder(const std::vector<const std::vector<Vec2>*>& outlines)
+    {
+        constexpr double FAR = std::numeric_limits<double>::infinity();
+        all_ = {{FAR, FAR}, {-FAR, -FAR}};
+        for (const auto* outline : outlines)
+        {
+            Bounds one{{FAR, FAR}, {-FAR, -FAR}};
+            for (const Vec2 p : *outline)
+            {
+                one.min = {std::min(one.min.x, p.x), std::min(one.min.y, p.y)};
+                one.max = {std::max(one.max.x, p.x), std::max(one.max.y, p.y)};
+            }
+            all_.min = {std::min(all_.min.x, one.min.x), std::min(all_.min.y, one.min.y)};
+            all_.max = {std::max(all_.max.x, one.max.x), std::max(all_.max.y, one.max.y)};
+            bounds_.push_back(one);
+        }
+        side_ = std::clamp<std::size_t>(static_cast<std::size_t>(std::sqrt(static_cast<double>(outlines.size()))), 1, 256);
+        grid_.resize(side_ * side_);
+        for (std::size_t i = 0; i < bounds_.size(); ++i)
+            if (const Bounds& one = bounds_[i]; one.min.x <= one.max.x)
+                for (std::size_t y = line(one.min.y); y <= line(one.max.y); ++y)
+                    for (std::size_t x = column(one.min.x); x <= column(one.max.x); ++x)
+                        grid_[y * side_ + x].push_back(i);
+    }
+
+    std::size_t OutlineFinder::column(double x) const
+    {
+        const double width = all_.max.x - all_.min.x;
+        return width > 0 ? static_cast<std::size_t>(std::clamp((x - all_.min.x) / width, 0.0, 1.0) * static_cast<double>(side_ - 1)) : 0;
+    }
+
+    std::size_t OutlineFinder::line(double y) const
+    {
+        const double height = all_.max.y - all_.min.y;
+        return height > 0 ? static_cast<std::size_t>(std::clamp((y - all_.min.y) / height, 0.0, 1.0) * static_cast<double>(side_ - 1)) : 0;
+    }
+
+    std::vector<std::size_t> OutlineFinder::around(Vec2 p) const
+    {
+        std::vector<std::size_t> found;
+        for (const std::size_t i : grid_[line(p.y) * side_ + column(p.x)])
+            if (const Bounds& one = bounds_[i]; p.x >= one.min.x && p.x <= one.max.x && p.y >= one.min.y && p.y <= one.max.y)
+                found.push_back(i);
+        return found;
     }
 
     Vec3 loopNormal(const std::vector<Vec3>& loop)

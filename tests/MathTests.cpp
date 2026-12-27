@@ -76,3 +76,32 @@ TEST(Math, NearestOfLines)
     EXPECT_NEAR(near->second, -5, 1e-12);
     EXPECT_FALSE(nearestOfLines({}, X_AXIS, {0, 1, 0}, X_AXIS));
 }
+
+TEST(Math, OutlinesAroundAPointAreFoundAsByLookingAtAll)
+{
+    std::vector<std::vector<Vec2>> outlines;
+    for (int x = 0; x < 12; ++x)
+        for (int y = 0; y < 7; ++y)
+            outlines.push_back({{x * 10.0, y * 10.0}, {x * 10.0 + 8, y * 10.0}, {x * 10.0 + 4, y * 10.0 + 9}});
+    outlines.push_back({{-50, -50}, {300, -50}, {300, 200}, {-50, 200}}); // around them all
+    outlines.push_back({{20, 5}, {90, 5}, {90, 6}, {20, 6}});
+    std::vector<const std::vector<Vec2>*> some;
+    for (const auto& outline : outlines)
+        some.push_back(&outline);
+    const OutlineFinder finder(some);
+    for (double x = -60; x < 310; x += 3.7)
+        for (double y = -60; y < 210; y += 2.9)
+        {
+            std::vector<std::size_t> all, found;
+            for (std::size_t i = 0; i < outlines.size(); ++i)
+                if (isInside(outlines[i], {x, y}))
+                    all.push_back(i);
+            for (const std::size_t i : finder.around({x, y}))
+                if (isInside(outlines[i], {x, y}))
+                    found.push_back(i);
+            ASSERT_EQ(all, found) << x << ", " << y;
+        }
+    EXPECT_TRUE(OutlineFinder({}).around({0, 0}).empty());
+    const std::vector<Vec2> flat{{5, 5}, {5, 5}, {5, 5}};
+    EXPECT_EQ(OutlineFinder({&flat}).around({5, 5}).size(), 1U);
+}
