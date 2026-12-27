@@ -872,6 +872,19 @@ namespace sketch
             }
         };
 
+        // What is nearer than the depth buffer counts is put at its beginning. A line that goes through there would get a wrong
+        // depth all along, so it is drawn in two pieces.
+        const auto longLine = [&](Loose& to, Vec3 a, Vec3 b, Color color, double lineWidth, bool dashed) {
+            const double from = dot(a - eye, forward) - nearest, until = dot(b - eye, forward) - nearest;
+            if (from * until >= 0)
+            {
+                to.line(a, b, color, lineWidth, dashed);
+                return;
+            }
+            const Vec3 between = a + (b - a) * (from / (from - until));
+            to.line(a, between, color, lineWidth, dashed);
+            to.line(between, b, color, lineWidth, dashed);
+        };
         const Transform world = document.activeTransform();
         const auto length3 = [](Vec3 v) { return normalized(v); };
         const Transform frame = document.path().empty() ? model.axes : world;
@@ -883,8 +896,8 @@ namespace sketch
             static constexpr Color shades[] = {{214, 40, 40, 255}, {30, 150, 50, 255}, {40, 80, 220, 255}};
             for (int i = 0; i < 3; ++i)
             {
-                axes.line(o, o + directions[i] * l, shades[i], scale);
-                axes.line(o, o - directions[i] * l, shades[i], scale, true);
+                longLine(axes, o, o + directions[i] * l, shades[i], scale, false);
+                longLine(axes, o, o - directions[i] * l, shades[i], scale, true);
             }
             drawLoose(axes, clip, pull);
         };
@@ -902,7 +915,7 @@ namespace sketch
                     const bool chosen = place.where == Place::Where::Active && marked.contains({Entity::Kind::Guide, g});
                     const Vec3 p = place.world.point(guide.point), way = normalized(place.world.vector(guide.direction)) * (far * 0.4 + distance(p, eye));
                     for (const Vec3 half : {way, -way})
-                        guides.line(p, p + half, chosen ? selected : style.guides, scale, true);
+                        longLine(guides, p, p + half, chosen ? selected : style.guides, scale, true);
                 }
             drawLoose(guides, clip, pull);
         };

@@ -32,6 +32,7 @@ SketchUp 8; the lists below say what is missing.
 - By eye: export of a PDF; printing, with a program in the place of `lp` that only keeps the file. A box of 2000 mm printed 1 : 20 measures
   100 mm on the page. Nothing was sent to a real printer.
 - Speed is measured with `tools/measure_speed.cpp` (target `measure_speed`). With 19600 loose boxes in one mesh a line takes 0.16 s, each movement of Push/Pull 0.06 s; drawing the view is not measured.
+- By eye: the ground from above and from below, with and without "Ground also from below"; an axis that goes past the eye is hidden only by what is before it.
 - By eye: a file with a face that is not flat opens without that face, and the program says so.
 - By eye: a rectangle drawn by hand has rounded sides, the page Units. Rounding of the other tools: Push/Pull and Line by tests; circles, arcs, offset, moving and measuring not tried one by one.
 - By eye: two scenes, one of which hides a face; the windows beside the model open again where they were, and not exactly over one another.
