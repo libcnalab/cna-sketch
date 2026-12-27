@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "tools/Instructions.hpp"
 #include "Hand.hpp"
 #include "core/File.hpp"
 #include "core/Sun.hpp"
@@ -600,6 +601,18 @@ TEST(View, KnowsWhatCastsAndReceivesShadows)
         EXPECT_FALSE(mesh.faces[faceTowards(mesh, Z_AXIS)].look.receivesShadows);
     });
     EXPECT_EQ(seen, 1);
+}
+
+TEST(Instructions, ThereAreSomeForEachTool)
+{
+    for (int i = 0; i <= static_cast<int>(ToolKind::Divide); ++i)
+    {
+        const auto kind = static_cast<ToolKind>(i);
+        SCOPED_TRACE(nameOf(kind));
+        const Instructions& how = instructionsFor(kind);
+        EXPECT_FALSE(how.what.empty());
+        EXPECT_FALSE(how.steps.empty());
+    }
 }
 
 TEST(Habits, LinesByDraggingOrByClicking)

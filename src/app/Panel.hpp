@@ -49,6 +49,8 @@ namespace sketch::app
         virtual void showEditing() {}
 
     protected:
+        /// Shown at the left of the view at first, away from the others.
+        [[nodiscard]] virtual bool isLeft() const { return false; }
         /// Everything that the content depends on; another text means other content.
         [[nodiscard]] virtual std::string state() const = 0;
         [[nodiscard]] virtual std::shared_ptr<Node> build() = 0;
@@ -102,7 +104,7 @@ namespace sketch::app
     /// The faces to which a component sticks, as Definition::Glue counts them.
     inline const std::vector<std::string> GLUE_NAMES{"None", "Any face", "Horizontal faces", "Vertical faces", "Sloped faces"};
 
-    enum class PanelKind { EntityInfo, Materials, Components, Layers, Outliner, Scenes, Styles, Shadows, Fog, SoftenEdges, ModelInfo, MatchPhoto };
+    enum class PanelKind { EntityInfo, Materials, Components, Layers, Outliner, Scenes, Styles, Shadows, Fog, SoftenEdges, ModelInfo, MatchPhoto, Instructor };
     [[nodiscard]] std::unique_ptr<Panel> makePanel(PanelKind kind, Context& context);
     [[nodiscard]] std::unique_ptr<Panel> makeMaterials(Context& context);
     [[nodiscard]] std::unique_ptr<Panel> makeComponents(Context& context);

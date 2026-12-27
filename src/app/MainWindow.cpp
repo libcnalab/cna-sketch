@@ -356,7 +356,7 @@ namespace sketch::app
                                        menuOf("Sandbox", {toolItem(ToolKind::Smoove, ""), toolItem(ToolKind::Stamp, ""), toolItem(ToolKind::Drape, ""), toolItem(ToolKind::AddDetail, ""), toolItem(ToolKind::FlipEdge, "")})});
         auto window = menuOf("_Window", {panelItem(PanelKind::ModelInfo, "Model Info"), panelItem(PanelKind::EntityInfo, "Entity Info", "Shortcut+I"), line(), panelItem(PanelKind::Materials, "Materials"), panelItem(PanelKind::Components, "Components"),
                                          panelItem(PanelKind::Styles, "Styles"), line(), panelItem(PanelKind::Layers, "Layers"), panelItem(PanelKind::Outliner, "Outliner"), panelItem(PanelKind::Scenes, "Scenes"), line(), panelItem(PanelKind::Shadows, "Shadows"), panelItem(PanelKind::Fog, "Fog"), panelItem(PanelKind::MatchPhoto, "Match Photo"),
-                                         panelItem(PanelKind::SoftenEdges, "Soften Edges"), line(), item("Preferences...", "", later([this] { askPreferences(); })), item("Hide Dialogs", "", [this] {
+                                         panelItem(PanelKind::SoftenEdges, "Soften Edges"), panelItem(PanelKind::Instructor, "Instructor"), line(), item("Preferences...", "", later([this] { askPreferences(); })), item("Hide Dialogs", "", [this] {
                                              for (const auto& [kind, one] : panels_)
                                                  one->hide();
                                              update();

@@ -11,6 +11,7 @@ a trademark of its owner, who has nothing to do with this program.
 - **Drawing**: line, arc, freehand, rectangle, circle, polygon. Lines snap to ends, midpoints, edges, faces, intersections and the directions
   of the axes; arrow keys and Shift hold a direction. Closed flat loops become faces, lines across faces divide them.
 - **Changing**: push/pull, follow me, offset, move, rotate, scale, eraser, copies in rows (`5x`, `/5`), 100 steps of undo.
+- **Learning**: Window > Instructor tells how to work with the tool in hand.
 - **Keeping**: the file as it was before the last save, and a copy of what is not saved yet, offered after a crash.
 - **Exact dimensions**: type a number at any time; it stands in the box at the lower right and Enter takes it. Units per number (`2.5m`,
   `6'4 1/2"`), absolute (`[1,2,3]`) and relative (`<1,2,3>`) points.

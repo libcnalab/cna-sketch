@@ -81,7 +81,7 @@ namespace sketch::app
     {
         if (!stage_)
             return;
-        stage_->setX(context_.stage.getX() + context_.stage.getWidth() - width_ - 24);
+        stage_->setX(context_.stage.getX() + (isLeft() ? 100 : context_.stage.getWidth() - width_ - 24));
         stage_->setY(context_.stage.getY() + 90);
     }
 

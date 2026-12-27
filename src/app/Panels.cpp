@@ -23,6 +23,7 @@
 #include "core/Library.hpp"
 #include "core/Openings.hpp"
 #include "core/Sun.hpp"
+#include "tools/Instructions.hpp"
 
 namespace sketch::app
 {
@@ -796,6 +797,46 @@ namespace sketch::app
             }
         };
 
+        // ---- Instructor ----------------------------------------------------------------------------
+
+        /// How to work with the tool in hand.
+        class Instructor final : public Panel
+        {
+        public:
+            explicit Instructor(Context& context) : Panel(context, "Instructor", 300, 440) {}
+
+        protected:
+            bool isLeft() const override { return true; }
+            std::string state() const override { return std::to_string(static_cast<int>(context_.editor.toolKind())); }
+            std::shared_ptr<Node> build() override
+            {
+                const ToolKind kind = context_.editor.toolKind();
+                const Instructions& how = instructionsFor(kind);
+                auto box = column();
+                const auto text = [&box](const std::string& words) {
+                    auto label = std::make_shared<Label>(words);
+                    label->setWrapText(true);
+                    label->setMinHeight(Region::USE_PREF_SIZE);
+                    box->getChildren().add(label);
+                };
+                const auto pairs = [&](const std::string& title, const std::vector<std::pair<std::string, std::string>>& all) {
+                    if (all.empty())
+                        return;
+                    box->getChildren().add(heading(title));
+                    for (const auto& [what, meaning] : all)
+                        text(what + " \u2013 " + meaning);
+                };
+                box->getChildren().add(heading(nameOf(kind)));
+                text(how.what);
+                box->getChildren().add(heading("Steps"));
+                for (std::size_t i = 0; i < how.steps.size(); ++i)
+                    text(std::to_string(i + 1) + ". " + how.steps[i]);
+                pairs("Keys", how.keys);
+                pairs("To type", how.typed);
+                return scrolled(nameOf(kind), box);
+            }
+        };
+
         // ---- Soften Edges --------------------------------------------------------------------------
 
         class SoftenEdges final : public Panel
@@ -1066,6 +1107,7 @@ namespace sketch::app
         case PanelKind::MatchPhoto: return std::make_unique<PhotoPanel>(context);
         case PanelKind::Fog: return std::make_unique<FogPanel>(context);
         case PanelKind::SoftenEdges: return std::make_unique<SoftenEdges>(context);
+        case PanelKind::Instructor: return std::make_unique<Instructor>(context);
         case PanelKind::ModelInfo: return std::make_unique<ModelInfo>(context);
         }
         return nullptr;
