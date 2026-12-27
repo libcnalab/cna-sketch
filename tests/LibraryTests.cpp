@@ -73,7 +73,7 @@ TEST(ScaleTool, ShowsItsGripsBeforeTheMouseMoves)
     hand.box(200, 100, 80);
     hand.editor.selectAll();
     hand.editor.use(ToolKind::Scale);
-    EXPECT_EQ(hand.editor.overlay().dots.size(), 26U);
+    EXPECT_EQ(hand.editor.overlay().cubes.size(), 26U);
 }
 
 TEST(File, OddNumbersAreBroughtIntoTheirRange)

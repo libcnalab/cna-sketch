@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <array>
 #include <memory>
 #include <string>
 
@@ -40,7 +41,16 @@ namespace sketch
             Vec2 at;
             std::string text;
         };
+        /// Something to take hold of, as large on the screen wherever it is.
+        struct Cube
+        {
+            Vec3 at;
+            std::array<Vec3, 3> axes; ///< of length one, across each other
+            Color color;
+            double size = 10; ///< pixels
+        };
         std::vector<Line> lines;
+        std::vector<Cube> cubes; ///< over the lines
         std::vector<Dot> dots;
         std::vector<std::pair<std::vector<Vec3>, Color>> fills; ///< triangles
         std::optional<std::pair<Vec2, Vec2>> rectangle;         ///< on the screen

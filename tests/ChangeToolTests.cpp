@@ -160,6 +160,8 @@ TEST(ScaleTool, StretchesByTheGripOfASide)
     selectAll(hand);
     hand.use(ToolKind::Scale);
     hand.move({100, 50, 80});
+    EXPECT_EQ(hand.tip(), "Blue Scale from the Opposite Side");
+    EXPECT_EQ(hand.editor.tool().measureLabel(), "Blue Scale");
     hand.click({100, 50, 80}); // the middle of the top
     ASSERT_TRUE(hand.editor.document.isRunning());
     hand.move({100, 50, 130});
@@ -177,6 +179,7 @@ TEST(ScaleTool, KeepsProportionsAtTheCorners)
     selectAll(hand);
     hand.use(ToolKind::Scale);
     hand.move({200, 0, 80});
+    EXPECT_EQ(hand.tip(), "Uniform Scale from the Opposite Side");
     hand.click({200, 0, 80});
     hand.move({260, -30, 110});
     EXPECT_TRUE(hand.type("1.5"));

@@ -769,7 +769,22 @@ namespace sketch
         const Vec3 size = box_.size();
         const int all = (size.x > TOLERANCE ? 1 : 0) + (size.y > TOLERANCE ? 1 : 0) + (size.z > TOLERANCE ? 1 : 0);
         // The corners keep the proportions, the others do not; Shift is the other way round.
-        return (axesOf(*held_) == all && all > 1) != modifiers_.shift;
+        return (axesOf(*current()) == all && all > 1) != modifiers_.shift;
+    }
+
+    std::string ScaleTool::axesInWords(const char* what) const
+    {
+        const auto& grip = current();
+        if (!grip || isUniform())
+            return what;
+        std::string names;
+        const Transform axes = editor_.axes();
+        for (const auto& [side, axis] : {std::pair{grip->x, frame_.x}, std::pair{grip->y, frame_.y}, std::pair{grip->z, frame_.z}})
+            if (side != 0)
+                // A group that is turned has directions without a color.
+                if (const char* color = parallel(axis, axes.x, 1e-3) ? "Red" : parallel(axis, axes.y, 1e-3) ? "Green" : parallel(axis, axes.z, 1e-3) ? "Blue" : nullptr)
+                    names += (names.empty() ? "" : ", ") + std::string(color);
+        return names.empty() ? what : names + " " + what;
     }
 
     void ScaleTool::move(Vec2 pixel, Modifiers modifiers)
@@ -900,6 +915,8 @@ namespace sketch
     {
         if (!held_)
             return false;
+        if (!isRunning_)
+            hovered_.reset(); // the last one is meant, wherever the mouse is now
         const auto parts = splitList(text);
         if (parts.empty() || (parts.size() != 1 && parts.size() != static_cast<std::size_t>(axesOf(*held_))))
             return false;
@@ -968,7 +985,7 @@ namespace sketch
 
     std::string ScaleTool::measure() const
     {
-        if (!held_)
+        if (!held_ || (!isRunning_ && hovered_))
             return "";
         if (isUniform())
             return formatNumber(factors_.x, 2);
@@ -989,15 +1006,26 @@ namespace sketch
             for (const std::size_t bit : {1U, 2U, 4U})
                 if ((i & bit) == 0 && !same(corners[i], corners[i | bit]))
                     overlay.lines.push_back({shown.point(frame_.point(corners[i])), shown.point(frame_.point(corners[i | bit])), Color{250, 226, 0, 255}, 2, false});
+        const auto& now = current();
+        const bool showsOne = isRunning_ || hovered_;
+        const auto add = [&](Vec3 at, Color color, double size) { overlay.cubes.push_back({shown.point(at), {frame_.x, frame_.y, frame_.z}, color, size}); };
+        constexpr Color STILL{255, 120, 120, 255};
         for (const Grip grip : grips())
         {
-            const bool active = isRunning_ ? held_ == grip : hovered_ == grip;
-            const bool opposite = isRunning_ && !modifiers_.ctrl && *held_ == Grip{-grip.x, -grip.y, -grip.z};
+            const bool active = showsOne && now == grip, opposite = showsOne && !modifiers_.ctrl && *now == Grip{-grip.x, -grip.y, -grip.z};
             if (isRunning_ && !active && !opposite)
                 continue;
-            overlay.dots.push_back({shown.point(placeOf(grip)), active || opposite ? colors::RED : colors::GREEN, Overlay::Dot::Shape::Square, active ? 14.0 : 12.0});
+            add(placeOf(grip), active ? colors::RED : opposite ? STILL : Color{20, 205, 40, 255}, active ? 12 : 10);
         }
+        if (!showsOne)
+            return;
+        const Vec3 still = modifiers_.ctrl ? frame_.point(box_.center()) : placeOf({-now->x, -now->y, -now->z});
+        if (modifiers_.ctrl)
+            add(still, STILL, 10);
+        overlay.lines.push_back({shown.point(still), shown.point(placeOf(*now)), colors::BLACK, 1, true});
         if (isRunning_ && !snap_.tip.empty())
             overlay.tip = Overlay::Label{{pixel_.x + 18, pixel_.y + 20}, snap_.tip};
+        else if (!isRunning_)
+            overlay.tip = Overlay::Label{{pixel_.x + 18, pixel_.y + 20}, axesInWords(isUniform() ? "Uniform Scale" : "Scale") + (modifiers_.ctrl ? " about the Center" : " from the Opposite Side")};
     }
 }

@@ -7,6 +7,7 @@ A ZIP archive, so that any tool can look inside:
 | `manifest.json` | `format` (`"csk"`), `version` (3), `generator`, `lengthUnit` (`"mm"`) |
 | `model.json` | the model |
 | `textures/<name>` | pictures of materials and watermarks, PNG or JPEG among others, as they were imported |
+| `scenes/<number>.png` | small pictures of the scenes; may be missing |
 | `thumbnail.png` | a small picture of the model; may be missing |
 
 A reader refuses a `version` larger than its own and ignores members it does not know. Members with their usual value are left out.
@@ -74,7 +75,7 @@ UTC), `north` (degrees from the y axis, clockwise), `light`, `dark` (0 to 100).
 
 ### Scenes
 
-`name`, `description`, `inAnimation` (usually true), and what the scene keeps: `camera`, `style`, `shadows` with `fog`, `hiddenLayers`, `activeSection` (an
+`name`, `description`, `inAnimation` (usually true), `picture` (a file in `scenes/`), and what the scene keeps: `camera`, `style`, `shadows` with `fog`, `hiddenLayers`, `activeSection` (an
 index into the sections of the model itself, or null), `axes`. What is missing stays as it is when the scene is shown. `animation` has
 `sceneSeconds` for the way to a scene and `sceneDelay` for staying there.
 

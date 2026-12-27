@@ -482,7 +482,7 @@ TEST(File, KeepsWhatTheCommandsMake)
     commands::addLayer(document);
     hand.editor.selectAll();
     commands::makeInstance(document, Definition::Kind::Component, "Block", "A block", true);
-    commands::change(document, "Scene", [&](Model& model) { model.scenes.push_back(commands::sceneOf(document, hand.editor.camera(), "One")); });
+    commands::change(document, "Scene", [&](Model& model) { model.scenes.push_back(commands::sceneOf(document, hand.editor.camera(), "One")); model.scenes[0].picture = std::make_shared<const Bytes>(Bytes{1, 2, 3}); });
     const file::Contents back = file::read(file::write({document.model(), hand.editor.camera(), {}}));
     EXPECT_EQ(back.model.definitions.size(), 2U);
     const Definition& block = back.model.definition(back.model.root().instances[0].definition);
@@ -491,4 +491,6 @@ TEST(File, KeepsWhatTheCommandsMake)
     EXPECT_EQ(block.mesh.faces.size(), 6U);
     ASSERT_EQ(back.model.scenes.size(), 1U);
     EXPECT_EQ(back.model.scenes[0].camera, hand.editor.camera());
+    ASSERT_TRUE(back.model.scenes[0].picture);
+    EXPECT_EQ(*back.model.scenes[0].picture, (Bytes{1, 2, 3}));
 }

@@ -201,6 +201,8 @@ namespace sketch
         friend bool operator==(const Fog&, const Fog&) = default;
     };
 
+    using Bytes = std::vector<std::uint8_t>;
+
     /// A view that is kept under a name.
     struct Scene
     {
@@ -214,9 +216,8 @@ namespace sketch
         bool keepsCamera = true, keepsStyle = true, keepsShadows = true, keepsLayers = true, keepsSections = true, keepsAxes = true;
         Transform axes;
         bool inAnimation = true;
+        std::shared_ptr<const Bytes> picture; ///< a small PNG of what it shows; may be missing
     };
-
-    using Bytes = std::vector<std::uint8_t>;
 
     /// Everything that is saved and that the history takes back. Copying one is cheap: what is large is shared.
     struct Model

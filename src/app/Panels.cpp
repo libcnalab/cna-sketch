@@ -480,7 +480,7 @@ namespace sketch::app
                 std::ostringstream text;
                 text << chosen_ << ' ' << model().sceneSeconds << ' ' << model().sceneDelay;
                 for (const auto& s : model().scenes)
-                    text << '|' << s.name << '/' << s.description << s.inAnimation << s.keepsCamera << s.keepsStyle << s.keepsShadows << s.keepsLayers << s.keepsSections << s.keepsAxes;
+                    text << '|' << s.name << '/' << s.description << s.inAnimation << s.keepsCamera << s.keepsStyle << s.keepsShadows << s.keepsLayers << s.keepsSections << s.keepsAxes << s.picture.get();
                 return text.str();
             }
             std::shared_ptr<Node> build() override
@@ -514,6 +514,14 @@ namespace sketch::app
                         run([&] { chosen_ = i; });
                         context_.goToScene(i);
                     });
+                    if (scenes[i].picture)
+                        if (const auto picture = pictures_.of(scenes[i].picture))
+                        {
+                            auto view = std::make_shared<image::ImageView>(picture);
+                            view->setFitWidth(64);
+                            view->setFitHeight(48);
+                            entry->setGraphic(view);
+                        }
                     box->getChildren().add(entry);
                 }
                 if (scenes.empty())
@@ -569,6 +577,19 @@ namespace sketch::app
                 });
             }
             std::size_t chosen_ = 0;
+            /// The pictures as CNAUI wants them, as long as the scenes have them.
+            struct Pictures
+            {
+                std::shared_ptr<image::Image> of(const std::shared_ptr<const Bytes>& bytes)
+                {
+                    std::erase_if(known, [](const auto& one) { return one.first.expired(); });
+                    for (const auto& [source, picture] : known)
+                        if (source.lock() == bytes)
+                            return picture;
+                    return known.emplace_back(bytes, std::make_shared<image::Image>(std::span<const unsigned char>(*bytes))).second;
+                }
+                std::vector<std::pair<std::weak_ptr<const Bytes>, std::shared_ptr<image::Image>>> known;
+            } pictures_;
         };
 
         // ---- Shadows -------------------------------------------------------------------------------

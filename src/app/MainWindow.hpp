@@ -117,6 +117,8 @@ namespace sketch::app
         void goToScene(std::size_t scene);
         void addScene();
         void updateScene(std::size_t scene);
+        /// Takes a small picture of the view for the list of scenes.
+        void pictureScene(std::size_t scene);
         void play(bool on);
         /// Goes to the next scene when it is time. @return whether the animation goes on
         bool animate(double seconds);

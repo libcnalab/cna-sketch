@@ -136,7 +136,7 @@ namespace sketch
         bool enter(const std::string& text) override;
         void cancel() override;
         [[nodiscard]] std::string status() const override;
-        [[nodiscard]] std::string measureLabel() const override { return "Scale"; }
+        [[nodiscard]] std::string measureLabel() const override { return axesInWords("Scale"); }
         [[nodiscard]] std::string measure() const override;
         [[nodiscard]] Cursor cursor() const override { return Cursor::Scale; }
         void draw(Overlay& overlay) const override;
@@ -160,6 +160,10 @@ namespace sketch
         [[nodiscard]] Vec3 anchor() const;
         /// Whether all axes of the grip get the same factor.
         [[nodiscard]] bool isUniform() const;
+        /// The grip that is held or was last, or before that the one under the mouse.
+        [[nodiscard]] const std::optional<Grip>& current() const { return isRunning_ || !hovered_ ? held_ : hovered_; }
+        /// "Red, Green Scale" for the axes that the grip changes; only the last word for all of them alike.
+        [[nodiscard]] std::string axesInWords(const char* what) const;
         [[nodiscard]] Vec3 filled(const std::vector<double>& factors) const;
         [[nodiscard]] static int axesOf(Grip grip) { return (grip.x != 0 ? 1 : 0) + (grip.y != 0 ? 1 : 0) + (grip.z != 0 ? 1 : 0); }
         Box box_;       ///< in the coordinates of frame_

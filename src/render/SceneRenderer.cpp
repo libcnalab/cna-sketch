@@ -1315,6 +1315,28 @@ namespace sketch
                 over.line(line.a, line.b, line.color, line.width * scale, line.dashed);
             graphics.setDepthStencilStateProperty(gfx::DepthStencilState::None);
             drawLoose(over, toClip, 0);
+            if (!picture.overlay->cubes.empty())
+            {
+                auto cubes = picture.overlay->cubes;
+                std::ranges::stable_sort(cubes, std::greater{}, [&](const Overlay::Cube& c) { return projection.depth(c.at); });
+                Loose solid{eye, {}, {}};
+                for (const Overlay::Cube& cube : cubes)
+                {
+                    const double half = cube.size * projection.pixelSize(cube.at) * scale / 2;
+                    const Vec3 toEye = camera.perspective ? eye - cube.at : -forward;
+                    for (std::size_t i = 0; i < 3; ++i)
+                    {
+                        const Vec3 out = cube.axes[i] * (dot(cube.axes[i], toEye) < 0 ? -half : half), u = cube.axes[(i + 1) % 3] * half, v = cube.axes[(i + 2) % 3] * half;
+                        const double shade = i == 2 ? 1 : i == 1 ? 0.8 : 0.62;
+                        const auto dim = [&](std::uint8_t c) { return static_cast<std::uint8_t>(c * shade); };
+                        const Color color{dim(cube.color.r), dim(cube.color.g), dim(cube.color.b), cube.color.a};
+                        const Vec3 c = cube.at + out;
+                        solid.triangle(c - u - v, c + u - v, c + u + v, color);
+                        solid.triangle(c - u - v, c + u + v, c - u + v, color);
+                    }
+                }
+                drawLoose(solid, toClip, 0);
+            }
         }
         std::erase_if(d.solids, [&](const auto& item) { return !used.contains(item.first); });
         std::erase_if(d.textures, [](const auto& item) { return !item.second.used; });

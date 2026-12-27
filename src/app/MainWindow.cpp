@@ -846,7 +846,20 @@ namespace sketch::app
         Scene scene = commands::sceneOf(editor_.document, editor_.camera(), name);
         scene_ = scenes.size();
         commands::change(editor_.document, "Add Scene", [&](Model& m) { m.scenes.push_back(std::move(scene)); });
+        pictureScene(scene_);
         update();
+    }
+
+    void MainWindow::pictureScene(std::size_t scene)
+    {
+        const std::string name = editor_.document.model().scenes[scene].name;
+        viewport_->take({128, 96, false, true, std::nullopt}, [this, scene, name](const sketch::Image& image, const std::string& reason) {
+            const auto& scenes = editor_.document.model().scenes;
+            if (!reason.empty() || editor_.document.isRunning() || scene >= scenes.size() || scenes[scene].name != name)
+                return; // it does without
+            editor_.document.adjust([&](Model& m) { m.scenes[scene].picture = std::make_shared<const Bytes>(encodePng(image)); });
+            update();
+        });
     }
 
     void MainWindow::updateScene(std::size_t scene)
@@ -866,6 +879,7 @@ namespace sketch::app
         now.keepsAxes = before.keepsAxes;
         now.inAnimation = before.inAnimation;
         commands::change(editor_.document, "Update Scene", [&](Model& m) { m.scenes[scene] = std::move(now); });
+        pictureScene(scene);
         showStatus("\"" + before.name + "\" now shows this view.");
     }
 

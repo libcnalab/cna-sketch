@@ -344,6 +344,7 @@ namespace sketch::file
         Json out(const Fog& f) { return {{"shown", f.shown}, {"from", f.from}, {"to", f.to}, {"useBackground", f.useBackground}, {"color", out(f.color)}}; }
 
         std::string pictureName(const std::string& texture) { return "textures/" + texture; }
+        std::string scenePicture(std::size_t scene) { return "scenes/" + std::to_string(scene + 1) + ".png"; }
         Bytes bytes(const std::string& text) { return Bytes(text.begin(), text.end()); }
 
         // ---- reading -------------------------------------------------------------------------------
@@ -741,6 +742,8 @@ namespace sketch::file
             }
             if (scene.keepsAxes)
                 one["axes"] = out(scene.axes);
+            if (scene.picture)
+                one["picture"] = scenePicture(j["scenes"].size());
             j["scenes"].push_back(std::move(one));
         }
         if (!model.scenes.empty())
@@ -749,6 +752,9 @@ namespace sketch::file
         std::vector<zip::Entry> entries{{"manifest.json", manifest("csk")}, {"model.json", dump(j, -1)}};
         for (const auto& [name, data] : model.textures)
             entries.push_back({pictureName(name), *data, false});
+        for (std::size_t i = 0; i < model.scenes.size(); ++i)
+            if (model.scenes[i].picture)
+                entries.push_back({scenePicture(i), *model.scenes[i].picture, false});
         if (!contents.thumbnail.empty())
             entries.push_back({"thumbnail.png", contents.thumbnail, false});
         return zip::pack(entries);
@@ -887,6 +893,10 @@ namespace sketch::file
                             scene.hiddenLayers.push_back(index(l, counts.layers, "layer"));
                     if (scene.keepsSections && !s["activeSection"].is_null())
                         scene.activeSection = index(s["activeSection"], model.root().sections.size(), "section");
+                    std::string picture;
+                    get(s, "picture", picture);
+                    if (const auto file = files.find(picture); file != files.end() && picture.starts_with("scenes/"))
+                        scene.picture = std::make_shared<const Bytes>(std::move(file->second));
                     model.scenes.push_back(std::move(scene));
                 }
             if (const auto animation = j.find("animation"); animation != j.end())
