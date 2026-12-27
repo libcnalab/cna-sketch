@@ -137,7 +137,7 @@ void main()
     // The map holds the flat faces, whatever the normals say: they decide how far a point must keep from itself.
     float flatLight = abs(dot(normalize(vFlat), Light));
     float sun = ShadowOn == 1 && toLight > 0.0 ? lit(vPosition, 1.7 * sqrt(max(0.0, 1.0 - flatLight * flatLight)) / max(flatLight, 0.05)) : 1.0;
-    vec3 shaded = color.rgb * min(Ambient + Diffuse * toLight * sun, 1.05);
+    vec3 shaded = color.rgb * min(Ambient + Diffuse * toLight * sun, 1.0);
     shaded = veiled(mix(fogged(shaded, vPosition), vec3(1.0), Fade), vPosition);
     oColor = vec4(shaded, color.a);
 }

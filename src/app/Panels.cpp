@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include <algorithm>
+#include <cmath>
 #include <array>
 #include <cstdlib>
 #include <filesystem>
@@ -11,6 +12,7 @@
 
 #include "CNAUI/scene/control/RadioButton.hpp"
 #include "CNAUI/scene/control/ScrollPane.hpp"
+#include "CNAUI/scene/control/Slider.hpp"
 #include "CNAUI/scene/control/ToggleGroup.hpp"
 #include "CNAUI/scene/control/TreeItem.hpp"
 #include "CNAUI/scene/control/TreeView.hpp"
@@ -796,7 +798,18 @@ namespace sketch::app
                 // Moving a slider makes no steps in the history.
                 const auto change = [this](const std::function<void(Shadows&)>& how) { own([&] { document().adjust([&](Model& m) { how(m.shadows); }, true); }); };
                 const auto flag = [&](const char* text, bool Shadows::*member) { return check(text, s.*member, [change, member](bool on) { change([&](Shadows& to) { to.*member = on; }); }); };
-                box->getChildren().add(flag("Show shadows", &Shadows::shown));
+                box->getChildren().add(check("Show shadows", s.shown, [this](bool on) { run([&] { document().adjust([&](Model& m) { m.shadows.shown = on; }, true); }); }));
+                std::vector<double> zones{-12, -11, -10, -9.5, -9, -8, -7, -6, -5, -4, -3.5, -3, -2, -1, 0, 1, 2, 3, 3.5, 4, 4.5, 5, 5.5, 5.75, 6, 6.5, 7, 8, 8.75, 9, 9.5, 10, 10.5, 11, 12, 12.75, 13, 14};
+                if (std::ranges::find(zones, s.zone) == zones.end())
+                    zones.insert(std::ranges::upper_bound(zones, s.zone), s.zone);
+                std::vector<std::string> zoneNames;
+                for (const double zone : zones)
+                {
+                    const int minutes = static_cast<int>(std::lround(std::abs(zone) * 60));
+                    std::ostringstream name;
+                    name << "UTC" << (zone < 0 ? "-" : "+") << minutes / 60 / 10 << minutes / 60 % 10 << ':' << minutes % 60 / 10 << minutes % 10;
+                    zoneNames.push_back(name.str());
+                }
 
                 static constexpr int days[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
                 const auto change2 = [this](const std::function<void(Shadows&)>& how) { run([&] { document().adjust([&](Model& m) { how(m.shadows); }, true); }); };
@@ -808,23 +821,47 @@ namespace sketch::app
                 auto time = small(field(formatClock(s.minute), [change2](const std::string& text) {
                                       const auto to = parseClock(text);
                                       change2([&](Shadows& all) { all.minute = to.value_or(all.minute); });
-                                      }), 58);
+                                      }), 66);
                 auto date = small(field(formatDay(s.month, s.day), [change2](const std::string& text) {
                                       const auto to = parseDay(text);
                                       change2([&](Shadows& all) { std::tie(all.month, all.day) = to.value_or(std::pair{all.month, all.day}); });
-                                      }), 58);
+                                      }), 66);
                 time->setTooltip(std::make_shared<Tooltip>("For instance 13:30 or 1:30 pm"));
                 date->setTooltip(std::make_shared<Tooltip>("For instance Nov 8 or 11/8"));
-                auto sun = std::make_shared<Label>();
-                const auto sunny = [this, sun = sun.get()] {
-                    const auto rise = sunriseAndSunset(model().shadows);
-                    sun->setText(rise ? "Sunrise " + formatClock(rise->first) + ", sunset " + formatClock(rise->second) : "The sun does not rise or set on this day.");
+                // The slider goes from sunrise to sunset. A time in the night can be typed; then the slider stands at its end.
+                const auto mark = [](const std::string& text) {
+                    auto one = std::make_shared<Label>(text);
+                    one->setStyle("-fx-text-fill: #666666; -fx-font-size: 10px;");
+                    one->setMinWidth(Region::USE_PREF_SIZE);
+                    return one;
                 };
-                sunny();
-                auto hours = slider(0, 1439, s.minute, [change, time = time.get()](double v) {
+                const auto spring = [] {
+                    auto one = std::make_shared<Region>();
+                    HBox::setHgrow(one, Priority::ALWAYS);
+                    return one;
+                };
+                auto rises = mark(""), sets = mark("");
+                auto moving = std::make_shared<bool>(true);
+                const auto daylight = [this] { return sunriseAndSunset(model().shadows).value_or(std::pair{0, 1439}); };
+                const auto [first, last] = daylight();
+                auto hours = std::static_pointer_cast<Slider>(slider(first, std::max(first + 1, last), s.minute, [change, moving, time = time.get()](double v) {
+                    if (!*moving)
+                        return;
                     change([&](Shadows& to) { to.minute = static_cast<int>(v); });
                     time->setText(formatClock(static_cast<int>(v)));
-                });
+                }));
+                const auto sunny = [this, daylight, moving, hours = hours.get(), rises = rises.get(), sets = sets.get()] {
+                    const auto [from, to] = daylight();
+                    rises->setText(formatClock(from));
+                    sets->setText(formatClock(to));
+                    *moving = false;
+                    hours->setMin(0);
+                    hours->setMax(std::max(from + 1, to));
+                    hours->setMin(from);
+                    hours->setValue(std::clamp(model().shadows.minute, from, std::max(from + 1, to)));
+                    *moving = true;
+                };
+                sunny();
                 int dayOfYear = s.day;
                 for (int m = 1; m < s.month; ++m)
                     dayOfYear += days[m - 1];
@@ -843,13 +880,29 @@ namespace sketch::app
                     HBox::setHgrow(slider, Priority::ALWAYS);
                     return line({slider, label});
                 };
-                box->getChildren().addAll(row("Time", wide(hours, time)), row("Date", wide(year, date)), sun);
+                auto dayMarks = std::make_shared<HBox>();
+                dayMarks->getChildren().addAll(rises, spring(), mark("Noon"), spring(), sets);
+                auto monthMarks = std::make_shared<HBox>();
+                for (const char letter : std::string_view("JFMAMJJASOND"))
+                {
+                    if (!monthMarks->getChildren().isEmpty())
+                        monthMarks->getChildren().add(spring());
+                    monthMarks->getChildren().add(mark(std::string(1, letter)));
+                }
+                const auto marked = [](const std::shared_ptr<Node>& slider, const std::shared_ptr<HBox>& marks) {
+                    marks->setPadding(Insets(0, 6, 0, 6));
+                    auto both = std::make_shared<VBox>(0);
+                    both->getChildren().addAll(slider, marks);
+                    return both;
+                };
+                auto zone = choice(zoneNames, static_cast<int>(std::ranges::find(zones, s.zone) - zones.begin()), [change2, zones](int i) { change2([&](Shadows& to) { to.zone = zones[static_cast<std::size_t>(i)]; }); });
+                box->getChildren().addAll(row("Time zone", zone), row("Time", wide(marked(hours, dayMarks), time)), row("Date", wide(marked(year, monthMarks), date)));
                 for (const auto& [label, member] : {std::pair{"Light", &Shadows::light}, {"Dark", &Shadows::dark}})
                 {
                     auto number = small(field(std::to_string(s.*member), [change2, member](const std::string& text) {
                                             const auto to = parseNumber(text);
                                             change2([&](Shadows& all) { all.*member = to ? static_cast<int>(std::clamp(*to, 0.0, 100.0)) : all.*member; });
-                                            }), 58);
+                                            }), 66);
                     box->getChildren().add(row(label, wide(slider(0, 100, s.*member, [change, member, number = number.get()](double v) {
                                                                change([&](Shadows& to) { to.*member = static_cast<int>(v); });
                                                                number->setText(std::to_string(static_cast<int>(v)));
@@ -857,17 +910,21 @@ namespace sketch::app
                 }
                 box->getChildren().add(flag("Use the sun for shading without shadows", &Shadows::useSunForShading));
                 box->getChildren().add(heading("Show on"));
-                box->getChildren().addAll(flag("Faces", &Shadows::onFaces), flag("Ground", &Shadows::onGround), flag("Also from edges without faces", &Shadows::fromEdges));
+                for (const auto& [text, member] : {std::pair{"Faces", &Shadows::onFaces}, {"Ground", &Shadows::onGround}, {"Also from edges without faces", &Shadows::fromEdges}})
+                {
+                    auto one = flag(text, member);
+                    one->setDisable(!s.shown);
+                    box->getChildren().add(one);
+                }
                 box->getChildren().add(heading("Place"));
                 const auto number = [&](const char* label, double Shadows::*member, double least, double most) {
-                    box->getChildren().add(row(label, field(formatNumber(s.*member, 4), [this, change, member, least, most](const std::string& text) {
+                    box->getChildren().add(row(label, field(formatNumber(s.*member, 4), [change2, member, least, most](const std::string& text) {
                                                    if (const auto value = parseNumber(text); value && *value >= least && *value <= most)
-                                                       change([&](Shadows& to) { to.*member = *value; });
+                                                       change2([&](Shadows& to) { to.*member = *value; });
                                                })));
                 };
                 number("Latitude", &Shadows::latitude, -90, 90);
                 number("Longitude", &Shadows::longitude, -180, 180);
-                number("Hours to UTC", &Shadows::zone, -12, 14);
                 number("North angle", &Shadows::north, -360, 360);
                 return box;
             }

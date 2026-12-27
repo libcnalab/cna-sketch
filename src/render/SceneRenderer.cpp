@@ -604,8 +604,22 @@ namespace sketch
                 all.add(Vec3{c.x + fall.x, c.y + fall.y, 0});
             }
             ground = {all.low, Vec3{all.high.x, all.low.y, 0}, all.high, Vec3{all.low.x, all.high.y, 0}};
+            // The rectangle may reach behind the eye. Of a plane, the nearest that is seen is in a corner of the picture; the depth
+            // is to begin no nearer than that, or it would be too coarse to tell an edge from the face before it.
+            double from = std::numeric_limits<double>::infinity(), seen = from;
             for (const Vec3 corner : ground)
-                reach(corner);
+            {
+                from = std::min(from, projection.depth(corner));
+                farthest = std::max(farthest, projection.depth(corner));
+            }
+            if (camera.perspective)
+            {
+                for (const Vec2 pixel : {Vec2{0, 0}, Vec2{projection.width(), 0}, Vec2{0, projection.height()}, Vec2{projection.width(), projection.height()}})
+                    if (const Vec3 way = projection.ray(pixel).direction; way.z < 0)
+                        seen = std::min(seen, eye.z * dot(way, forward) / -way.z);
+                from = std::max(from, seen);
+            }
+            nearest = std::min(nearest, from);
         }
         if (picture.overlay != nullptr)
         {
@@ -619,7 +633,8 @@ namespace sketch
                 for (const Vec3 p : fill.first)
                     reach(p);
         }
-        reach({});
+        if (!camera.perspective || projection.depth({}) > 0) // the axes behind the eye are cut off
+            reach({});
         farthest = std::max(farthest * 1.02, 1.0) + 10;
         if (camera.perspective)
             nearest = std::max(nearest * 0.98 - 10, std::max(1.0, farthest * 2e-5));
@@ -969,10 +984,12 @@ namespace sketch
         }
         std::ranges::stable_sort(transparent, std::greater{}, &Draw::depth);
 
-        const bool ownSun = shadows || model.shadows.useSunForShading;
+        const bool ownSun = model.shadows.shown || model.shadows.useSunForShading;
         // Without the sun the light comes from the viewer, a little from the left.
         const Vec3 light = ownSun ? (sun.z > 0 ? sun : Vec3{0, 0, 1}) : normalized(-camera.withThreePoints().forward() + camera.upward() * 0.05 - camera.right() * 0.1);
-        const double ambient = ownSun ? 0.25 + model.shadows.dark / 100.0 * 0.6 : 0.42, diffuse = ownSun ? (model.shadows.light / 100.0) * 0.65 : 0.75;
+        // At night next to nothing is left of the light, whatever is set.
+        const bool night = ownSun && sun.z <= 0;
+        const double ambient = night ? 0.2 : ownSun ? 0.2 + model.shadows.dark / 100.0 : 0.42, diffuse = night ? 0 : ownSun ? model.shadows.light / 100.0 : 0.75;
         const gfx::RasterizerState& facesBehind = (style.profiles && style.profileWidth > 1) || style.depthCue ? d.behind : d.closeBehind;
         const auto drawFaces = [&](const std::vector<Draw>& draws) {
             if (draws.empty() || style.faces == Style::Faces::Wireframe)
@@ -1062,7 +1079,7 @@ namespace sketch
             Device::set(effect, "ToEye", matrixOf({}));
             Device::set(effect, "ToNormal", matrixOf({}));
             Device::set(effect, "GroundShadow", 1);
-            Device::set(effect, "Ambient", ambient);
+            Device::set(effect, "Ambient", 0.2 + 0.8 * model.shadows.dark / 100.0);
             Device::set(effect, "ShadowTexel", 1.0 / Device::SHADOW_SIZE);
             Device::set(effect, "ToShadow", toShadow);
             Device::set(effect, "FrontMap", 0);
