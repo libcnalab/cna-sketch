@@ -2,6 +2,7 @@
 #include "core/Commands.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 
 #include "core/Edit.hpp"
@@ -584,6 +585,7 @@ namespace sketch::commands
         Importer importer(document.change(), clip.model);
         Definition content = clip.content;
         importer.adopt(content);
+        forEachHiding(content, [](Hiding& hidden) { hidden.scenes = 0; }); // what is new is seen in all scenes
         // What would contain itself cannot be put there.
         const Id open = document.activeDefinition();
         for (const Id i : content.instances.ids().list())
@@ -1015,6 +1017,50 @@ namespace sketch::commands
         return scene;
     }
 
+    namespace
+    {
+        /// Changes what is hidden, in the definitions where that makes a difference.
+        void changeHiding(Model& model, const std::function<void(Hiding&)>& change, bool isSeen)
+        {
+            for (const Id id : model.definitions.ids().list())
+            {
+                bool differs = false;
+                forEachHiding(model.definition(id), [&](const Hiding& hidden) {
+                    Hiding other = hidden;
+                    change(other);
+                    differs = differs || other.now != hidden.now || other.scenes != hidden.scenes;
+                });
+                if (!differs)
+                    continue;
+                Definition d = model.definition(id);
+                forEachHiding(d, change);
+                if (isSeen)
+                    d.touch();
+                model.definitions[id] = std::make_shared<const Definition>(std::move(d));
+            }
+        }
+    }
+
+    void keepHidden(Model& model, std::size_t at)
+    {
+        Scene& scene = model.scenes[at];
+        if (scene.mark < 0)
+        {
+            std::uint64_t used = 0;
+            for (const Scene& one : model.scenes)
+                if (one.mark >= 0)
+                    used |= std::uint64_t{1} << one.mark;
+            scene.mark = std::countr_one(used);
+            if (scene.mark >= Scene::MARKS)
+                scene.mark = -1;
+        }
+        scene.keepsHidden = scene.mark >= 0;
+        if (!scene.keepsHidden)
+            return;
+        const std::uint64_t bit = std::uint64_t{1} << scene.mark;
+        changeHiding(model, [bit](Hiding& hidden) { hidden.scenes = hidden.now ? hidden.scenes | bit : hidden.scenes & ~bit; }, false);
+    }
+
     void show(Document& document, const Scene& scene)
     {
         document.adjust([&](Model& model) {
@@ -1030,6 +1076,8 @@ namespace sketch::commands
                     model.layers[l].visible = std::ranges::find(scene.hiddenLayers, l) == scene.hiddenLayers.end();
             if (scene.keepsAxes)
                 model.axes = scene.axes;
+            if (scene.keepsHidden && scene.mark >= 0)
+                changeHiding(model, [bit = std::uint64_t{1} << scene.mark](Hiding& hidden) { hidden.now = (hidden.scenes & bit) != 0; }, true);
             if (!scene.keepsSections)
                 return;
             const auto& now = model.root().sections;

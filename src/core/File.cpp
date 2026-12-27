@@ -130,7 +130,19 @@ namespace sketch::file
         struct Numbers
         {
             std::map<Id, Id> definitions, materials, layers;
+            std::vector<std::pair<std::uint64_t, std::size_t>> scenes; ///< the marks of those that keep what is hidden
         };
+        void putHidden(Json& to, const Hiding& hidden, const Numbers& numbers)
+        {
+            put(to, "hidden", hidden.now);
+            Json scenes = Json::array();
+            if (hidden.scenes != 0)
+                for (const auto& [bit, scene] : numbers.scenes)
+                    if (hidden.scenes & bit)
+                        scenes.push_back(scene);
+            if (!scenes.empty())
+                to["hiddenIn"] = std::move(scenes);
+        }
         void putId(Json& to, const char* key, Id id, const std::map<Id, Id>& numbers)
         {
             if (const auto it = numbers.find(id); it != numbers.end())
@@ -157,7 +169,7 @@ namespace sketch::file
                 Json one = Json::array({vertexOf.at(edge.a), vertexOf.at(edge.b)}), more = Json::object();
                 put(more, "soft", edge.soft);
                 put(more, "smooth", edge.smooth);
-                put(more, "hidden", edge.hidden);
+                putHidden(more, edge.hidden, numbers);
                 putId(more, "curve", edge.curve, curveOf);
                 putId(more, "material", edge.material, numbers.materials);
                 putLayer(more, edge.layer, numbers);
@@ -182,7 +194,7 @@ namespace sketch::file
                 putId(one, "front", face.look.front, numbers.materials);
                 putId(one, "back", face.look.back, numbers.materials);
                 putLayer(one, face.look.layer, numbers);
-                put(one, "hidden", face.look.hidden);
+                putHidden(one, face.look.hidden, numbers);
                 put(one, "castsShadows", face.look.castsShadows, true);
                 put(one, "receivesShadows", face.look.receivesShadows, true);
                 for (const bool back : {false, true})
@@ -227,7 +239,7 @@ namespace sketch::file
                 put(one, "name", instance.name);
                 putId(one, "material", instance.material, numbers.materials);
                 putLayer(one, instance.layer, numbers);
-                put(one, "hidden", instance.hidden);
+                putHidden(one, instance.hidden, numbers);
                 put(one, "locked", instance.locked);
                 put(one, "castsShadows", instance.castsShadows, true);
                 put(one, "receivesShadows", instance.receivesShadows, true);
@@ -239,7 +251,7 @@ namespace sketch::file
                 Json one = {{"point", out(d.guides[g].point)}};
                 if (d.guides[g].isLine())
                     one["direction"] = out(d.guides[g].direction);
-                put(one, "hidden", d.guides[g].hidden);
+                putHidden(one, d.guides[g].hidden, numbers);
                 j["guides"].push_back(std::move(one));
             }
             for (const Id n : d.notes.ids())
@@ -257,7 +269,7 @@ namespace sketch::file
                 if (note.leader == Note::Leader::View)
                     one["beside"] = out(note.beside);
                 putLayer(one, note.layer, numbers);
-                put(one, "hidden", note.hidden);
+                putHidden(one, note.hidden, numbers);
                 j["texts"].push_back(std::move(one));
             }
             for (const Id n : d.dimensions.ids())
@@ -270,7 +282,7 @@ namespace sketch::file
                 if (dimension.where != Dimension::Where::Middle)
                     one["textAt"] = WHERES(dimension.where);
                 putLayer(one, dimension.layer, numbers);
-                put(one, "hidden", dimension.hidden);
+                putHidden(one, dimension.hidden, numbers);
                 j["dimensions"].push_back(std::move(one));
             }
             for (const Id s : d.sections.ids())
@@ -280,7 +292,7 @@ namespace sketch::file
                 put(one, "name", section.name);
                 put(one, "active", section.active);
                 putLayer(one, section.layer, numbers);
-                put(one, "hidden", section.hidden);
+                putHidden(one, section.hidden, numbers);
                 j["sections"].push_back(std::move(one));
             }
             return j;
@@ -606,7 +618,16 @@ namespace sketch::file
         struct Counts
         {
             std::size_t definitions = 0, materials = 0, layers = 0;
+            std::vector<int> marks = {}; ///< of the scenes
         };
+        void getHidden(const json& from, Hiding& hidden, const Counts& counts)
+        {
+            get(from, "hidden", hidden.now);
+            if (const auto scenes = from.find("hiddenIn"); scenes != from.end())
+                for (const auto& s : *scenes)
+                    if (const int mark = counts.marks[index(s, counts.marks.size(), "scene")]; mark >= 0)
+                        hidden.scenes |= std::uint64_t{1} << mark;
+        }
         Id optionalIndex(const json& j, const char* key, std::size_t count, Id otherwise)
         {
             const auto it = j.find(key);
@@ -640,7 +661,7 @@ namespace sketch::file
                 Edge& edge = mesh.edges[made];
                 get(e[2], "soft", edge.soft);
                 get(e[2], "smooth", edge.smooth);
-                get(e[2], "hidden", edge.hidden);
+                getHidden(e[2], edge.hidden, counts);
                 edge.curve = optionalIndex(e[2], "curve", mesh.curves.size(), NONE);
                 edge.material = optionalIndex(e[2], "material", counts.materials, NONE);
                 edge.layer = optionalIndex(e[2], "layer", counts.layers, 0);
@@ -660,7 +681,7 @@ namespace sketch::file
                 look.front = optionalIndex(f, "front", counts.materials, NONE);
                 look.back = optionalIndex(f, "back", counts.materials, NONE);
                 look.layer = optionalIndex(f, "layer", counts.layers, 0);
-                get(f, "hidden", look.hidden);
+                getHidden(f, look.hidden, counts);
                 get(f, "castsShadows", look.castsShadows);
                 get(f, "receivesShadows", look.receivesShadows);
                 for (const bool back : {false, true})
@@ -707,7 +728,7 @@ namespace sketch::file
                 get(one, "name", instance.name);
                 instance.material = optionalIndex(one, "material", counts.materials, NONE);
                 instance.layer = optionalIndex(one, "layer", counts.layers, 0);
-                get(one, "hidden", instance.hidden);
+                getHidden(one, instance.hidden, counts);
                 get(one, "locked", instance.locked);
                 get(one, "castsShadows", instance.castsShadows);
                 get(one, "receivesShadows", instance.receivesShadows);
@@ -717,7 +738,7 @@ namespace sketch::file
             each("guides", [&](const json& one) {
                 Guide guide{vec3(one.at("point")), {}};
                 get(one, "direction", guide.direction);
-                get(one, "hidden", guide.hidden);
+                getHidden(one, guide.hidden, counts);
                 d.guides.add(guide);
             });
             each("texts", [&](const json& one) {
@@ -731,7 +752,7 @@ namespace sketch::file
                     note.place = {place->at(0).get<double>(), place->at(1).get<double>()};
                 }
                 note.layer = optionalIndex(one, "layer", counts.layers, 0);
-                get(one, "hidden", note.hidden);
+                getHidden(one, note.hidden, counts);
                 if (one.contains("end"))
                     ENDS.read(one, "end", note.end.emplace());
                 LEADERS.read(one, "leader", note.leader);
@@ -743,7 +764,7 @@ namespace sketch::file
                 get(one, "text", dimension.text);
                 DIMENSIONS.read(one, "kind", dimension.kind);
                 WHERES.read(one, "textAt", dimension.where);
-                get(one, "hidden", dimension.hidden);
+                getHidden(one, dimension.hidden, counts);
                 d.dimensions.add(std::move(dimension));
             });
             each("sections", [&](const json& one) {
@@ -754,7 +775,7 @@ namespace sketch::file
                 get(one, "size", section.size);
                 get(one, "active", section.active);
                 section.layer = optionalIndex(one, "layer", counts.layers, 0);
-                get(one, "hidden", section.hidden);
+                getHidden(one, section.hidden, counts);
                 d.sections.add(std::move(section));
             });
         }
@@ -763,7 +784,10 @@ namespace sketch::file
     Bytes write(const Contents& contents)
     {
         const Model& model = contents.model;
-        const Numbers numbers{numbered(model.definitions), numbered(model.materials), numbered(model.layers)};
+        Numbers numbers{numbered(model.definitions), numbered(model.materials), numbered(model.layers), {}};
+        for (std::size_t i = 0; i < model.scenes.size(); ++i)
+            if (const Scene& scene = model.scenes[i]; scene.keepsHidden && scene.mark >= 0)
+                numbers.scenes.emplace_back(std::uint64_t{1} << scene.mark, i);
         Json j = Json::object();
         put(j, "title", model.title);
         put(j, "description", model.description);
@@ -824,6 +848,7 @@ namespace sketch::file
                 const auto it = sectionOf.find(scene.activeSection);
                 one["activeSection"] = it == sectionOf.end() ? Json(nullptr) : Json(it->second);
             }
+            put(one, "keepsHidden", scene.keepsHidden && scene.mark >= 0);
             if (scene.keepsAxes)
                 one["axes"] = out(scene.axes);
             if (scene.photo)
@@ -924,7 +949,14 @@ namespace sketch::file
                     model.materials.add(std::move(material));
                 }
             const json& definitions = j.at("definitions");
-            const Counts counts{definitions.size(), model.materials.size(), model.layers.size()};
+            Counts counts{definitions.size(), model.materials.size(), model.layers.size()};
+            if (const auto scenes = j.find("scenes"); scenes != j.end())
+                for (int next = 0; const auto& s : *scenes)
+                {
+                    bool keeps = false;
+                    get(s, "keepsHidden", keeps);
+                    counts.marks.push_back(keeps && next < Scene::MARKS ? next++ : -1);
+                }
             model.activeLayer = optionalIndex(j, "activeLayer", counts.layers, 0);
             if (definitions.empty())
                 throw std::runtime_error("it holds no model");
@@ -964,6 +996,8 @@ namespace sketch::file
                     scene.keepsLayers = s.contains("hiddenLayers");
                     scene.keepsSections = s.contains("activeSection");
                     scene.keepsAxes = s.contains("axes");
+                    scene.mark = counts.marks[model.scenes.size()];
+                    scene.keepsHidden = scene.mark >= 0;
                     if (scene.keepsAxes)
                         scene.axes = rigidTransform(s["axes"]);
                     if (scene.keepsCamera)

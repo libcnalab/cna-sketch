@@ -314,6 +314,76 @@ TEST(Commands, ScenesKeepTheViewWithoutSteps)
     EXPECT_EQ(document.undoName(), last);
 }
 
+TEST(Commands, ScenesKeepWhatIsHidden)
+{
+    Hand hand;
+    hand.box(200, 100, 80);
+    Document& document = hand.editor.document;
+    const auto addScene = [&](const char* name) {
+        commands::change(document, "Add Scene", [&](Model& m) {
+            m.scenes.push_back(commands::sceneOf(document, hand.editor.camera(), name));
+            commands::keepHidden(m, m.scenes.size() - 1);
+        });
+    };
+    const auto hiddenEdges = [&] {
+        int count = 0;
+        const Mesh& mesh = document.activeContent().mesh;
+        for (const Id e : mesh.edges.ids())
+            count += mesh.edges[e].hidden ? 1 : 0;
+        return count;
+    };
+    addScene("All");
+    const Mesh& mesh = document.activeContent().mesh;
+    Id top = NONE;
+    for (const Id e : mesh.edges.ids())
+        if (const auto [a, b] = mesh.ends(e); a.z > 79 && b.z > 79 && a.y < 1 && b.y < 1)
+            top = e;
+    ASSERT_NE(top, NONE);
+    document.select({{Entity::Kind::Edge, top}});
+    commands::setHidden(document, true);
+    addScene("Without");
+    const std::string last = document.undoName();
+    commands::show(document, document.model().scenes[0]);
+    EXPECT_EQ(hiddenEdges(), 0);
+    commands::show(document, document.model().scenes[1]);
+    EXPECT_EQ(hiddenEdges(), 1);
+    EXPECT_EQ(document.undoName(), last);
+
+    // An edge that is divided is hidden with both of its parts.
+    commands::show(document, document.model().scenes[0]);
+    hand.use(ToolKind::Line);
+    hand.click({100, 0, 80});
+    hand.click({100, 100, 80});
+    hand.press(Key::Escape);
+    commands::show(document, document.model().scenes[1]);
+    EXPECT_EQ(hiddenEdges(), 2);
+
+    // The file knows it, and so does a scene that has moved to another place.
+    commands::change(document, "Move Scene", [](Model& m) { std::swap(m.scenes[0], m.scenes[1]); });
+    commands::show(document, document.model().scenes[1]);
+    EXPECT_EQ(hiddenEdges(), 0);
+    file::Contents contents;
+    contents.model = document.model();
+    file::Contents again = file::read(file::write(contents));
+    ASSERT_EQ(again.model.scenes.size(), 2U);
+    EXPECT_TRUE(again.model.scenes[0].keepsHidden);
+    document.replace(std::move(again.model));
+    EXPECT_EQ(hiddenEdges(), 0);
+    commands::show(document, document.model().scenes[0]);
+    EXPECT_EQ(hiddenEdges(), 2);
+    commands::show(document, document.model().scenes[1]);
+    EXPECT_EQ(hiddenEdges(), 0);
+
+    // What is pasted is seen in all of them.
+    commands::show(document, document.model().scenes[0]);
+    hand.editor.selectAll();
+    const commands::Clip clip = commands::copy(document);
+    commands::pasteInPlace(document, clip);
+    commands::change(document, "Delete Scene", [](Model& m) { m.scenes.erase(m.scenes.begin()); });
+    addScene("New");
+    EXPECT_NE(document.model().scenes[0].mark, document.model().scenes[1].mark);
+}
+
 TEST(MarkTools, PaintsBothSides)
 {
     Hand hand;

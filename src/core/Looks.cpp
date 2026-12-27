@@ -645,6 +645,7 @@ namespace sketch::commands
             scene.camera = scene.photo->camera(model.axes).value();
             scene.keepsCamera = true;
             model.scenes.push_back(std::move(scene));
+            keepHidden(model, model.scenes.size() - 1);
         });
         return document.model().scenes.size() - 1;
     }

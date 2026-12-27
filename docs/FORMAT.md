@@ -80,7 +80,8 @@ UTC), `north` (degrees from the y axis, clockwise), `light`, `dark` (0 to 100).
 ### Scenes
 
 `name`, `description`, `inAnimation` (usually true), `picture` (a file in `scenes/`), `photo` (see below), and what the scene keeps: `camera`, `style`, `shadows` with `fog`, `hiddenLayers`, `activeSection` (an
-index into the sections of the model itself, or null), `axes`. What is missing stays as it is when the scene is shown. `animation` has
+index into the sections of the model itself, or null), `axes`, and with `keepsHidden` what is hidden: that has the numbers of these scenes
+in its `hiddenIn`, whether it is `hidden` now or not (at most 64 scenes can do so). What is missing stays as it is when the scene is shown. `animation` has
 `sceneSeconds` for the way to a scene and `sceneDelay` for staying there.
 
 The `photo` of a scene is a photograph that its camera is matched to. Places on it are pairs of numbers: from its middle to the right and up, in

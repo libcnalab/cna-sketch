@@ -6,6 +6,10 @@
 #include "CNAUI/scene/control/ScrollPane.hpp"
 #include "CNAUI/scene/control/Slider.hpp"
 #include "CNAUI/scene/control/TextInputControl.hpp"
+#include "CNAUI/stage/Screen.hpp"
+
+#include <algorithm>
+#include <cmath>
 
 namespace sketch::app
 {
@@ -45,7 +49,14 @@ namespace sketch::app
                 dragging_ = false;
                 endLive();
             });
+            const auto first = std::exchange(first_, std::nullopt);
             forgetPlace();
+            // Only where there is a screen today, too.
+            if (first && !stage::Screen::getScreensForRectangle(context_.stage.getX() + first->x, context_.stage.getY() + first->y, 60, 20).empty())
+            {
+                stage_->setX(context_.stage.getX() + first->x);
+                stage_->setY(context_.stage.getY() + first->y);
+            }
         }
         rebuild();
         stage_->show();
@@ -79,10 +90,25 @@ namespace sketch::app
 
     void Panel::forgetPlace()
     {
+        first_.reset();
         if (!stage_)
             return;
-        stage_->setX(context_.stage.getX() + (isLeft() ? 100 : context_.stage.getWidth() - width_ - 24));
-        stage_->setY(context_.stage.getY() + 90);
+        Vec2 at{isLeft() ? 100 : context_.stage.getWidth() - width_ - 24, 90};
+        // Not exactly over another one, whose title would be covered.
+        const auto taken = context_.placesTaken ? context_.placesTaken() : std::vector<Vec2>{};
+        const auto isFree = [&] { return std::ranges::none_of(taken, [&](Vec2 other) { return std::abs(other.y - at.y) < 24 && std::abs(other.x - at.x) < width_; }); };
+        for (int n = 0; n < 8 && !isFree(); ++n)
+            at = at + Vec2{-30, 32};
+        stage_->setX(context_.stage.getX() + at.x);
+        stage_->setY(context_.stage.getY() + at.y);
+    }
+
+    std::optional<Vec2> Panel::place() const
+    {
+        if (!stage_)
+            return first_;
+        const Vec2 at{stage_->getX() - context_.stage.getX(), stage_->getY() - context_.stage.getY()};
+        return std::isfinite(at.x) && std::isfinite(at.y) ? std::optional(at) : std::nullopt;
     }
 
     void Panel::refresh()

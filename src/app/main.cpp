@@ -23,11 +23,14 @@ namespace sketch::app
                 if (const auto icon = programIcon(size))
                     stage.getIcons().add(icon);
             stage.setOnCloseRequest([this](stage::WindowEvent& event) {
-                if (!window_->mayClose())
+                if (window_->mayClose())
+                    window_->rememberPanels();
+                else
                     event.consume();
             });
             stage.show();
             window_->installKeys(*scene);
+            application::Platform::runLater([this] { window_->restorePanels(); });
             application::Platform::runLater([this, files = getParameters().getUnnamed()] {
                 if (!window_->offerRecovered() && !files.empty())
                     window_->open(std::filesystem::path(files.front()));

@@ -253,6 +253,8 @@ namespace sketch::commands
     /// @{
     /// Everything about the present view, under a name.
     [[nodiscard]] Scene sceneOf(const Document& document, const Camera& camera, const std::string& name);
+    /// Lets a scene of the model keep what is hidden at the moment. Of more than Scene::MARKS scenes the last ones cannot.
+    void keepHidden(Model& model, std::size_t scene);
     /// Adds a scene that is matched to a photograph. @return which it is; throws std::runtime_error if this is no picture
     std::size_t addPhoto(Document& document, const std::string& name, const Bytes& picture, Scene scene);
     /// Paints faces of the open group with the photograph of a scene, each as if it was thrown there from its camera: the

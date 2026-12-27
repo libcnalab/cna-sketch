@@ -5,6 +5,9 @@
 #include "app/MainWindow.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <sstream>
 #include <cstdlib>
 #include <fstream>
 
@@ -77,7 +80,15 @@ namespace sketch::app
                             if (!context_->getItems().isEmpty())
                                 context_->show(at, x, y);
                         },
-                        [this] { addPhoto(); }}
+                        [this] { addPhoto(); },
+                        [this] {
+                            std::vector<Vec2> places;
+                            for (const auto& [kind, one] : panels_)
+                                if (one && one->isShown())
+                                    if (const auto at = one->place())
+                                        places.push_back(*at);
+                            return places;
+                        }}
     {
         std::ifstream recent(configurationFile("recent"));
         for (std::string name; std::getline(recent, name);)
@@ -304,8 +315,10 @@ namespace sketch::app
                                      item("Revert", "", later([this] { revert(); }), [this] { return !path_.empty() && editor_.document.isModified(); }), line(), item("Import...", "", later([this] { import(); })),
                                      menuOf("Export", {item("Picture (PNG)...", "", later([this] { exports_->picture(path_); })), item("PDF...", "", later([this] { exports_->pdf(path_); })), line(), item("Wavefront OBJ...", "", later([this] { exports_->obj(path_); })), item("glTF...", "", later([this] { exports_->gltf(path_); }))}), line(), item("Print...", "Shortcut+P", later([this] { exports_->print(path_); })), line(),
                                      item("Exit", "Shortcut+Q", later([this] {
-                                              if (mayClose())
-                                                  application::Platform::exit();
+                                              if (!mayClose())
+                                                  return;
+                                              rememberPanels();
+                                              application::Platform::exit();
                                           }))});
 
         undoItem_ = item("Undo", "Shortcut+Z", [this] { editor_.undo(); }, [this] { return editor_.document.canUndo() || editor_.tool().isBusy(); });
@@ -814,6 +827,44 @@ namespace sketch::app
         return *one;
     }
 
+    namespace
+    {
+        /// Under which names the panels are known among the settings, in the order of PanelKind.
+        constexpr std::array PANELS{"Entity Info", "Materials", "Components", "Layers", "Outliner", "Scenes", "Styles", "Shadows", "Fog", "Soften Edges", "Model Info", "Match Photo", "Instructor"};
+        static_assert(PANELS.size() == static_cast<std::size_t>(PanelKind::Instructor) + 1);
+    }
+
+    void MainWindow::restorePanels()
+    {
+        // "Layers 900 90 shown;Scenes 20 300 hidden"
+        std::istringstream all(settings::get("panels"));
+        for (std::string one; std::getline(all, one, ';');)
+            for (std::size_t i = 0; i < PANELS.size(); ++i)
+                if (const std::string name = std::string(PANELS[i]) + " "; one.starts_with(name))
+                {
+                    std::istringstream rest(one.substr(name.size()));
+                    Vec2 at;
+                    std::string how;
+                    if (!(rest >> at.x >> at.y >> how))
+                        continue;
+                    Panel& it = panel(static_cast<PanelKind>(i));
+                    it.setPlace(at);
+                    if (how == "shown")
+                        it.show();
+                }
+        update();
+    }
+
+    void MainWindow::rememberPanels()
+    {
+        std::string all;
+        for (const auto& [kind, one] : panels_)
+            if (const auto at = one->place())
+                all += (all.empty() ? "" : ";") + std::string(PANELS[static_cast<std::size_t>(kind)]) + " " + std::to_string(std::lround(at->x)) + " " + std::to_string(std::lround(at->y)) + (one->isShown() ? " shown" : " hidden");
+        if (all != settings::get("panels"))
+            settings::set("panels", all);
+    }
+
     void MainWindow::makeComponent()
     {
         editor_.tool().cancel();
@@ -997,7 +1048,10 @@ namespace sketch::app
             name = "Scene " + std::to_string(n);
         Scene scene = commands::sceneOf(editor_.document, editor_.camera(), name);
         scene_ = scenes.size();
-        commands::change(editor_.document, "Add Scene", [&](Model& m) { m.scenes.push_back(std::move(scene)); });
+        commands::change(editor_.document, "Add Scene", [&](Model& m) {
+            m.scenes.push_back(std::move(scene));
+            commands::keepHidden(m, m.scenes.size() - 1);
+        });
         pictureScene(scene_);
         update();
     }
@@ -1049,11 +1103,16 @@ namespace sketch::app
         now.keepsLayers = before.keepsLayers;
         now.keepsSections = before.keepsSections;
         now.keepsAxes = before.keepsAxes;
+        now.mark = before.mark;
         now.inAnimation = before.inAnimation;
         now.photo = before.photo;
         if (now.photo)
             now.camera = before.camera; // it was taken from there
-        commands::change(editor_.document, "Update Scene", [&](Model& m) { m.scenes[scene] = std::move(now); });
+        commands::change(editor_.document, "Update Scene", [&](Model& m) {
+            m.scenes[scene] = std::move(now);
+            if (before.keepsHidden)
+                commands::keepHidden(m, scene);
+        });
         pictureScene(scene);
         showStatus("\"" + before.name + "\" now shows this view.");
     }

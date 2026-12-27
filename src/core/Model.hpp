@@ -49,7 +49,8 @@ namespace sketch
         std::string name;
         Id material = NONE; ///< for faces inside without one of their own
         Id layer = 0;
-        bool hidden = false, locked = false;
+        Hiding hidden = {};
+        bool locked = false;
         bool castsShadows = true, receivesShadows = true; ///< with everything in it
         bool glued = false; ///< sticks to the face on which it lies, if its definition can; see Openings.hpp
     };
@@ -58,7 +59,7 @@ namespace sketch
     struct Guide
     {
         Vec3 point, direction; ///< no direction: a point
-        bool hidden = false;
+        Hiding hidden = {};
         [[nodiscard]] bool isLine() const { return direction != Vec3{}; }
     };
 
@@ -83,7 +84,7 @@ namespace sketch
         bool onScreen = false;
         Vec2 place; ///< on the screen, from 0 to 1
         Id layer = 0;
-        bool hidden = false;
+        Hiding hidden = {};
         std::optional<Notation::End> end = {}; ///< of the line; none: as usual in the model
         /// What the line does when the view turns: its text stays at its place in the model, or beside the anchor as it is
         /// seen; or there is no line, and the text stays in the model.
@@ -100,7 +101,7 @@ namespace sketch
         std::string text;  ///< instead of the length, if not empty; "<>" in it is the length
         Id layer = 0;
         Kind kind = Kind::Linear;
-        bool hidden = false;
+        Hiding hidden = {};
         /// Where the text of a linear one is: in the middle of the line, or beyond one of its ends.
         enum class Where : std::uint8_t { Middle, Start, End };
         Where where = Where::Middle;
@@ -115,7 +116,7 @@ namespace sketch
         double size = 1000;
         bool active = false;
         Id layer = 0;
-        bool hidden = false; ///< it cuts all the same
+        Hiding hidden = {}; ///< it cuts all the same
     };
 
     /// The content of the model itself, of a group or of a component.
@@ -143,6 +144,25 @@ namespace sketch
         [[nodiscard]] static std::uint64_t freshStamp();
         [[nodiscard]] bool empty() const { return mesh.empty() && instances.empty() && guides.empty() && notes.empty() && dimensions.empty() && sections.empty(); }
     };
+
+    /// Calls @p what with the Hiding of everything in a definition that can be hidden.
+    template <typename D, typename What>
+    void forEachHiding(D& d, const What& what)
+    {
+        for (const Id e : d.mesh.edges.ids())
+            what(d.mesh.edges[e].hidden);
+        for (const Id f : d.mesh.faces.ids())
+            what(d.mesh.faces[f].look.hidden);
+        const auto all = [&](auto& slots) {
+            for (const Id i : slots.ids())
+                what(slots[i].hidden);
+        };
+        all(d.instances);
+        all(d.guides);
+        all(d.notes);
+        all(d.dimensions);
+        all(d.sections);
+    }
 
     /// A picture behind the model or over it, as paper or a logo.
     struct Watermark
@@ -225,6 +245,9 @@ namespace sketch
         std::vector<Id> hiddenLayers;
         Id activeSection = NONE; ///< of the model itself
         bool keepsCamera = true, keepsStyle = true, keepsShadows = true, keepsLayers = true, keepsSections = true, keepsAxes = true;
+        bool keepsHidden = false; ///< what is hidden, in all groups; see mark
+        static constexpr int MARKS = 64;
+        int mark = -1; ///< the bit of this scene in Hiding::scenes; none: nothing is known about it
         Transform axes;
         bool inAnimation = true;
         std::shared_ptr<const Bytes> picture; ///< a small PNG of what it shows; may be missing

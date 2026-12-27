@@ -105,6 +105,22 @@ namespace sketch
         std::size_t count_ = 0;
     };
 
+    /// Whether something is hidden: now, and in which scenes, a bit for each (see Scene::mark). As a value it is what holds now;
+    /// what is made out of something hidden inherits both.
+    struct Hiding
+    {
+        constexpr Hiding(bool hidden = false) : now(hidden) {}
+        constexpr Hiding& operator=(bool hidden)
+        {
+            now = hidden;
+            return *this;
+        }
+        constexpr operator bool() const { return now; }
+        friend constexpr bool operator==(const Hiding& a, const Hiding& b) { return a.now == b.now; }
+        bool now;
+        std::uint64_t scenes = 0;
+    };
+
     struct Vertex
     {
         Vec3 position;
@@ -118,7 +134,8 @@ namespace sketch
         Id layer = 0;
         Id material = NONE;
         Id curve = NONE; ///< the arc or circle it is a part of
-        bool soft = false, smooth = false, hidden = false;
+        bool soft = false, smooth = false;
+        Hiding hidden = {};
         [[nodiscard]] Id other(Id vertex) const { return vertex == a ? b : a; }
     };
 
@@ -129,7 +146,7 @@ namespace sketch
     {
         Id front = NONE, back = NONE; ///< materials; none is the default one
         Id layer = 0;
-        bool hidden = false;
+        Hiding hidden = {};
         bool castsShadows = true, receivesShadows = true;
         /// Where the texture lies. Empty: it begins at the origin.
         std::optional<Placement> frontPlacement, backPlacement;

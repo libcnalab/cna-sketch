@@ -202,7 +202,7 @@ namespace sketch::app
                     side("Back", true);
                 }
                 const auto flag = [&](const std::string& text, bool value, auto set) { box->getChildren().add(check(text, value, [this, set](bool on) { run([&] { set(on); }); })); };
-                const auto isHidden = [&](const Entity& e) {
+                const auto isHidden = [&](const Entity& e) -> bool {
                     switch (e.kind)
                     {
                     case Entity::Kind::Edge: return d.mesh.edges[e.id].hidden;
@@ -499,7 +499,7 @@ namespace sketch::app
                 std::ostringstream text;
                 text << chosen_ << ' ' << model().sceneSeconds << ' ' << model().sceneDelay;
                 for (const auto& s : model().scenes)
-                    text << '|' << s.name << '/' << s.description << s.inAnimation << s.keepsCamera << s.keepsStyle << s.keepsShadows << s.keepsLayers << s.keepsSections << s.keepsAxes << s.picture.get();
+                    text << '|' << s.name << '/' << s.description << s.inAnimation << s.keepsCamera << s.keepsStyle << s.keepsShadows << s.keepsLayers << s.keepsHidden << s.keepsSections << s.keepsAxes << s.picture.get();
                 return text.str();
             }
             std::shared_ptr<Node> build() override
@@ -544,7 +544,7 @@ namespace sketch::app
                     box->getChildren().add(entry);
                 }
                 if (scenes.empty())
-                    box->getChildren().add(note("A scene keeps the view, the style, the shadows and which layers are visible. Add one to return to this view."));
+                    box->getChildren().add(note("A scene keeps the view, the style, the shadows, and what is hidden. Add one to return to this view."));
                 if (any)
                 {
                     const Scene& scene = scenes[chosen_];
@@ -567,6 +567,17 @@ namespace sketch::app
                     flag("Style and fog", &Scene::keepsStyle);
                     flag("Shadows", &Scene::keepsShadows);
                     flag("Visible layers", &Scene::keepsLayers);
+                    box->getChildren().add(check("Hidden geometry", scene.keepsHidden, [this, i](bool on) {
+                        run([&] {
+                            if (i < model().scenes.size())
+                                commands::change(document(), "Edit Scene", [&](Model& m) {
+                                    if (on && m.scenes[i].mark < 0)
+                                        commands::keepHidden(m, i);
+                                    else
+                                        m.scenes[i].keepsHidden = on;
+                                });
+                        });
+                    }));
                     flag("Active section plane", &Scene::keepsSections);
                     flag("Axes", &Scene::keepsAxes);
                 }

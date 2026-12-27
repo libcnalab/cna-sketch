@@ -112,6 +112,7 @@ namespace sketch
         adopt(copy);
         if (!group)
             copy.name = to_.freeDefinitionName(copy.name);
+        forEachHiding(copy, [](Hiding& hidden) { hidden.scenes = 0; }); // those of the source
         return definitions_[id] = to_.definitions.add(std::make_shared<const Definition>(std::move(copy)));
     }
 }

@@ -29,6 +29,9 @@ namespace sketch::app
         void installKeys(scene::Scene& scene);
         void open(const std::filesystem::path& path);
         /// Asks what to do with changes that are not saved. False if the user wants to stay.
+        /// Shows the windows beside the model that were open the last time, where they were; and remembers them for the next time.
+        void restorePanels();
+        void rememberPanels();
         [[nodiscard]] bool mayClose();
         /// What a program has left that has not ended properly. @return whether the user has taken it
         bool offerRecovered();
