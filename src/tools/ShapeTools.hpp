@@ -41,12 +41,16 @@ namespace sketch
         [[nodiscard]] std::optional<Path> pathAt(const Snap& snap) const;
         [[nodiscard]] std::vector<OffsetPath> result() const;
         [[nodiscard]] Vec3 nearestOn(const Path& path, Vec3 at) const;
-        void make();
+        /// @return false if nothing is left at that distance
+        bool make();
         [[nodiscard]] double scale() const;
         std::optional<Path> path_, lastPath_;
         Id hovered_ = NONE;
         std::optional<Vec3> start_; ///< on the lines, from where the distance counts
         double by_ = 0, last_ = 0; ///< in the model
+        Vec2 begun_;           ///< where the first click was
+        bool doubled_ = false; ///< the second click was at the same place
+        double repeated_ = 0;  ///< the last distance before it
         std::uint64_t made_ = 0;
     };
 

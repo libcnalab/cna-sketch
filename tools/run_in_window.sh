@@ -32,10 +32,14 @@ name=$(basename "${MODEL%.csk}"); [ -n "$MODEL" ] || name=" - CNA Sketch"
 for i in $(seq 200); do case "$(xdotool getwindowname "$window")" in *"$name"*) break ;; esac; sleep 0.1; done
 sleep 1.5
 size=$(echo "${SCREEN:-1280x800}" | tr x " ")
-for i in $(seq 20); do
-    xdotool windowmove "$window" 0 0 windowsize "$window" $size; sleep 0.6
+still=0
+for i in $(seq 30); do
+    [ $still -gt 0 ] || xdotool windowmove "$window" 0 0 windowsize "$window" $size
+    sleep 0.5
     eval "$(xdotool getwindowgeometry --shell "$window" | grep -E "^(X|Y|WIDTH|HEIGHT)=")"
-    [ "$X $Y $WIDTH $HEIGHT" = "0 0 $size" ] && break
+    # Where it was moved to once it may leave again.
+    if [ "$X $Y $WIDTH $HEIGHT" = "0 0 $size" ]; then still=$((still + 1)); else still=0; fi
+    [ $still -ge 4 ] && break
 done
 [ "$X $Y $WIDTH $HEIGHT" = "0 0 $size" ] || echo "the window is at $X $Y, $WIDTH x $HEIGHT"
 xdotool windowfocus "$window"; sleep 0.4; n=0

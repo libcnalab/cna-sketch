@@ -14,7 +14,7 @@ SketchUp 8; the lists below say what is missing.
 
 ## How it was tested
 
-- 328 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
+- 330 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
 - By eye, in a private X server with software OpenGL (`tools/run_in_window.sh`): drawing and typed dimensions, most tools, all panels, styles,
   shadows, fog, sections, scenes and their animation, components, opening and saving.
 - By eye, for Materials, Components and Styles: choosing and applying from the library, the color wheel, tinted textures, opacity, both ways of
@@ -63,7 +63,7 @@ SketchUp 8; the lists below say what is missing.
 - By tests and by eye: radius and diameter dimensions go with a circle or an arc that gets another shape; freehand, polygons, arcs and their ends moved in the window.
 - By tests and by eye: COLLADA is written and read. SketchUp 8 takes a file of this program without complaint and shows the same model with the same textures, and its own export comes in as one group with
   its component; the files are valid by the schema of COLLADA 1.4.1. Not tried: files of other programs than SketchUp and Assimp, large models.
-- By tests and by eye: 3DS is read. A house written by Assimp looks the same here and in SketchUp 8, where its colors are missing. Not tried: files of other programs.
+- By tests and by eye: 3DS is read. A house written by Assimp looks the same here and in SketchUp 8, where its colors are missing. By eye: the scene of Blender written by Assimp, with "Y is up". Not tried: files of 3ds Max itself.
 - By tests and by eye: Generate Report, a table of components, groups and materials with sizes, areas and volumes. Its columns are fixed.
 - By tests and by eye: DXF. The example house comes back whole, and Assimp reads the same size out of it. Not tried: files of CAD programs, AutoCAD itself.
 - By tests and by eye: ground from heights. A hill written for the test has the same shape here and in SketchUp 8; 1201 x 1201 heights take a few seconds. Not tried: files of a surveying office.
@@ -95,6 +95,7 @@ SketchUp 8; the lists below say what is missing.
   hiding guides and section planes.
 - By eye: a scene of Blender 4.3 (a textured box, a smooth cylinder, two heads, one of them mirrored) as OBJ, and written on as COLLADA by Assimp, looks right.
 - By eye: ground from contours with a bay in them.
+- Side by side with SketchUp 8: a box, a border made by Offset and pushed in, both repeated on the next side by a double-click.
 - Only by tests: replacing components, `.cskm` and `.csks`, unique textures, Outer Shell, Trim, Split, Intersect (of solids), the axes of a group.
 - By eye: Smoove along selected edges, Drape, Add Detail and Flip Edge.
 - By eye: Hide Rest Of Model, Hide Similar Components. Undo with Alt+Backspace, Cut with Shift+Delete, hiding a text and a dimension, Expand All in the Outliner. The look of a single dimension, the protractor by dragging, ground that receives no shadows, the `.backup.csk`, a corner of a polygon with Move.

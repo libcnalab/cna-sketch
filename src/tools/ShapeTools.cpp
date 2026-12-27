@@ -168,11 +168,15 @@ namespace sketch
 
     void OffsetTool::clicked()
     {
+        doubled_ = false;
         if (path_)
         {
-            make();
+            const double before = last_;
+            doubled_ = make() && length(pixel_ - begun_) < 4;
+            repeated_ = before;
             return;
         }
+        begun_ = pixel_;
         path_ = pathOfSelection();
         if (!path_)
             path_ = pathAt(snap_);
@@ -181,7 +185,7 @@ namespace sketch
         by_ = 0;
     }
 
-    void OffsetTool::make()
+    bool OffsetTool::make()
     {
         const auto paths = result();
         lastPath_ = path_;
@@ -190,7 +194,7 @@ namespace sketch
             if (std::abs(by_) > TOLERANCE)
                 editor_.tell("Nothing is left at that distance.");
             path_.reset();
-            return;
+            return false;
         }
         const PlaneFrame frame(path_->plane);
         editor_.document.begin("Offset");
@@ -236,10 +240,22 @@ namespace sketch
         last_ = by_;
         made_ = editor_.document.revision();
         path_.reset();
+        return true;
     }
 
     void OffsetTool::multiClick(Vec2, int clicks, Modifiers)
     {
+        // The two clicks have made lines where the mouse is. What was meant is the distance of the time before.
+        if (const bool doubled = std::exchange(doubled_, false); clicks == 2 && doubled && made_ == editor_.document.revision())
+        {
+            if (repeated_ == 0)
+                return;
+            editor_.document.undo();
+            path_ = lastPath_;
+            by_ = repeated_;
+            (void)make();
+            return;
+        }
         if (clicks != 2 || last_ == 0)
             return;
         if (!path_)
@@ -249,7 +265,7 @@ namespace sketch
                 return;
         }
         by_ = last_;
-        make();
+        (void)make();
     }
 
     bool OffsetTool::enter(const std::string& text)
@@ -266,7 +282,7 @@ namespace sketch
             by_ = last_;
         }
         by_ = by_ < 0 ? -*value : *value;
-        make();
+        (void)make();
         return true;
     }
 

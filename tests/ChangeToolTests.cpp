@@ -292,6 +292,32 @@ TEST(OffsetTool, MakesABorderInsideAFace)
     expectSound(hand);
 }
 
+TEST(OffsetTool, ADoubleClickRepeatsTheDistance)
+{
+    Hand hand;
+    hand.box(200, 100, 80);
+    hand.use(ToolKind::Offset);
+    hand.doubleClick({200, 45, 45});
+    EXPECT_EQ(hand.mesh().faces.size(), 7U) << "there is nothing to repeat yet, so it goes to the mouse";
+    hand.editor.undo();
+    hand.use(ToolKind::Offset);
+    hand.click({100, 8, 80});
+    hand.move({100, 25, 80});
+    EXPECT_TRUE(hand.type("20"));
+    for (int i = 0; i < 2; ++i)
+    {
+        hand.doubleClick({200, 45, 45});
+        EXPECT_EQ(hand.mesh().faces.size(), 8U);
+        EXPECT_NEAR(hand.mesh().area(faceAt(hand.mesh(), {200, 45, 45})), 60 * 40, 1e-6) << "wherever on the face it was";
+        hand.editor.undo();
+        EXPECT_EQ(hand.mesh().faces.size(), 7U) << "one step";
+    }
+    hand.click({200, 45, 45});
+    hand.click({200, 30, 45});
+    EXPECT_NEAR(hand.mesh().area(faceAt(hand.mesh(), {200, 50, 45})), 40 * 20, 1) << "two clicks elsewhere go to the mouse";
+    expectSound(hand);
+}
+
 TEST(OffsetTool, OfACircleIsACircle)
 {
     Hand hand;

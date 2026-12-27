@@ -447,6 +447,14 @@ TEST(Import3ds, ATent)
     EXPECT_EQ(painted, 1U);
 }
 
+TEST(Import3ds, SomeProgramsWriteItWithYUp)
+{
+    const auto all = imports::from3ds(bytes(threeDs()), {1000, true, true}, [](const std::string&) -> std::optional<Bytes> { return std::nullopt; });
+    const Box box = extentOf(all.model);
+    EXPECT_NEAR(length(box.high - box.low - Vec3{4000, 500, 3000}), 0, 1e-3) << "what was deep is high";
+    EXPECT_TRUE(all.model.root().mesh.problems().empty());
+}
+
 TEST(Import3ds, TheTextureIsRepeated)
 {
     const Bytes png = encodePng(Image{2, 2, std::vector<std::uint8_t>(16, 255)});
