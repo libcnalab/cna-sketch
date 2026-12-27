@@ -108,6 +108,8 @@ namespace sketch::app
                             what = "Picture";
                         else if (model().definition(d.instances[first.id].definition).mesh.isSolid())
                             what = "Solid " + what;
+                        if (!model().definition(d.instances[first.id].definition).isPicture)
+                            what += " (" + std::to_string(model().uses(d.instances[first.id].definition)) + " in the model)";
                         break;
                     case Entity::Kind::Guide: what = "Guide"; break;
                     case Entity::Kind::Note: what = "Text"; break;
@@ -130,7 +132,7 @@ namespace sketch::app
                                     context_.editor.tell("The curve cannot be like that.");
                             });
                         };
-                        if (free && shape.kind != Curve::Kind::Arc)
+                        if (free)
                             box->getChildren().add(row("Radius", field(formatLength(shape.radius, units), [this, change, n = static_cast<int>(edges.size()), before = shape.radius](const std::string& text) { change(parseLength(text, model().units).value_or(before), n); })));
                         else
                             box->getChildren().add(row("Radius", std::make_shared<Label>(formatLength(shape.radius, units))));
@@ -186,7 +188,6 @@ namespace sketch::app
                                                                commands::rename(document(), definition, name, model().definition(definition).description);
                                                        });
                                                    })));
-                        box->getChildren().add(row("Instances", std::make_shared<Label>(std::to_string(model().uses(definition)) + " in the model")));
                     }
                     const Mesh& mesh = model().definition(definition).mesh;
                     if (mesh.isSolid())
@@ -194,10 +195,18 @@ namespace sketch::app
                 }
                 if (!edges.empty())
                 {
-                    double length = 0;
-                    for (const Id e : edges)
-                        length += d.mesh.edgeLength(e);
-                    box->getChildren().add(row("Length", std::make_shared<Label>(formatLength(length, units))));
+                    const std::string length = formatLength(commands::lengthOf(d.mesh, edges), units);
+                    if (selection.size() == 1 && commands::canStretch(document(), first.id))
+                        box->getChildren().add(row("Length", field(length, [this, length, id = first.id](const std::string& text) {
+                                                       // What is shown may be rounded: only what was typed counts.
+                                                       if (text != length)
+                                                           run([&] {
+                                                               if (const auto to = parseLength(text, model().units); !to || !commands::stretch(document(), id, *to))
+                                                                   context_.editor.tell("The edge cannot be that long.");
+                                                           });
+                                                   })));
+                    else
+                        box->getChildren().add(row("Length", std::make_shared<Label>(length)));
                 }
                 if (!faces.empty())
                 {

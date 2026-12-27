@@ -138,8 +138,14 @@ namespace sketch::commands
     void setSoft(Document& document, bool soft);
     /// Whether a circle, an arc or a polygon stands for itself, so that it can still get another size or number of segments.
     [[nodiscard]] bool canReshape(const Document& document, Id curve);
-    /// The radius of an arc stays; its ends would move. @return false where it cannot be
+    /// The ends of an arc stay where they are, and it stays more or less than a half circle. @return false where it cannot be
     bool reshape(Document& document, Id curve, double radius, int segments);
+    /// Whether an edge bounds nothing and has a free end, so that it can get another length.
+    [[nodiscard]] bool canStretch(const Document& document, Id edge);
+    /// Moves the free end of an edge, the second one if both are. @return false where it cannot be
+    bool stretch(Document& document, Id edge, double length);
+    /// How long edges are; those of circles and arcs as long as what they stand for.
+    [[nodiscard]] double lengthOf(const Mesh& mesh, const std::set<Id>& edges);
     /// From now on the selected circles and arcs give edges between the sides that they are pulled up to.
     void convertToPolygons(Document& document);
     /// The lines in which a section plane cuts what is in the open group, as a group of its own. @return NONE where it cuts nothing

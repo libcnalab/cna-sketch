@@ -14,7 +14,7 @@ SketchUp 8; the lists below say what is missing.
 
 ## How it was tested
 
-- 333 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
+- 335 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
 - By eye, in a private X server with software OpenGL (`tools/run_in_window.sh`): drawing and typed dimensions, most tools, all panels, styles,
   shadows, fog, sections, scenes and their animation, components, opening and saving.
 - By eye, for Materials, Components and Styles: choosing and applying from the library, the color wheel, tinted textures, opacity, both ways of
@@ -95,6 +95,7 @@ SketchUp 8; the lists below say what is missing.
   hiding guides and section planes.
 - By eye: a scene of Blender 4.3 (a textured box, a smooth cylinder, two heads, one of them mirrored) as OBJ, and written on as COLLADA by Assimp, looks right.
 - By eye: ground from contours with a bay in them.
+- Side by side with SketchUp 8: Entity Info gives a free edge another length and an arc another radius between its ends; arcs and circles are as long as what they stand for.
 - Side by side with SketchUp 8: an open group has a frame that is as far around it on the screen however large it is, and what lies outside fades into the background.
 - Side by side with SketchUp 8: dimensions go where the mouse goes from the second point, onto the ground or upright. Unlike there never behind a face, nor in a plane that is
   seen from the side.

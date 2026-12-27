@@ -274,15 +274,30 @@ namespace sketch::commands
         const Vec3 axis = normalized(turn);
         if (axis == Vec3{})
             return false;
-        if (closed)
-            shape.radius = radius;
         shape.segments = segments;
-        const double whole = closed ? 2 * std::numbers::pi : step * static_cast<double>(order.size() - 1);
+        double whole = closed ? 2 * std::numbers::pi : step * static_cast<double>(order.size() - 1);
+        Vec3 start = u;
+        if (!closed && std::abs(radius - shape.radius) > TOLERANCE)
+        {
+            const Vec3 a = place(order.front()), b = place(order.back());
+            const double half = distance(a, b) / 2;
+            if (radius < half - TOLERANCE || half < TOLERANCE)
+                return false;
+            const bool isMore = whole > std::numbers::pi + 1e-9;
+            const double away = std::sqrt(std::max(0.0, radius * radius - half * half)), lesser = 2 * std::asin(std::min(1.0, half / radius));
+            shape.center = lerp(a, b, 0.5) + normalized(cross(axis, b - a)) * (isMore ? -away : away);
+            whole = isMore ? 2 * std::numbers::pi - lesser : lesser;
+            start = a - shape.center;
+        }
+        shape.radius = radius;
         std::vector<Vec3> points;
         for (int i = 0; i < segments + (closed ? 0 : 1); ++i)
-            points.push_back(shape.center + Transform::rotation({}, axis, whole * i / segments).vector(u) * (shape.radius / length(u)));
+            points.push_back(shape.center + Transform::rotation({}, axis, whole * i / segments).vector(start) * (shape.radius / length(start)));
         if (!closed)
+        {
+            points.front() = place(order.front());
             points.back() = place(order.back());
+        }
 
         std::vector<Id> old;
         for (const Id e : before.edges.ids())
@@ -297,8 +312,7 @@ namespace sketch::commands
         Selection made;
         const auto work = [&](Model&) {
             Mesh& mesh = document.mesh();
-            if (closed)
-                refit(document.active(), mesh.curves[curve], shape, [](Vec3 p) { return p; });
+            refit(document.active(), mesh.curves[curve], shape, [](Vec3 p) { return p; });
             mesh.erase(old, {});
             if (mesh.curves.has(curve))
                 mesh.curves.remove(curve);
@@ -332,6 +346,49 @@ namespace sketch::commands
             change(document, "Change Curve", work);
         document.select(made);
         return true;
+    }
+
+    bool canStretch(const Document& document, Id edge)
+    {
+        const Mesh& mesh = document.activeContent().mesh;
+        if (!mesh.edges.has(edge) || mesh.edges[edge].curve != NONE || !mesh.edges[edge].faces.empty())
+            return false;
+        return mesh.vertices[mesh.edges[edge].a].edges.size() == 1 || mesh.vertices[mesh.edges[edge].b].edges.size() == 1;
+    }
+
+    bool stretch(Document& document, Id edge, double length)
+    {
+        if (!canStretch(document, edge) || !(length > 10 * TOLERANCE))
+            return false;
+        const Mesh& mesh = document.activeContent().mesh;
+        const bool isSecond = mesh.vertices[mesh.edges[edge].b].edges.size() == 1;
+        const Id free = isSecond ? mesh.edges[edge].b : mesh.edges[edge].a;
+        const Vec3 from = mesh.position(isSecond ? mesh.edges[edge].a : mesh.edges[edge].b);
+        const Vec3 to = from + normalized(mesh.position(free) - from) * length;
+        if (distance(to, mesh.position(free)) <= TOLERANCE)
+            return true;
+        Selection now;
+        change(document, "Change Length", [&](Model&) { now = settle(document, pull(document, free, to)); });
+        document.select(now);
+        return true;
+    }
+
+    double lengthOf(const Mesh& mesh, const std::set<Id>& edges)
+    {
+        double sum = 0;
+        for (const Id e : edges)
+        {
+            const double straight = mesh.edgeLength(e);
+            sum += straight;
+            const Id c = mesh.edges[e].curve;
+            if (c == NONE || !mesh.curves.has(c) || (mesh.curves[c].kind != Curve::Kind::Circle && mesh.curves[c].kind != Curve::Kind::Arc))
+                continue;
+            const Curve& curve = mesh.curves[c];
+            const auto [a, b] = mesh.ends(e);
+            if (std::abs(distance(a, curve.center) - curve.radius) < 10 * TOLERANCE && std::abs(distance(b, curve.center) - curve.radius) < 10 * TOLERANCE && straight < 2 * curve.radius)
+                sum += 2 * curve.radius * std::asin(straight / 2 / curve.radius) - straight;
+        }
+        return sum;
     }
 
     namespace

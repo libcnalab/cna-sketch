@@ -2,6 +2,8 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <numbers>
+#include <set>
 
 #include "Hand.hpp"
 #include "core/Edit.hpp"
@@ -387,6 +389,68 @@ TEST(Reshape, ACircleGetsAnotherSizeAndMoreSegments)
     document.commit();
     for (const Id c : hand.mesh().curves.ids())
         EXPECT_FALSE(commands::canReshape(document, c));
+}
+
+TEST(Reshape, AnArcGetsAnotherRadius)
+{
+    for (const double bulge : {20.0, 90.0}) // less and more than a half circle
+    {
+        Hand hand;
+        Document& document = hand.editor.document;
+        hand.use(ToolKind::Arc);
+        hand.click({0, 0, 0});
+        hand.click({100, 0, 0});
+        hand.move({50, 40, 0});
+        ASSERT_TRUE(hand.type(std::to_string(static_cast<int>(bulge))));
+        const auto edges = [&] {
+            const auto all = hand.mesh().edges.ids().list();
+            return std::set<Id>(all.begin(), all.end());
+        };
+        const double before = commands::lengthOf(hand.mesh(), edges());
+        EXPECT_FALSE(commands::reshape(document, *hand.mesh().curves.ids().begin(), 49, 12)) << "less than half of what is between the ends";
+        ASSERT_TRUE(commands::reshape(document, *hand.mesh().curves.ids().begin(), 80, 12));
+        EXPECT_TRUE(hand.mesh().problems().empty());
+        const Curve& now = hand.mesh().curves[*hand.mesh().curves.ids().begin()];
+        EXPECT_NEAR(now.radius, 80, 1e-9);
+        EXPECT_NE(hand.mesh().findVertex({0, 0, 0}), NONE);
+        EXPECT_NE(hand.mesh().findVertex({100, 0, 0}), NONE);
+        double top = 0;
+        for (const Id v : hand.mesh().vertices.ids())
+        {
+            EXPECT_NEAR(distance(hand.mesh().vertices[v].position, now.center), 80, 1e-6);
+            top = std::max(top, hand.mesh().vertices[v].position.y);
+        }
+        const double rest = std::sqrt(80.0 * 80 - 50 * 50), half = std::asin(50.0 / 80);
+        EXPECT_NEAR(top, bulge > 50 ? 80 + rest : 80 - rest, 1e-6) << "on the same side, and as much of a circle";
+        const double after = commands::lengthOf(hand.mesh(), edges());
+        EXPECT_NEAR(after, 160 * (bulge > 50 ? std::numbers::pi - half : half), 1e-6);
+        EXPECT_NE(before, after);
+    }
+}
+
+TEST(Stretch, AFreeEdgeGetsAnotherLength)
+{
+    Hand hand;
+    Document& document = hand.editor.document;
+    hand.use(ToolKind::Line);
+    hand.click({0, 0, 0});
+    hand.click({100, 0, 0});
+    hand.press(Key::Escape);
+    const Id edge = *hand.mesh().edges.ids().begin();
+    ASSERT_TRUE(commands::canStretch(document, edge));
+    EXPECT_FALSE(commands::stretch(document, edge, 0));
+    ASSERT_TRUE(commands::stretch(document, edge, 250));
+    EXPECT_TRUE(hand.mesh().problems().empty());
+    EXPECT_NE(hand.mesh().findVertex({0, 0, 0}), NONE);
+    EXPECT_NE(hand.mesh().findVertex({250, 0, 0}), NONE);
+    EXPECT_EQ(document.selection().size(), 1U);
+    hand.editor.undo();
+    EXPECT_NE(hand.mesh().findVertex({100, 0, 0}), NONE);
+    // What bounds a face or is held at both ends stays.
+    Hand other;
+    other.box(100, 100, 50);
+    for (const Id e : other.mesh().edges.ids())
+        EXPECT_FALSE(commands::canStretch(other.editor.document, e));
 }
 
 TEST(Reshape, AnArcKeepsItsEnds)
