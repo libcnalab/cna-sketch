@@ -496,6 +496,10 @@ namespace sketch
             // Seen from the back the angles would run the other way.
             if (dot(normal_, editor_.projection().ray(pixel_).direction) > 0 && !lockedNormal_)
                 normal_ = -normal_;
+            under_.clear();
+            if (!guides_ && editor_.document.selection().empty())
+                if (const auto hit = editor_.view().pick(pixel_))
+                    under_ = wholeOf(editor_.document.activeContent().mesh, *hit);
             return;
         }
         if (!arm_)
@@ -672,6 +676,7 @@ namespace sketch
     void RotateTool::cancel()
     {
         TransformTool::cancel();
+        under_.clear();
         center_.reset();
         arm_.reset();
         lockedNormal_.reset();
@@ -697,6 +702,8 @@ namespace sketch
     void RotateTool::draw(Overlay& overlay) const
     {
         PointTool::draw(overlay);
+        if (!center_)
+            overlay.hovered = under_;
         if (!hasSnap_)
             return;
         const Vec3 center = center_.value_or(snap_.point);

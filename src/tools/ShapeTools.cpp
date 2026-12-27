@@ -117,6 +117,14 @@ namespace sketch
         {
             const auto hit = editor_.view().faceAt(pixel_);
             hovered_ = hit && hit->isActive() ? hit->face : NONE;
+            auto path = pathOfSelection();
+            if (path)
+                hovered_ = NONE;
+            else
+                path = pathAt(snap_);
+            start_.reset();
+            if (path)
+                start_ = editor_.toWorld(nearestOn(*path, local(hit ? hit->point : snap_.point)));
             return;
         }
         const Vec3 at = path_->plane.project(local(snap_.point));
@@ -135,6 +143,18 @@ namespace sketch
             }
         }
         by_ = std::copysign(std::isfinite(nearest) ? nearest : 0, side) * scale();
+    }
+
+    Vec3 OffsetTool::nearestOn(const Path& path, Vec3 at) const
+    {
+        Vec3 best = path.points.front();
+        for (std::size_t i = 0; i + (path.closed ? 0 : 1) < path.points.size(); ++i)
+        {
+            const Vec3 a = path.points[i], b = path.points[(i + 1) % path.points.size()], p = lerp(a, b, nearestOnSegment(a, b, at));
+            if (distance(at, p) < distance(at, best))
+                best = p;
+        }
+        return best;
     }
 
     std::vector<OffsetPath> OffsetTool::result() const
@@ -260,6 +280,7 @@ namespace sketch
     void OffsetTool::cancel()
     {
         PointTool::cancel();
+        start_.reset();
         path_.reset();
     }
 
@@ -268,6 +289,8 @@ namespace sketch
     void OffsetTool::draw(Overlay& overlay) const
     {
         const Transform world = editor_.document.activeTransform();
+        if (start_)
+            overlay.dots.push_back({*start_, colors::RED, Overlay::Dot::Shape::Square, 9});
         if (path_)
         {
             const PlaneFrame frame(path_->plane);
@@ -282,13 +305,8 @@ namespace sketch
                 PointTool::draw(overlay);
             return;
         }
-        const Mesh& mesh = editor_.document.activeContent().mesh;
-        if (hovered_ == NONE || !mesh.faces.has(hovered_) || !editor_.document.selected(Entity::Kind::Edge).empty())
-            return;
-        std::vector<Vec3> triangles = editor_.shapes().corners(editor_.document.model(), editor_.document.activeContent(), hovered_);
-        for (Vec3& p : triangles)
-            p = world.point(p);
-        overlay.fills.emplace_back(std::move(triangles), Color{60, 110, 230, 60});
+        if (hovered_ != NONE)
+            overlay.hovered = {{Entity::Kind::Face, hovered_}};
     }
 
     // ---- Follow Me ---------------------------------------------------------------------------------
@@ -524,14 +542,8 @@ namespace sketch
     void FollowMeTool::draw(Overlay& overlay) const
     {
         const Transform world = editor_.document.activeTransform();
-        const Mesh& mesh = editor_.document.activeContent().mesh;
-        if (const Id face = profile_ != NONE ? profile_ : hovered_; face != NONE && mesh.faces.has(face))
-        {
-            std::vector<Vec3> triangles = editor_.shapes().corners(editor_.document.model(), editor_.document.activeContent(), face);
-            for (Vec3& p : triangles)
-                p = world.point(p);
-            overlay.fills.emplace_back(std::move(triangles), Color{60, 110, 230, 70});
-        }
+        if (const Id face = profile_ != NONE ? profile_ : hovered_; face != NONE)
+            overlay.hovered = {{Entity::Kind::Face, face}};
         if (profile_ == NONE || !way_)
             return;
         std::vector<Vec3> points;

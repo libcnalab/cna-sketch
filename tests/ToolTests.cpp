@@ -274,6 +274,56 @@ TEST(Tools, Arcs)
     EXPECT_EQ(hand.mesh().faces.size(), 1U);
 }
 
+TEST(Tools, ArcsStandUpWhereTheMouseGoesUp)
+{
+    Hand hand;
+    hand.use(ToolKind::Arc);
+    hand.click({0, 0, 0});
+    hand.click({100, 40, 0});
+    hand.move({50, 20, 30});
+    EXPECT_EQ(hand.tip(), "On Blue Axis");
+    hand.click({50, 20, 30});
+    ASSERT_EQ(hand.mesh().edges.size(), 12U);
+    EXPECT_NEAR(hand.mesh().bounds().high.z, 30, 0.5);
+    // Beside the chord on the ground it stays there.
+    hand.click({200, 0, 0});
+    hand.click({240, 100, 0});
+    hand.move({245, 40, 0});
+    hand.click({245, 40, 0});
+    EXPECT_EQ(hand.mesh().edges.size(), 24U);
+    int flat = 0;
+    for (const Id e : hand.mesh().edges.ids())
+        flat += std::abs(hand.mesh().position(hand.mesh().edges[e].a).z) < 1e-6 && std::abs(hand.mesh().position(hand.mesh().edges[e].b).z) < 1e-6 ? 1 : 0;
+    EXPECT_EQ(flat, 12);
+}
+
+TEST(Tools, TheBeginningStaysMarked)
+{
+    Hand hand;
+    hand.box(200, 100, 80);
+    hand.use(ToolKind::Line);
+    hand.click({0, 0, 80});
+    hand.move({100, 50, 80});
+    const auto dots = hand.editor.overlay().dots;
+    ASSERT_EQ(dots.size(), 2U);
+    EXPECT_TRUE(same(dots[0].at, {0, 0, 80}));
+}
+
+TEST(PushPull, TheFaceStaysMarkedWhileItMoves)
+{
+    Hand hand;
+    hand.box(100, 80, 60);
+    hand.use(ToolKind::PushPull);
+    hand.move({50, 40, 60});
+    EXPECT_EQ(hand.editor.overlay().hovered.size(), 1U);
+    hand.click({50, 40, 60});
+    hand.editor.mouseMove(hand.at({50, 40, 100}), {});
+    const auto marked = hand.editor.overlay().hovered;
+    ASSERT_EQ(marked.size(), 1U);
+    ASSERT_TRUE(hand.mesh().faces.has(marked.begin()->id));
+    EXPECT_GT(hand.mesh().faces[marked.begin()->id].plane.offset, 70);
+}
+
 TEST(Tools, Freehand)
 {
     Hand hand;

@@ -109,6 +109,7 @@ TEST(Units, WritesLengths)
     EXPECT_EQ(formatArea(200, {}), "200.00 mm²");
     EXPECT_EQ(formatVolume(1.968e11, {}), "196.80 m³");
     EXPECT_EQ(formatAngle(0.5235987755982988, {}), "30.0°");
+    EXPECT_EQ(formatAngle(1, {}), "~ 57.3°");
 }
 
 TEST(File, KeepsEverything)

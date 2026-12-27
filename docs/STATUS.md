@@ -14,7 +14,7 @@ SketchUp 8; the lists below say what is missing.
 
 ## How it was tested
 
-- 213 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
+- 216 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
 - By eye, in a private X server with software OpenGL (`tools/run_in_window.sh`): drawing and typed dimensions, most tools, all panels, styles,
   shadows, fog, sections, scenes and their animation, components, opening and saving.
 - By eye, for Materials, Components and Styles: choosing and applying from the library, the color wheel, tinted textures, opacity, both ways of
@@ -31,7 +31,7 @@ SketchUp 8; the lists below say what is missing.
   Entity Info of a circle, turning a group with the crosses of Move, moving tool bars.
 - By eye: export of a PDF; printing, with a program in the place of `lp` that only keeps the file. A box of 2000 mm printed 1 : 20 measures
   100 mm on the page. Nothing was sent to a real printer.
-- By eye: the grips of Scale, pictures of scenes, shadows of the figure and of a single line, the Shadows window, the menu of the Outliner, the File page of Model Info.
+- By eye: what Rotate, Offset, Push/Pull and Arc show, the grips of Scale, pictures of scenes, shadows of the figure and of a single line, the Shadows window, the menu of the Outliner, the File page of Model Info.
 - By eye: dividing a circle, what Move shows under the mouse, the lines of a selected component, the shadow of the figure from two sides.
 - Only by tests: things that cast or receive no shadows, Smoove along selected edges, Create Group from Slice, dividing edges, Reset Scale, Reset Skew, another radius or number of segments for a curve,
   dimensions of arcs, changing a dimension from radius to diameter,

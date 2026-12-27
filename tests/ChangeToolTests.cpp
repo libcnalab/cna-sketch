@@ -122,6 +122,7 @@ TEST(RotateTool, TurnsByATypedAngle)
     hand.click({0, 0, 0});
     hand.click({200, 0, 0});
     hand.move({180, 160, 0});
+    EXPECT_TRUE(hand.editor.tool().measure().ends_with("°"));
     EXPECT_TRUE(hand.type("90"));
     const Box box = hand.mesh().bounds();
     EXPECT_TRUE(same(box.low, {-100, 0, 0}, 1e-6)) << box.low.x << " " << box.low.y;
@@ -194,6 +195,9 @@ TEST(OffsetTool, MakesABorderInsideAFace)
     Hand hand;
     hand.box(200, 100, 80);
     hand.use(ToolKind::Offset);
+    hand.move({100, 8, 80});
+    ASSERT_EQ(hand.editor.overlay().dots.size(), 1U);
+    EXPECT_TRUE(same(hand.editor.overlay().dots[0].at, {100, 0, 80}, 0.5)) << "from there the distance counts";
     hand.click({100, 8, 80});
     hand.move({100, 25, 80});
     EXPECT_TRUE(hand.type("20"));

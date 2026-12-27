@@ -174,6 +174,7 @@ namespace sketch
     {
         if (isBusy())
         {
+            overlay.hovered = {{Entity::Kind::Face, std::abs(by_ / scale_) > TOLERANCE ? moved_ : face_}};
             if (!snap_.tip.empty())
             {
                 overlay.dots.push_back({from_ + direction_ * by_, snap_.color, Overlay::Dot::Shape::Circle, 9});
@@ -183,13 +184,7 @@ namespace sketch
                 overlay.tip = Overlay::Label{{pixel_.x + 18, pixel_.y + 20}, "Offset limited to " + formatLength(-by_, editor_.units())};
             return;
         }
-        const Mesh& mesh = editor_.document.activeContent().mesh;
-        if (hovered_ == NONE || !mesh.faces.has(hovered_))
-            return;
-        std::vector<Vec3> triangles = editor_.shapes().corners(editor_.document.model(), editor_.document.activeContent(), hovered_);
-        const Transform world = editor_.document.activeTransform();
-        for (Vec3& p : triangles)
-            p = world.point(p);
-        overlay.fills.emplace_back(std::move(triangles), Color{60, 110, 230, 70});
+        if (hovered_ != NONE)
+            overlay.hovered = {{Entity::Kind::Face, hovered_}};
     }
 }

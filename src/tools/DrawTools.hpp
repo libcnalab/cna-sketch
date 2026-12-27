@@ -133,6 +133,8 @@ namespace sketch
         [[nodiscard]] std::optional<Vec3> basePoint() const override { return b_ ? std::optional(lerp(*a_, *b_, 0.5)) : a_; }
 
     private:
+        /// Lets the bulge stand on the plane where the mouse goes along an axis on the screen.
+        void leanOnAxis(Vec3 middle, Vec3 along);
         [[nodiscard]] std::vector<Vec3> points(Vec3 a, Vec3 b, Vec3 bulge, Curve* curve = nullptr) const;
         void make();
         std::optional<Vec3> a_, b_;

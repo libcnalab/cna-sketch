@@ -175,7 +175,11 @@ namespace sketch
         return fixed(cubicMillimeters / (per * per * per), std::max(units.decimals, 2)) + std::string(unit) + (unit.ends_with("³") ? "" : "³");
     }
 
-    std::string formatAngle(double radians, const Units& units) { return fixed(radians * 180 / std::numbers::pi, units.angleDecimals) + "°"; }
+    std::string formatAngle(double radians, const Units& units) 
+    {
+        const double degrees = radians * 180 / std::numbers::pi, step = std::pow(10.0, -units.angleDecimals);
+        return (std::abs(std::round(degrees / step) * step - degrees) > 1e-3 * step + 1e-9 ? "~ " : "") + fixed(degrees, units.angleDecimals) + "°";
+    }
 
     std::optional<double> parseNumber(std::string_view text)
     {

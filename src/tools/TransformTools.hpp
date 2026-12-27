@@ -120,6 +120,7 @@ namespace sketch
         std::optional<Vec3> lastCenter_, lastArm_;
         Vec3 lastNormal_ = Z_AXIS;
         double lastAngle_ = 0;
+        Selection under_; ///< the mouse: what a click would take when nothing is selected
     };
 
     class ScaleTool final : public TransformTool

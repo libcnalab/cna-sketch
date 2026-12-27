@@ -38,7 +38,9 @@ namespace sketch
         move(pixel, modifiers);
         isDown_ = true;
         pressed_ = pixel;
+        const Snap at = snap_;
         clicked();
+        begin_ = at;
     }
 
     void PointTool::up(Vec2 pixel, Modifiers modifiers)
@@ -51,7 +53,11 @@ namespace sketch
         // Pressing, dragging and letting go gives two points at once.
         move(pixel, modifiers);
         if (isBusy())
+        {
+            const Snap at = snap_;
             clicked();
+            begin_ = at;
+        }
     }
 
     void PointTool::refresh()
@@ -132,15 +138,20 @@ namespace sketch
     {
         if (!hasSnap_)
             return;
+        const auto mark = [&](const Snap& snap) {
+            const auto shape = snap.kind == Snap::Kind::Edge || snap.kind == Snap::Kind::Guide ? Overlay::Dot::Shape::Square
+                               : snap.kind == Snap::Kind::Face                                 ? Overlay::Dot::Shape::Diamond
+                               : snap.kind == Snap::Kind::Intersection                         ? Overlay::Dot::Shape::Cross
+                                                                                               : Overlay::Dot::Shape::Circle;
+            overlay.dots.push_back({snap.point, snap.color, shape, 9});
+        };
+        if (const auto base = basePoint(); base && begin_ && !begin_->tip.empty() && same(*base, begin_->point) && !same(*base, snap_.point))
+            mark(*begin_);
         if (snap_.from && !same(*snap_.from, snap_.point))
             overlay.lines.push_back({*snap_.from, snap_.point, snap_.color, lock_ ? 3.0 : 1.0, !lock_});
         if (snap_.tip.empty())
             return;
-        const auto shape = snap_.kind == Snap::Kind::Edge || snap_.kind == Snap::Kind::Guide ? Overlay::Dot::Shape::Square
-                           : snap_.kind == Snap::Kind::Face                                  ? Overlay::Dot::Shape::Diamond
-                           : snap_.kind == Snap::Kind::Intersection                          ? Overlay::Dot::Shape::Cross
-                                                                                             : Overlay::Dot::Shape::Circle;
-        overlay.dots.push_back({snap_.point, snap_.color, shape, 9});
+        mark(snap_);
         overlay.tip = Overlay::Label{{pixel_.x + 18, pixel_.y + 20}, snap_.tip};
     }
 

@@ -8,6 +8,7 @@
 #include "CNAUI/scene/image/PixelReader.hpp"
 #include "CNAUI/scene/image/WritableImage.hpp"
 #include "CNAUI/scene/text/Font.hpp"
+#include "CNAUI/scene/text/Text.hpp"
 #include "app/Icons.hpp"
 
 #include <numbers>
@@ -424,8 +425,9 @@ namespace sketch::app
         }
         if (overlay.tip && !overlay.tip->text.empty())
         {
-            const Vec2 size = labelSize(overlay.tip->text);
-            const double w = size.x + 8, h = size.y + 4;
+            text::Text measured(overlay.tip->text);
+            measured.setFont(text::Font::font(13));
+            const double w = std::ceil(measured.getLayoutBounds().getWidth()) + 12, h = labelSize(overlay.tip->text).y + 4;
             const double x = std::clamp(overlay.tip->at.x, 0.0, std::max(0.0, over_->getWidth() - w)), y = std::clamp(overlay.tip->at.y, 0.0, std::max(0.0, over_->getHeight() - h));
             g.setFont(text::Font::font(13));
             g.setTextBaseline(VPos::CENTER);

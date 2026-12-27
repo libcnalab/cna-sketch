@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "tools/DrawTools.hpp"
 
+#include <tuple>
 #include <utility>
 
 namespace sketch
@@ -506,12 +507,51 @@ namespace sketch
         return all;
     }
 
+    void ArcTool::leanOnAxis(Vec3 middle, Vec3 along)
+    {
+        if (lock_ || (snap_.kind != Snap::Kind::Free && snap_.kind != Snap::Kind::Plane && snap_.kind != Snap::Kind::Face))
+            return;
+        const Projection projection = editor_.projection();
+        const auto from = projection.toPixel(middle);
+        if (!from || length(pixel_ - *from) < 6)
+            return;
+        const Vec2 mouse = pixel_ - *from;
+        // The angle on the screen between the mouse and a direction, whichever way along it.
+        const auto away = [&](Vec3 direction) {
+            const auto to = projection.toPixel(middle + direction * (40 * projection.pixelSize(middle)));
+            const Vec2 way = to ? *to - *from : Vec2{};
+            return length(way) < 6 ? 90.0 : std::acos(std::min(1.0, std::abs(dot(way, mouse)) / (length(way) * length(mouse)))) * 180 / std::numbers::pi;
+        };
+        const Vec3 d = snap_.point - middle, flat = normalized(d - along * dot(d, along));
+        double best = std::min(35.0, flat == Vec3{} ? 90.0 : away(flat) - 8); // lying in the plane has the precedence
+        const Transform axes = editor_.axes();
+        const Ray ray = projection.ray(pixel_);
+        const Vec3 look = normalized(ray.direction);
+        for (const auto& [axis, color, name] : {std::tuple{axes.x, colors::RED, "On Red Axis"}, std::tuple{axes.y, colors::GREEN, "On Green Axis"}, std::tuple{axes.z, colors::BLUE, "On Blue Axis"}})
+        {
+            const double angle = std::abs(dot(axis, along)) < 1e-6 ? away(axis) : 90, beside = 1 - dot(axis, look) * dot(axis, look);
+            if (angle >= best || beside < 1e-6)
+                continue;
+            best = angle;
+            const Vec3 w = middle - ray.origin;
+            snap_.kind = Snap::Kind::Direction;
+            snap_.point = middle + axis * ((dot(axis, look) * dot(look, w) - dot(axis, w)) / beside);
+            snap_.from = middle;
+            snap_.direction = axis;
+            snap_.color = color;
+            snap_.tip = name;
+            snap_.plane.reset();
+            snap_.face = NONE;
+        }
+    }
+
     void ArcTool::moved()
     {
         hint_ = "";
         if (!a_ || !b_)
             return;
         const Vec3 middle = lerp(*a_, *b_, 0.5), along = normalized(*b_ - *a_);
+        leanOnAxis(middle, along);
         const Vec3 d = snap_.point - middle;
         bulge_ = d - along * dot(d, along);
         const double h = length(bulge_), half = distance(*a_, *b_) / 2;
@@ -661,11 +701,11 @@ namespace sketch
             return;
         if (!b_)
         {
-            overlay.lines.push_back({*a_, snap_.point, colors::BLACK, 2, false});
+            overlay.lines.push_back({*a_, snap_.point, snap_.from && same(*snap_.from, *a_) ? snap_.color : colors::BLACK, 2, false});
             return;
         }
         const Vec3 middle = lerp(*a_, *b_, 0.5);
-        overlay.lines.push_back({middle, middle + bulge_, colors::BLACK, 1, false});
+        overlay.lines.push_back({middle, middle + bulge_, snap_.from && same(*snap_.from, middle) ? snap_.color : colors::BLACK, 1.5, false});
         overlay.add(points(*a_, *b_, bulge_), false, *hint_ != '\0' ? colors::CYAN : colors::BLACK, 2);
         if (*hint_ != '\0')
             overlay.tip = Overlay::Label{{pixel_.x + 18, pixel_.y + 20}, hint_};

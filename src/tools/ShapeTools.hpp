@@ -40,10 +40,12 @@ namespace sketch
         [[nodiscard]] std::optional<Path> pathOfSelection() const;
         [[nodiscard]] std::optional<Path> pathAt(const Snap& snap) const;
         [[nodiscard]] std::vector<OffsetPath> result() const;
+        [[nodiscard]] Vec3 nearestOn(const Path& path, Vec3 at) const;
         void make();
         [[nodiscard]] double scale() const;
         std::optional<Path> path_, lastPath_;
         Id hovered_ = NONE;
+        std::optional<Vec3> start_; ///< on the lines, from where the distance counts
         double by_ = 0, last_ = 0; ///< in the model
         std::uint64_t made_ = 0;
     };

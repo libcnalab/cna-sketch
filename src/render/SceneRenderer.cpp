@@ -548,7 +548,14 @@ namespace sketch
 
         // What is under the mouse of a tool that would take it looks as if it were selected.
         static const Selection NOTHING;
-        const Selection& marked = !picture.selection ? NOTHING : document.selection().empty() && picture.overlay != nullptr ? picture.overlay->hovered : document.selection();
+        Selection both;
+        const Selection& hovered = picture.overlay != nullptr ? picture.overlay->hovered : NOTHING;
+        if (picture.selection && !hovered.empty() && !document.selection().empty())
+        {
+            both = document.selection();
+            both.insert(hovered.begin(), hovered.end());
+        }
+        const Selection& marked = !picture.selection ? NOTHING : !both.empty() ? both : hovered.empty() ? document.selection() : hovered;
 
         std::vector<Place> places;
         walk(document, camera, picture.surroundings, [&](const Place& place) { places.push_back(place); });
