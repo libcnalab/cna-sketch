@@ -34,8 +34,9 @@ namespace sketch::app
         /// picture; empty, with a reason, if it could not be drawn.
         void take(const Shot& shot, std::function<void(sketch::Image, std::string)> done);
         /// Shows a place to write in, with this text to begin with. Return, or going elsewhere, ends it; Shift+Return is
-        /// a new line, Escape leaves everything as it was.
-        void write(Vec2 pixel, const std::string& present, std::function<void(std::string)> done);
+        /// a new line, Escape leaves everything as it was: nothing is told then.
+        /// @param lines Return is a new line, too, but for the text one begins with and in an empty line at the end
+        void write(Vec2 pixel, const std::string& present, bool lines, std::function<void(std::optional<std::string>)> done);
         bool boxesOnly = false; ///< selected groups show only the box around them
         /// Called for a click with the right button.
         std::function<void(double screenX, double screenY)> onContextMenu;

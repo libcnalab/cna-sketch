@@ -176,7 +176,7 @@ namespace sketch::app
                 viewport_->requestFocus();
             });
         };
-        editor_.writeText = [this](Vec2 pixel, const std::string& present, std::function<void(std::string)> done) { viewport_->write(pixel, present, std::move(done)); };
+        editor_.writeText = [this](Vec2 pixel, const std::string& present, bool lines, std::function<void(std::optional<std::string>)> done) { viewport_->write(pixel, present, lines, std::move(done)); };
         editor_.confirm = [this](const std::string& question, std::function<void()> yes) {
             application::Platform::runLater([this, question, yes = std::move(yes)] {
                 Alert alert(Alert::AlertType::CONFIRMATION, question, ButtonType::YES, ButtonType::NO);

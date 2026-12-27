@@ -199,8 +199,10 @@ namespace sketch
         std::function<void(const std::string&)> onMessage;
         /// Asks for a text, with the present one; calls back only when the user agrees.
         std::function<void(const std::string& title, const std::string& present, std::function<void(std::string)>)> askText;
-        /// Lets the user write in the view, from this pixel on, beginning with the present text; calls back when that is done.
-        std::function<void(Vec2 pixel, const std::string& present, std::function<void(std::string)>)> writeText;
+        /// Lets the user write in the view, from this pixel on, beginning with the present text; calls back when that is done, with
+        /// nothing if the user has given up.
+        /// @param lines whether Enter begins a new line, and ends only in an empty one
+        std::function<void(Vec2 pixel, const std::string& present, bool lines, std::function<void(std::optional<std::string>)>)> writeText;
         /// Asks whether to do something large; calls back only when the user agrees.
         std::function<void(const std::string& question, std::function<void()>)> confirm;
         void changed();

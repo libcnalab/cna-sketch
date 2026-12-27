@@ -476,11 +476,15 @@ namespace sketch
     void TextTool::make(Note note)
     {
         // The editor, not the tool: until the answer comes there may be another one.
-        const auto add = [&editor = editor_, note](const std::string& text) {
-            if (text.empty())
+        const auto add = [&editor = editor_, note, writing = writing_](const std::optional<std::string>& text) {
+            writing->reset();
+            if (!text || text->empty())
+            {
+                editor.changed();
                 return;
+            }
             Note made = note;
-            made.text = text;
+            made.text = *text;
             made.layer = editor.document.model().activeLayer;
             editor.tool().cancel();
             editor.document.begin("Text");
@@ -489,7 +493,11 @@ namespace sketch
             editor.changed();
         };
         if (editor_.writeText)
-            editor_.writeText(pixel_, text_, add);
+        {
+            if (const Transform world = editor_.document.activeTransform(); !note.onScreen)
+                *writing_ = std::pair{world.point(note.anchor), world.point(note.anchor + note.offset)};
+            editor_.writeText(pixel_, text_, true, add);
+        }
         else
             add(text_);
     }
@@ -551,7 +559,9 @@ namespace sketch
 
     void TextTool::draw(Overlay& overlay) const
     {
-        if (!anchor_)
+        if (*writing_)
+            overlay.lines.push_back({(*writing_)->first, (*writing_)->second, colors::BLACK, 1, false});
+        else if (!anchor_)
             PointTool::draw(overlay);
     }
 

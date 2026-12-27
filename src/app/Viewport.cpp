@@ -196,7 +196,7 @@ namespace sketch::app
         updateCursor();
     }
 
-    void Viewport::write(Vec2 pixel, const std::string& present, std::function<void(std::string)> done)
+    void Viewport::write(Vec2 pixel, const std::string& present, bool lines, std::function<void(std::optional<std::string>)> done)
     {
         if (endWriting_)
             endWriting_(true);
@@ -212,15 +212,16 @@ namespace sketch::app
         fit();
         endWriting_ = [this, area = writing_, present, done = std::move(done)](bool keep) {
             endWriting_ = {}; // first: taking the focus away asks for the end once more
-            const std::string text = area->getText();
+            std::string text = area->getText();
+            while (text.ends_with('\n'))
+                text.pop_back();
             // Not now: this may be in the middle of an event of the area.
             application::Platform::runLater([this, area, text, keep, done] {
                 getChildren().remove(area);
                 if (writing_ == area)
                     writing_.reset();
                 requestFocus();
-                if (keep)
-                    done(text);
+                done(keep ? std::optional(text) : std::nullopt);
             });
         };
         const auto end = [this](bool keep) {
@@ -228,8 +229,11 @@ namespace sketch::app
                 last(keep);
         };
         writing_->textProperty().addListener([fit](const auto&, const std::string&, const std::string&) { fit(); });
-        writing_->addEventFilter(KeyEvent::KEY_PRESSED, [end](KeyEvent& event) {
-            const bool enter = event.getCode() == KeyCode::ENTER && !event.isShiftDown(), escape = event.getCode() == KeyCode::ESCAPE;
+        writing_->addEventFilter(KeyEvent::KEY_PRESSED, [end, lines, present, area = writing_.get()](KeyEvent& event) {
+            bool enter = event.getCode() == KeyCode::ENTER && !event.isShiftDown();
+            const bool escape = event.getCode() == KeyCode::ESCAPE;
+            if (const std::string text = area->getText(); enter && lines && !event.isShortcutDown())
+                enter = text == present || text.empty() || (text.ends_with('\n') && area->getCaretPosition() == area->getLength());
             if (!enter && !escape)
                 return;
             event.consume();
@@ -401,7 +405,9 @@ namespace sketch::app
             while (from <= label.text.size())
             {
                 const auto to = std::min(label.text.find('\n', from), label.text.size());
-                g.fillText(label.text.substr(from, to - from), label.box.at.x + 3, y);
+                const std::string text = label.text.substr(from, to - from);
+                const double room = label.box.toRight ? label.box.size.x - labelSize(text, label.writing.size, label.writing.font).x : 0;
+                g.fillText(text, label.box.at.x + 3 + room, y);
                 y += line;
                 from = to + 1;
             }

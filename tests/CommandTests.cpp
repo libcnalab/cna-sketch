@@ -861,6 +861,55 @@ TEST(Hiding, WorksForTextsDimensionsGuidesAndSections)
     EXPECT_EQ(document.selection().size(), 4U);
 }
 
+TEST(MarkTools, ALineIsSeenWhileOneWrites)
+{
+    Hand hand;
+    hand.box(100, 100, 50);
+    std::function<void(std::optional<std::string>)> end;
+    hand.editor.writeText = [&](Vec2, const std::string&, bool lines, std::function<void(std::optional<std::string>)> done) {
+        EXPECT_TRUE(lines);
+        end = std::move(done);
+    };
+    const auto lines = [&] {
+        Overlay overlay;
+        hand.editor.tool().draw(overlay);
+        return overlay.lines.size();
+    };
+    hand.use(ToolKind::Text);
+    for (const bool keeps : {false, true})
+    {
+        hand.click({50, 50, 50});
+        hand.click({160, 60, 50});
+        ASSERT_TRUE(end);
+        EXPECT_EQ(lines(), 1U);
+        EXPECT_TRUE(hand.editor.document.activeContent().notes.empty());
+        std::exchange(end, {})(keeps ? std::optional<std::string>("One\nTwo") : std::nullopt);
+        EXPECT_EQ(lines(), 0U);
+        EXPECT_EQ(hand.editor.document.activeContent().notes.size(), keeps ? 1U : 0U);
+    }
+    EXPECT_EQ(hand.editor.document.activeContent().notes[*hand.editor.document.activeContent().notes.ids().begin()].text, "One\nTwo");
+    EXPECT_EQ(hand.editor.toolKind(), ToolKind::Text);
+}
+
+TEST(MarkTools, TheLineGoesToTheFirstLineOfAText)
+{
+    Hand hand;
+    Note note;
+    note.text = "One";
+    for (const double way : {-1.0, 1.0})
+    {
+        note.offset = hand.editor.camera().right() * (way * 100);
+        const LabelBox one = labelOf(note, {}, hand.editor.projection(), {}).value();
+        Note more = note;
+        more.text = "One\nTwo and more";
+        const LabelBox two = labelOf(more, {}, hand.editor.projection(), {}).value();
+        EXPECT_NEAR(one.at.y, two.at.y, 1e-9);
+        EXPECT_GT(two.size.y, one.size.y);
+        EXPECT_EQ(two.toRight, way < 0);
+        EXPECT_NEAR(way < 0 ? one.at.x + one.size.x : one.at.x, way < 0 ? two.at.x + two.size.x : two.at.x, 1e-9);
+    }
+}
+
 TEST(MarkTools, WritingAgainIsOneStep)
 {
     Hand hand;
@@ -868,8 +917,9 @@ TEST(MarkTools, WritingAgainIsOneStep)
     document.begin("Marks");
     document.active().dimensions.add({{0, 0, 0}, {100, 0, 0}, {0, -50, 0}, "", 0});
     document.commit();
-    hand.editor.writeText = [](Vec2, const std::string& present, std::function<void(std::string)> done) {
+    hand.editor.writeText = [](Vec2, const std::string& present, bool lines, const std::function<void(std::optional<std::string>)>& done) {
         EXPECT_EQ(present, "");
+        EXPECT_FALSE(lines);
         done("Door");
     };
     hand.editor.writeAgain({Entity::Kind::Dimension, 0});

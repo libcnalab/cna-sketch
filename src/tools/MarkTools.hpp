@@ -119,6 +119,8 @@ namespace sketch
         void make(Note note);
         std::optional<Vec3> anchor_;
         std::string text_;
+        /// What is being written about and where: its line is seen meanwhile. Shared with what the editor calls back.
+        std::shared_ptr<std::optional<std::pair<Vec3, Vec3>>> writing_ = std::make_shared<std::optional<std::pair<Vec3, Vec3>>>();
     };
 
     /// A plane that cuts the model open.

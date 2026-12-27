@@ -780,7 +780,10 @@ namespace sketch
         const Definition& d = document.activeContent();
         const Transform world = document.activeTransform();
         const auto box = note ? labelOf(d.notes[entity.id], world, projection(), document.model().notation) : labelOf(d.dimensions[entity.id], world, projection(), document.model());
-        writeText(box ? box->at : mouse(), note ? d.notes[entity.id].text : d.dimensions[entity.id].text, [this, entity, note](const std::string& text) {
+        writeText(box ? box->at : mouse(), note ? d.notes[entity.id].text : d.dimensions[entity.id].text, note, [this, entity, note](const std::optional<std::string>& written) {
+            if (!written)
+                return;
+            const std::string& text = *written;
             if (!document.exists(entity) || (note ? document.activeContent().notes[entity.id].text : document.activeContent().dimensions[entity.id].text) == text)
                 return;
             tool().cancel();

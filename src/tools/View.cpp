@@ -348,7 +348,9 @@ namespace sketch
         if (!at)
             return std::nullopt;
         const double level = levelPartOf(note, world, projection);
-        return LabelBox{{at->x + level - (level < 0 ? size.x : 0), at->y - size.y / 2}, size};
+        // The line goes to the middle of the first line of the text.
+        const double first = labelSize("", note.writing(notation).size, note.writing(notation).font).y;
+        return LabelBox{{at->x + level - (level < 0 ? size.x : 0), at->y - first / 2}, size, 0, level < 0};
     }
 
     std::string textOf(const Dimension& dimension, const Transform& world, const Units& units)

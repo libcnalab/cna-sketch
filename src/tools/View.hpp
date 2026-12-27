@@ -142,6 +142,7 @@ namespace sketch
     {
         Vec2 at, size;
         double angle = 0; ///< turned around its middle, clockwise as it is seen
+        bool toRight = false; ///< its lines end below each other: it stands to the left of what it is about
         [[nodiscard]] Vec2 middle() const { return at + size * 0.5; }
         /// A place as it would be if the box was not turned.
         [[nodiscard]] Vec2 turnedBack(Vec2 p) const
