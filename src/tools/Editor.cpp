@@ -661,7 +661,7 @@ namespace sketch
         changed();
     }
 
-    void Editor::wheel(double notches, Vec2 pixel) { zoom(std::pow(0.85, std::clamp(habits.wheelTurned ? -notches : notches, -10.0, 10.0)), pixel); }
+    void Editor::wheel(double notches, Vec2 pixel) { zoom(std::pow(0.9, std::clamp(habits.wheelTurned ? -notches : notches, -10.0, 10.0)), pixel); }
 
     bool Editor::key(Key key, bool pressed, Modifiers modifiers)
     {

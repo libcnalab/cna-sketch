@@ -160,7 +160,7 @@ uniform vec4 Forward;
 uniform vec4 EdgeColor;
 uniform int EdgeColors;
 uniform float Width;
-uniform float ProfileWidth;
+uniform float ProfileWidth; // 0: outlines are as thin as edges; below 0: smooth bodies have none
 uniform float Extension;
 uniform float Pull;
 uniform vec3 DepthCue; // nearest, farthest, width; 0 for none
@@ -185,7 +185,7 @@ void main()
     // An outline: both faces are on the same side of what is seen along the edge.
     bool outline = kind > 0.5 && kind < 1.5;
     if (kind < 0.5 || kind > 1.5) outline = first * second > 0.0;
-    if (kind > 1.5 && (!outline || ProfileWidth <= 0.0))
+    if (kind > 1.5 && (!outline || ProfileWidth < 0.0))
     {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         vPosition = a; vColor = vec4(0.0); vAlong = vec3(0.0); vDashed = 0.0;
