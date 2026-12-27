@@ -31,6 +31,8 @@ namespace sketch
             int x = 0, y = 0, width = 0, height = 0;
         };
         std::optional<Part> part = {};
+        const PhotoMatch* photo = nullptr; ///< that the camera is matched to
+        bool model = true;                 ///< whether to show more than that
         std::optional<Color> behind = {}; ///< instead of the background, the sky and the watermarks behind the model
     };
 

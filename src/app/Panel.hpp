@@ -25,6 +25,8 @@ namespace sketch::app
         std::function<std::filesystem::path()> file;
         /// Shows the menu for what is selected, at a place on the screen.
         std::function<void(Node& at, double x, double y)> showMenu;
+        /// Asks for a photograph and matches a new scene to it.
+        std::function<void()> newPhoto;
     };
 
     /// A small window beside the model that shows a part of it. It is built anew when that part has changed from elsewhere.
@@ -98,7 +100,7 @@ namespace sketch::app
     /// The faces to which a component sticks, as Definition::Glue counts them.
     inline const std::vector<std::string> GLUE_NAMES{"None", "Any face", "Horizontal faces", "Vertical faces", "Sloped faces"};
 
-    enum class PanelKind { EntityInfo, Materials, Components, Layers, Outliner, Scenes, Styles, Shadows, Fog, SoftenEdges, ModelInfo };
+    enum class PanelKind { EntityInfo, Materials, Components, Layers, Outliner, Scenes, Styles, Shadows, Fog, SoftenEdges, ModelInfo, MatchPhoto };
     [[nodiscard]] std::unique_ptr<Panel> makePanel(PanelKind kind, Context& context);
     [[nodiscard]] std::unique_ptr<Panel> makeMaterials(Context& context);
     [[nodiscard]] std::unique_ptr<Panel> makeComponents(Context& context);

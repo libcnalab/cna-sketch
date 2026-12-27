@@ -237,6 +237,11 @@ namespace sketch::commands
     /// @{
     /// Everything about the present view, under a name.
     [[nodiscard]] Scene sceneOf(const Document& document, const Camera& camera, const std::string& name);
+    /// Adds a scene that is matched to a photograph. @return which it is; throws std::runtime_error if this is no picture
+    std::size_t addPhoto(Document& document, const std::string& name, const Bytes& picture, Scene scene);
+    /// Paints faces of the open group with the photograph of a scene, each as if it was thrown there from its camera: the
+    /// side that is seen from there. @return how many can be seen from there at all
+    int projectPhoto(Document& document, const std::vector<Id>& faces, const Scene& scene);
     /// Shows the model as a scene keeps it, except for the camera. This is looking, not changing: there is nothing to undo.
     void show(Document& document, const Scene& scene);
     /// @}

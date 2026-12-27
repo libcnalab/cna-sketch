@@ -46,6 +46,15 @@ namespace sketch
         void setPerspective(bool perspective);
         void setTwoPoint();
         void look(StandardView view);
+        /// The photograph that a camera sees behind the model: that of the scene it belongs to.
+        [[nodiscard]] const PhotoMatch* photoOf(const Camera& camera) const;
+        [[nodiscard]] std::optional<std::size_t> photoScene(const Camera& camera) const;
+        /// Lets the user match the camera of a scene to its photograph.
+        void matchPhoto(std::size_t scene);
+        [[nodiscard]] bool isMatchingPhoto() const { return tool_->holdsView(); }
+        bool modelWhileMatching = true; ///< whether the model is shown meanwhile
+        /// Paints the selected faces of the open group, or all that are seen, with the photograph that is shown.
+        void projectPhoto();
         /// Looks straight at a plane, given in the model: at its front, or from the side where the viewer is.
         void lookAt(const Plane& plane, bool atFront = false);
         void previousView();

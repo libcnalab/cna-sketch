@@ -201,7 +201,11 @@ namespace sketch
             for (const NamedStyle& one : styles)
                 keep(one.style);
             for (const Scene& scene : scenes)
+            {
                 keep(scene.style);
+                if (scene.photo)
+                    pictures.insert(scene.photo->texture);
+            }
             std::erase_if(textures, [&](const auto& item) { return !pictures.contains(item.first); });
         }
         if (someLayers)

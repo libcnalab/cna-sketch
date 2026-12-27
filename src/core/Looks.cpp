@@ -6,6 +6,7 @@
 
 #include "core/Colors.hpp"
 #include "core/Commands.hpp"
+#include "core/Image.hpp"
 #include "core/Import.hpp"
 #include "core/Openings.hpp"
 
@@ -627,6 +628,84 @@ namespace sketch::commands
             model.style.watermarks.push_back(std::move(mark));
             model.style.showWatermarks = true;
         });
+    }
+
+    std::size_t addPhoto(Document& document, const std::string& name, const Bytes& picture, Scene scene)
+    {
+        const auto image = decodeImage(picture);
+        if (!image)
+            throw std::runtime_error("It is no picture that can be read.");
+        run(document, "Match New Photo", [&] {
+            Model& model = document.change();
+            const std::string stem = name.substr(0, name.find_last_of('.'));
+            scene.name = stem.empty() ? "Photo" : stem;
+            for (int n = 2; std::ranges::find(model.scenes, scene.name, &Scene::name) != model.scenes.end(); ++n)
+                scene.name = stem + " " + std::to_string(n);
+            scene.photo = PhotoMatch::fresh(addPicture(model, name, std::make_shared<const Bytes>(picture)), static_cast<double>(image->width) / image->height);
+            scene.camera = scene.photo->camera(model.axes).value();
+            scene.keepsCamera = true;
+            model.scenes.push_back(std::move(scene));
+        });
+        return document.model().scenes.size() - 1;
+    }
+
+    int projectPhoto(Document& document, const std::vector<Id>& faces, const Scene& scene)
+    {
+        const auto source = scene.photo ? document.model().textures.find(scene.photo->texture) : document.model().textures.end();
+        if (source == document.model().textures.end())
+            return 0;
+        const Camera& camera = scene.camera;
+        const Transform place = document.activeTransform();
+        const Vec3 forward = camera.forward();
+        struct Seen
+        {
+            Id face;
+            bool back;
+            Placement placement;
+        };
+        std::vector<Seen> seen;
+        const Mesh& mesh = document.activeContent().mesh;
+        for (const Id f : faces)
+        {
+            const Face& face = mesh.faces[f];
+            const auto corners = mesh.points(face.outer);
+            const Plane plane = place.plane(face.plane);
+            const double before = plane.distance(camera.eye);
+            // Not what is seen from its edge, nor what goes past the eye.
+            if (corners.empty() || std::abs(before) < TOLERANCE || std::ranges::any_of(corners, [&](Vec3 p) { return dot(place.point(p) - camera.eye, forward) < 1; }))
+                continue;
+            seen.push_back({f, before < 0, thrownFrom(camera, face.plane, place, corners.front())});
+        }
+        if (seen.empty())
+            return 0;
+        const auto image = decodeImage(*source->second);
+        run(document, "Project Photo", [&] {
+            Model& model = document.change();
+            Id material = NONE;
+            for (const Id m : model.materials.ids())
+                if (const Material& one = model.materials[m]; one.texture == scene.photo->texture && one.height == 1000 && std::abs(one.width - scene.photo->aspect * 1000) < 1e-6 && one.color.a == 255 && !one.colorize && !one.isTinted())
+                    material = m;
+            if (material == NONE)
+            {
+                Material one;
+                one.name = model.freeMaterialName(scene.name);
+                one.texture = scene.photo->texture;
+                one.width = scene.photo->aspect * 1000;
+                one.height = 1000;
+                if (image)
+                    one.color = image->mean();
+                one.color.a = 255;
+                material = model.materials.add(std::move(one));
+            }
+            Mesh& to = document.mesh();
+            for (const Seen& one : seen)
+            {
+                FaceLook& look = to.faces[one.face].look;
+                (one.back ? look.back : look.front) = material;
+                (one.back ? look.backPlacement : look.frontPlacement) = one.placement;
+            }
+        });
+        return static_cast<int>(seen.size());
     }
 
     Pictures picturesOf(const Model& model, const Style& style)

@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "core/Photo.hpp"
 #include "core/Camera.hpp"
 #include "core/Mesh.hpp"
 #include "core/Units.hpp"
@@ -218,6 +219,7 @@ namespace sketch
         Transform axes;
         bool inAnimation = true;
         std::shared_ptr<const Bytes> picture; ///< a small PNG of what it shows; may be missing
+        std::optional<PhotoMatch> photo;      ///< which the camera of the scene is matched to
     };
 
     /// Everything that is saved and that the history takes back. Copying one is cheap: what is large is shared.

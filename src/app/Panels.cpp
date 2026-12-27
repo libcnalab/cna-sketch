@@ -691,6 +691,64 @@ namespace sketch::app
             }
         };
 
+        // ---- Match Photo ---------------------------------------------------------------------------
+
+        class PhotoPanel final : public Panel
+        {
+        public:
+            explicit PhotoPanel(Context& context) : Panel(context, "Match Photo", 310, 320) {}
+
+        protected:
+            std::string state() const override
+            {
+                const auto scene = context_.editor.photoScene(context_.editor.camera());
+                if (!scene)
+                    return "none";
+                const PhotoMatch& m = *model().scenes[*scene].photo;
+                return std::to_string(*scene) + model().scenes[*scene].name + '|' + std::to_string(context_.editor.isMatchingPhoto()) + std::to_string(context_.editor.modelWhileMatching) + std::to_string(m.grid) + ' ' + std::to_string(m.cover) + ' ' + formatLength(m.spacing, model().units);
+            }
+            std::shared_ptr<Node> build() override
+            {
+                auto box = column();
+                Editor& editor = context_.editor;
+                const auto scene = editor.photoScene(editor.camera());
+                auto fresh = button("New Photo...", [this] { application::Platform::runLater(context_.newPhoto); });
+                if (!scene)
+                {
+                    auto text = std::make_shared<Label>(std::ranges::any_of(model().scenes, [](const Scene& one) { return one.photo.has_value(); }) ? "Show the scene of a photo to change how it is matched." : "A photo of a building or a box shows where it was taken from. Match the camera to it, and draw over it.");
+                    text->setWrapText(true);
+                    box->getChildren().addAll(line({fresh}), text);
+                    return box;
+                }
+                const bool matching = editor.isMatchingPhoto();
+                const std::size_t n = *scene;
+                const PhotoMatch& m = *model().scenes[n].photo;
+                auto edit = button(matching ? "Done" : "Edit Match", [this, matching, n] {
+                    matching ? context_.editor.use(ToolKind::Line) : context_.editor.matchPhoto(n);
+                });
+                const auto change = [this, n](const std::function<void(PhotoMatch&)>& how) {
+                    return [this, n, how](Model& to) {
+                        if (n < to.scenes.size() && to.scenes[n].photo)
+                            how(*to.scenes[n].photo);
+                    };
+                };
+                box->getChildren().addAll(line({fresh, edit}), heading(model().scenes[n].name));
+                box->getChildren().add(check("Show the model while matching", editor.modelWhileMatching, [this](bool on) {
+                    context_.editor.modelWhileMatching = on;
+                    context_.editor.changed();
+                }));
+                box->getChildren().add(row("Hide faces", slider(0, 100, m.cover, [this, change](double v) { live("Match Photo", change([v](PhotoMatch& to) { to.cover = static_cast<int>(v); })); })));
+                box->getChildren().add(button("Project Textures From Photo", [this] { run([&] { context_.editor.projectPhoto(); }); }));
+                box->getChildren().add(heading("Grid"));
+                box->getChildren().add(check("Show it while matching", m.grid, [this, change](bool on) { own([&] { commands::change(document(), "Match Photo", change([on](PhotoMatch& to) { to.grid = on; })); }); }));
+                box->getChildren().add(row("Spacing", field(formatLength(m.spacing, model().units), [this, change](const std::string& text) {
+                                               if (const auto to = parseLength(text, model().units); to && *to >= 1)
+                                                   run([&] { commands::change(document(), "Match Photo", change([to](PhotoMatch& one) { one.spacing = *to; })); });
+                                           })));
+                return box;
+            }
+        };
+
         // ---- Fog -----------------------------------------------------------------------------------
 
         class FogPanel final : public Panel
@@ -987,6 +1045,7 @@ namespace sketch::app
         case PanelKind::Scenes: return std::make_unique<Scenes>(context);
         case PanelKind::Styles: return makeStyles(context);
         case PanelKind::Shadows: return std::make_unique<ShadowPanel>(context);
+        case PanelKind::MatchPhoto: return std::make_unique<PhotoPanel>(context);
         case PanelKind::Fog: return std::make_unique<FogPanel>(context);
         case PanelKind::SoftenEdges: return std::make_unique<SoftenEdges>(context);
         case PanelKind::ModelInfo: return std::make_unique<ModelInfo>(context);

@@ -77,9 +77,16 @@ UTC), `north` (degrees from the y axis, clockwise), `light`, `dark` (0 to 100).
 
 ### Scenes
 
-`name`, `description`, `inAnimation` (usually true), `picture` (a file in `scenes/`), and what the scene keeps: `camera`, `style`, `shadows` with `fog`, `hiddenLayers`, `activeSection` (an
+`name`, `description`, `inAnimation` (usually true), `picture` (a file in `scenes/`), `photo` (see below), and what the scene keeps: `camera`, `style`, `shadows` with `fog`, `hiddenLayers`, `activeSection` (an
 index into the sections of the model itself, or null), `axes`. What is missing stays as it is when the scene is shown. `animation` has
 `sceneSeconds` for the way to a scene and `sceneDelay` for staying there.
+
+The `photo` of a scene is a photograph that its camera is matched to. Places on it are pairs of numbers: from its middle to the right and up, in
+heights of the photograph. `texture` (a file in `textures/`), `aspect` (width by height), `red` and `green` (two lines each, given by their ends,
+that run along these axes), `origin` (where the origin of the axes is), `distance` (of the origin from the eye), `grid`, `spacing` (of the grid),
+`cover` (how much of the photograph is seen over the faces, 0 to 100). `camera` is what follows from it. A camera that shows a photograph has a
+`photo`, too: `aspect`, `enlarged` (1: all of it is seen) and `middle` (which place of it is in the middle of the view); its `fieldOfView` is
+from the lower to the upper edge of the photograph. Programs that do not know photographs show the model from the same place.
 
 ## `.cskm` and `.csks`
 

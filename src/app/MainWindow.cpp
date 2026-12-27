@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "app/Browser.hpp"
 #include "app/Configuration.hpp"
 #include "app/Files.hpp"
 #include "app/MainWindow.hpp"
@@ -16,6 +17,7 @@
 #include "core/File.hpp"
 #include "core/Library.hpp"
 #include "core/Units.hpp"
+#include "tools/PhotoTool.hpp"
 #include "tools/SelectTools.hpp"
 #include "tools/SolidTools.hpp"
 #include "tools/TextureTool.hpp"
@@ -74,7 +76,8 @@ namespace sketch::app
                             context_ = buildContextMenu(true);
                             if (!context_->getItems().isEmpty())
                                 context_->show(at, x, y);
-                        }}
+                        },
+                        [this] { addPhoto(); }}
     {
         std::ifstream recent(configurationFile("recent"));
         for (std::string name; std::getline(recent, name);)
@@ -111,6 +114,8 @@ namespace sketch::app
         editor_.onToolChange = [this] {
             typed_.clear();
             message_.clear();
+            if (const bool matching = editor_.isMatchingPhoto(); std::exchange(matching_, matching) && !matching && scene_ < editor_.document.model().scenes.size())
+                application::Platform::runLater([this] { if (scene_ < editor_.document.model().scenes.size()) pictureScene(scene_); });
             // The bucket is of no use without a material. The window comes with it once, so that it can be closed.
             if (const ToolKind now = editor_.baseToolKind(); std::exchange(lastTool_, now) != now && now == ToolKind::PaintBucket)
                 panel(PanelKind::Materials).show();
@@ -119,6 +124,9 @@ namespace sketch::app
         editor_.onViewChange = [this] {
             viewport_->refresh();
             updateMeasure();
+            // Whether a photograph is seen depends on the view alone.
+            if (const auto photo = panels_.find(PanelKind::MatchPhoto); photo != panels_.end())
+                photo->second->refresh();
             for (const auto& [button, enabled] : buttons_)
                 button->setDisable(!enabled());
         };
@@ -313,8 +321,10 @@ namespace sketch::app
                                                                    viewItem("Right", StandardView::Right, "F4"), viewItem("Iso", StandardView::Iso, "F5")}), line(),
                                          check("Parallel Projection", "", [this] { editor_.setPerspective(false); }, [this] { return !editor_.camera().perspective; }), check("Perspective", "", [this] { editor_.setPerspective(true); }, [this] { return editor_.camera().perspective && !editor_.camera().twoPoint; }),
                                          check("Two-Point Perspective", "", [this] { editor_.setTwoPoint(); }, [this] { return editor_.camera().perspective && editor_.camera().twoPoint; }), line(),
+                                         item("Match New Photo...", "", later([this] { addPhoto(); })), item("Edit Matched Photo", "", [this] { editor_.matchPhoto(scene_); }, [this] { return scene_ < editor_.document.model().scenes.size() && editor_.document.model().scenes[scene_].photo; }), line(),
                                          toolItem(ToolKind::Orbit, "O"), toolItem(ToolKind::Pan, "H"), toolItem(ToolKind::Zoom, "Z"),
-                                         item("Field of View...", "", [this] { askFieldOfView(); }, [this] { return editor_.camera().perspective; }), toolItem(ToolKind::ZoomWindow, "Shortcut+Shift+W"), item("Zoom Extents", "Shortcut+Shift+E", [this] { editor_.zoomExtents(); }), line(),
+                                         item("Field of View...", "", [this] { askFieldOfView(); }, [this] { return editor_.camera().perspective; }), toolItem(ToolKind::ZoomWindow, "Shortcut+Shift+W"), item("Zoom Extents", "Shortcut+Shift+E", [this] { editor_.zoomExtents(); }),
+                                         item("Zoom to Photo", "", [this] { editor_.setCamera(editor_.document.model().scenes[scene_].camera, true); }, [this] { return scene_ < editor_.document.model().scenes.size() && editor_.document.model().scenes[scene_].photo; }), line(),
                                          toolItem(ToolKind::PositionCamera, ""), toolItem(ToolKind::Walk, ""), toolItem(ToolKind::LookAround, "")});
 
         auto draw = menuOf("_Draw", {toolItem(ToolKind::Line, "L"), toolItem(ToolKind::Arc, "A"), toolItem(ToolKind::Freehand, ""), line(), toolItem(ToolKind::Rectangle, "R"), toolItem(ToolKind::Circle, "C"), toolItem(ToolKind::Polygon, ""), line(),
@@ -324,7 +334,7 @@ namespace sketch::app
                                        toolItem(ToolKind::TapeMeasure, "T"), toolItem(ToolKind::Protractor, ""), toolItem(ToolKind::Axes, ""), line(), toolItem(ToolKind::Dimension, ""), toolItem(ToolKind::Text, ""), item("3D Text...", "", later([this] { placeText(); })), line(), toolItem(ToolKind::SectionPlane, ""), line(),
                                        menuOf("Sandbox", {toolItem(ToolKind::Smoove, ""), toolItem(ToolKind::Stamp, ""), toolItem(ToolKind::Drape, ""), toolItem(ToolKind::AddDetail, ""), toolItem(ToolKind::FlipEdge, "")})});
         auto window = menuOf("_Window", {panelItem(PanelKind::ModelInfo, "Model Info"), panelItem(PanelKind::EntityInfo, "Entity Info", "Shortcut+I"), line(), panelItem(PanelKind::Materials, "Materials"), panelItem(PanelKind::Components, "Components"),
-                                         panelItem(PanelKind::Styles, "Styles"), line(), panelItem(PanelKind::Layers, "Layers"), panelItem(PanelKind::Outliner, "Outliner"), panelItem(PanelKind::Scenes, "Scenes"), line(), panelItem(PanelKind::Shadows, "Shadows"), panelItem(PanelKind::Fog, "Fog"),
+                                         panelItem(PanelKind::Styles, "Styles"), line(), panelItem(PanelKind::Layers, "Layers"), panelItem(PanelKind::Outliner, "Outliner"), panelItem(PanelKind::Scenes, "Scenes"), line(), panelItem(PanelKind::Shadows, "Shadows"), panelItem(PanelKind::Fog, "Fog"), panelItem(PanelKind::MatchPhoto, "Match Photo"),
                                          panelItem(PanelKind::SoftenEdges, "Soften Edges"), line(), item("Preferences...", "", later([this] { askPreferences(); })), item("Hide Dialogs", "", [this] {
                                              for (const auto& [kind, one] : panels_)
                                                  one->hide();
@@ -423,6 +433,17 @@ namespace sketch::app
             });
             put(projected);
         };
+        if (const auto* photo = dynamic_cast<const PhotoTool*>(&editor_.tool()))
+        {
+            add("Done", [this] { editor_.use(ToolKind::Line); });
+            add("Start Over", [this] {
+                if (auto* tool = dynamic_cast<PhotoTool*>(&editor_.tool()))
+                    tool->startOver();
+            });
+            separate();
+            add("Zoom to Photo", [this, n = photo->scene()] { editor_.setCamera(editor_.document.model().scenes[n].camera); });
+            return menu;
+        }
         if (const auto* texture = dynamic_cast<const TextureTool*>(&editor_.tool()))
         {
             add("Done", [this] { editor_.use(ToolKind::Select); });
@@ -861,6 +882,26 @@ namespace sketch::app
         update();
     }
 
+    void MainWindow::addPhoto()
+    {
+        editor_.tool().cancel();
+        const auto chosen = choosePicture(panelContext_);
+        if (!chosen)
+            return;
+        try
+        {
+            scene_ = commands::addPhoto(editor_.document, chosen->first, chosen->second, commands::sceneOf(editor_.document, editor_.camera(), ""));
+        }
+        catch (const std::exception& error)
+        {
+            showError("The photo cannot be used.", error.what());
+            return;
+        }
+        panel(PanelKind::MatchPhoto).show();
+        editor_.matchPhoto(scene_);
+        update();
+    }
+
     void MainWindow::pictureScene(std::size_t scene)
     {
         const std::string name = editor_.document.model().scenes[scene].name;
@@ -889,6 +930,9 @@ namespace sketch::app
         now.keepsSections = before.keepsSections;
         now.keepsAxes = before.keepsAxes;
         now.inAnimation = before.inAnimation;
+        now.photo = before.photo;
+        if (now.photo)
+            now.camera = before.camera; // it was taken from there
         commands::change(editor_.document, "Update Scene", [&](Model& m) { m.scenes[scene] = std::move(now); });
         pictureScene(scene);
         showStatus("\"" + before.name + "\" now shows this view.");

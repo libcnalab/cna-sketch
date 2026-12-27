@@ -116,6 +116,8 @@ namespace sketch::app
         void showTabs();
         void goToScene(std::size_t scene);
         void addScene();
+        /// Asks for a photograph and matches a new scene to it.
+        void addPhoto();
         void updateScene(std::size_t scene);
         /// Takes a small picture of the view for the list of scenes.
         void pictureScene(std::size_t scene);
@@ -180,6 +182,7 @@ namespace sketch::app
         std::string message_;     ///< stands in the status line until the tool has something new to say
         std::string lastStatus_;
         ToolKind lastTool_ = ToolKind::Select;
+        bool matching_ = false; ///< whether a scene was being matched to a photograph
         bool shift_ = false, ctrl_ = false, alt_ = false, updating_ = false;
     };
 }

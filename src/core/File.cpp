@@ -78,6 +78,11 @@ namespace sketch::file
             if (const auto it = from.find(key); it != from.end())
                 value = vec3(*it);
         }
+        void get(const json& from, const char* key, Vec2& value)
+        {
+            if (const auto it = from.find(key); it != from.end())
+                value = {it->at(0).get<double>(), it->at(1).get<double>()};
+        }
 
         template <typename Enum, std::size_t N>
         struct Names
@@ -270,13 +275,26 @@ namespace sketch::file
             return j;
         }
 
+        Json out(Vec2 p) { return {p.x, p.y}; }
         Json out(const Camera& c)
         {
             Json j = {{"eye", out(c.eye)}, {"target", out(c.target)}, {"up", out(c.up)}, {"perspective", c.perspective}};
             j[c.perspective ? "fieldOfView" : "height"] = c.perspective ? c.fieldOfView : c.height;
             if (c.perspective && c.twoPoint)
                 j["shift"] = c.shift;
+            if (c.perspective && c.aspect > 0)
+                j["photo"] = {{"aspect", c.aspect}, {"enlarged", c.enlarged}, {"middle", out(c.moved)}};
             return j;
+        }
+        Json out(const PhotoMatch& m)
+        {
+            const auto lines = [](const std::array<PhotoMatch::Line, 2>& two) {
+                Json all = Json::array();
+                for (const auto& line : two)
+                    all.push_back({out(line[0]), out(line[1])});
+                return all;
+            };
+            return {{"texture", m.texture}, {"aspect", m.aspect}, {"red", lines(m.red)}, {"green", lines(m.green)}, {"origin", out(m.origin)}, {"distance", m.distance}, {"spacing", m.spacing}, {"grid", m.grid}, {"cover", m.cover}};
         }
         Json out(const Style& s)
         {
@@ -363,8 +381,36 @@ namespace sketch::file
             get(j, "shift", c.shift);
             c.shift = c.twoPoint ? std::clamp(c.shift, -20.0, 20.0) : 0;
             c.fieldOfView = std::clamp(c.fieldOfView, 1.0, 120.0);
+            if (const auto photo = j.find("photo"); photo != j.end() && c.perspective)
+            {
+                get(*photo, "aspect", c.aspect);
+                get(*photo, "enlarged", c.enlarged);
+                get(*photo, "middle", c.moved);
+                c.aspect = c.aspect > 0 ? std::clamp(c.aspect, 0.01, 100.0) : 0;
+                c.enlarged = std::clamp(c.enlarged, 0.05, 1000.0);
+            }
             if (distance(c.eye, c.target) < 1e-6 || !(c.height > 0))
                 c = {};
+        }
+        void read(const json& j, PhotoMatch& m)
+        {
+            get(j, "texture", m.texture);
+            get(j, "aspect", m.aspect);
+            for (auto* const two : {&m.red, &m.green})
+                if (const auto lines = j.find(two == &m.red ? "red" : "green"); lines != j.end())
+                    for (std::size_t i = 0; i < 4; ++i)
+                    {
+                        const auto& place = lines->at(i / 2).at(i % 2);
+                        (*two)[i / 2][i % 2] = {place.at(0).get<double>(), place.at(1).get<double>()};
+                    }
+            get(j, "origin", m.origin);
+            get(j, "distance", m.distance);
+            get(j, "spacing", m.spacing);
+            get(j, "grid", m.grid);
+            get(j, "cover", m.cover);
+            m.cover = std::clamp(m.cover, 0, 100);
+            if (!(m.aspect > 0) || !(m.distance > 0) || !(m.spacing > 0))
+                throw std::runtime_error("the size of a photo has to be more than nothing");
         }
         void read(const json& j, Style& s)
         {
@@ -765,6 +811,8 @@ namespace sketch::file
             }
             if (scene.keepsAxes)
                 one["axes"] = out(scene.axes);
+            if (scene.photo)
+                one["photo"] = out(*scene.photo);
             if (scene.picture)
                 one["picture"] = scenePicture(j["scenes"].size());
             j["scenes"].push_back(std::move(one));
@@ -905,6 +953,12 @@ namespace sketch::file
                         scene.axes = rigidTransform(s["axes"]);
                     if (scene.keepsCamera)
                         read(s["camera"], scene.camera);
+                    if (const auto photo = s.find("photo"); photo != s.end())
+                    {
+                        read(*photo, scene.photo.emplace());
+                        if (!files.contains(pictureName(scene.photo->texture)))
+                            throw std::runtime_error("the picture \"" + scene.photo->texture + "\" is missing");
+                    }
                     if (scene.keepsStyle)
                     {
                         read(s["style"], scene.style);

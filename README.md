@@ -25,7 +25,8 @@ a trademark of its owner, who has nothing to do with this program.
   stick to the wall, slide along it and cut their opening into it.
 - **Styles**: 40 and more to choose from, all their parts to edit, watermarks, mixing one style out of several.
 - **Looking**: shadows of the sun at any place and time, fog,
-  section planes, scenes with animated transitions, walking and looking around, perspective with two vanishing points.
+  section planes, scenes with animated transitions, walking and looking around, perspective with two vanishing points. A camera can be matched to a photo,
+  which then is drawn over and projected onto the faces.
 - **One's own ways**: keys for every command of the menus, one's own drawings as templates for new ones.
 - **Importing**: Wavefront OBJ with materials and textures, other `.csk` models as components.
 - **Exporting**: pictures (PNG, in any size, also with a transparent background), PDF, Wavefront OBJ, glTF.

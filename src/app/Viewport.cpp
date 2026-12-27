@@ -107,6 +107,8 @@ namespace sketch::app
                     });
                 }
                 Picture picture{editor_.document, editor_.shapes(), editor_.camera(), editor_.surroundings, &overlay, height / std::max(1.0, getHeight()), true};
+                picture.photo = editor_.photoOf(picture.camera);
+                picture.model = editor_.modelWhileMatching || !editor_.isMatchingPhoto();
                 renderer_.draw(device, width, height, picture);
             }
             catch (const std::exception& error)
@@ -251,6 +253,7 @@ namespace sketch::app
         const int times = shot.smooth && std::int64_t{4} * shot.width * shot.height <= MOST_PIXELS ? 2 : 1;
         const int width = shot.width * times, height = shot.height * times;
         Picture picture{editor_.document, editor_.shapes(), shot.camera.value_or(editor_.camera()), editor_.surroundings, nullptr, height / std::max(1.0, getHeight()), false};
+        picture.photo = editor_.photoOf(picture.camera);
         const auto drawn = [&] {
             sketch::Image image = renderer_.snapshot(device, width, height, picture);
             return times == 1 ? image : resized(image, shot.width, shot.height);

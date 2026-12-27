@@ -94,6 +94,8 @@ namespace sketch
         virtual bool enter(const std::string&) { return false; }
         /// Goes on by itself, as walking does while the button is held. @return false when it has come to rest
         virtual bool advance(double) { return false; }
+        /// Whether the view may only be moved and enlarged, not turned.
+        [[nodiscard]] virtual bool holdsView() const { return false; }
         /// Ends what has begun, so that another tool can follow.
         virtual void cancel() {}
         /// The view or the model has changed under the tool.

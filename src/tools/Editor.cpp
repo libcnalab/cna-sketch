@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "tools/MarkTools.hpp"
+#include "tools/PhotoTool.hpp"
 #include "tools/TextureTool.hpp"
 
 namespace sketch
@@ -48,6 +49,9 @@ namespace sketch
             rememberView();
         flight_.reset();
         camera_ = camera;
+        // Whoever looks from another place than the photograph was taken from sees only the model.
+        if (camera_.aspect > 0 && !photoScene(camera_))
+            camera_ = projection().withoutPhoto();
         tool_->refresh();
         changed();
     }
@@ -60,7 +64,7 @@ namespace sketch
             setCamera(camera);
             return;
         }
-        flight_ = Flight{camera_, camera, seconds, 0};
+        flight_ = Flight{projection().withoutPhoto(), camera, seconds, 0};
         onMotion();
     }
 
@@ -70,7 +74,7 @@ namespace sketch
         {
             flight_->passed += seconds;
             const double part = std::clamp(flight_->passed / flight_->seconds, 0.0, 1.0);
-            const Camera next = between(flight_->from, flight_->to, part * part * (3 - 2 * part));
+            const Camera next = part >= 1 ? flight_->to : between(flight_->from, Projection(flight_->to, size_.x, size_.y).withoutPhoto(), part * part * (3 - 2 * part));
             if (part >= 1)
                 flight_.reset();
             const auto flight = std::exchange(flight_, std::nullopt); // setCamera() ends a flight
@@ -150,8 +154,72 @@ namespace sketch
         return pointAt({size_.x / 2, size_.y / 2});
     }
 
+    std::optional<std::size_t> Editor::photoScene(const Camera& camera) const
+    {
+        const auto& scenes = document.model().scenes;
+        if (camera.aspect > 0)
+            for (std::size_t i = 0; i < scenes.size(); ++i)
+                if (scenes[i].photo && camera.seesLike(scenes[i].camera))
+                    return i;
+        return std::nullopt;
+    }
+
+    const PhotoMatch* Editor::photoOf(const Camera& camera) const
+    {
+        const auto scene = photoScene(camera);
+        return scene ? &*document.model().scenes[*scene].photo : nullptr;
+    }
+
+    void Editor::matchPhoto(std::size_t scene)
+    {
+        const auto& scenes = document.model().scenes;
+        if (scene >= scenes.size() || !scenes[scene].photo)
+            return;
+        tool_->cancel();
+        document.select({});
+        if (!camera_.seesLike(scenes[scene].camera))
+            setCamera(scenes[scene].camera, true);
+        use(std::make_unique<PhotoTool>(*this, scene), ToolKind::Select);
+    }
+
+    void Editor::projectPhoto()
+    {
+        const auto scene = photoScene(camera_);
+        if (!scene)
+        {
+            tell("Show the scene of a photo first.");
+            return;
+        }
+        tool_->cancel();
+        std::vector<Id> faces;
+        const View seen = view();
+        for (const Id f : document.selected(Entity::Kind::Face))
+            faces.push_back(f);
+        if (faces.empty())
+            for (const auto& face : shapes_.of(document.model(), document.activeContent()).faces)
+            {
+                // The middles of its triangles stand for all of it.
+                bool visible = false;
+                for (std::size_t i = 0; i + 2 < face.corners.size() && !visible; i += 3)
+                    visible = seen.isVisible(document.activeTransform().point((face.corners[i] + face.corners[i + 1] + face.corners[i + 2]) * (1.0 / 3)));
+                if (visible && isShown(document.model(), document.activeContent().mesh.faces[face.id]))
+                    faces.push_back(face.id);
+            }
+        const int count = commands::projectPhoto(document, faces, Scene(document.model().scenes[*scene]));
+        shapes_.sweep(document.model());
+        changed();
+        tell(count == 0 ? "There is no face to put the photo on. Open a group to put it on what is inside." : "The photo is on " + std::to_string(count) + (count == 1 ? " face." : " faces."));
+    }
+
     void Editor::orbit(Vec2 from, Vec2 to, bool roll)
     {
+        if (tool_->holdsView())
+        {
+            pan(from, to, {});
+            return;
+        }
+        if (camera_.aspect > 0)
+            camera_ = projection().withoutPhoto();
         camera_ = camera_.withThreePoints();
         Camera next = camera_;
         const Vec2 d = to - from;
@@ -178,8 +246,15 @@ namespace sketch
 
     void Editor::pan(Vec2 from, Vec2 to, Vec3 grabbed)
     {
-        const double scale = projection().pixelSize(grabbed);
         const Vec2 d = to - from;
+        if (camera_.aspect > 0)
+        {
+            Camera next = camera_;
+            next.moved = next.moved + Vec2{-d.x, d.y} * (1 / projection().photoHeight());
+            setCamera(next);
+            return;
+        }
+        const double scale = projection().pixelSize(grabbed);
         const Vec3 by = camera_.right() * (-d.x * scale) + camera_.upward() * (d.y * scale);
         Camera next = camera_;
         next.eye += by;
@@ -190,7 +265,14 @@ namespace sketch
     void Editor::zoom(double factor, Vec2 pixel)
     {
         Camera next = camera_;
-        if (camera_.perspective)
+        if (camera_.aspect > 0)
+        {
+            // The photograph is enlarged, and the place under the mouse stays there.
+            const Vec2 under = projection().toPhoto(pixel);
+            next.enlarged = std::clamp(camera_.enlarged / factor, 0.1, 200.0);
+            next.moved = under + (camera_.moved - under) * (camera_.enlarged / next.enlarged);
+        }
+        else if (camera_.perspective)
         {
             const Vec3 at = pointAt(pixel);
             Vec3 by = (at - camera_.eye) * (1 - factor);
@@ -218,6 +300,7 @@ namespace sketch
         if (box.isEmpty())
             return;
         rememberView();
+        camera_ = projection().withoutPhoto();
         const Vec3 forward = camera_.forward(), right = camera_.right(), up = camera_.upward();
         Camera next = camera_;
         const auto corners = box.corners();
@@ -271,7 +354,12 @@ namespace sketch
         const Vec2 middle = (a + b) * 0.5;
         const double factor = std::max(w / size_.x, h / size_.y);
         Camera next = camera_;
-        if (camera_.perspective)
+        if (camera_.aspect > 0)
+        {
+            next.moved = projection().toPhoto(middle);
+            next.enlarged = std::clamp(camera_.enlarged / factor, 0.1, 200.0);
+        }
+        else if (camera_.perspective)
         {
             const Vec3 at = pointAt(middle);
             const double depth = projection().depth(at);
@@ -292,7 +380,7 @@ namespace sketch
 
     void Editor::setFieldOfView(double degrees)
     {
-        Camera next = camera_;
+        Camera next = projection().withoutPhoto();
         next.fieldOfView = std::clamp(degrees, 1.0, 120.0);
         next.perspective = true;
         setCamera(next, true);
@@ -313,6 +401,11 @@ namespace sketch
             rememberView();
             camera_ = whole;
         }
+        if (camera_.aspect > 0)
+        {
+            rememberView();
+            camera_ = projection().withoutPhoto();
+        }
         Camera next = camera_;
         const double half = std::tan(camera_.fieldOfView * std::numbers::pi / 360);
         next.perspective = perspective;
@@ -326,6 +419,11 @@ namespace sketch
 
     void Editor::setTwoPoint()
     {
+        if (camera_.aspect > 0)
+        {
+            rememberView();
+            camera_ = projection().withoutPhoto();
+        }
         if (!camera_.perspective)
             setPerspective(true);
         if (const auto next = camera_.withTwoPoints())
@@ -584,6 +682,8 @@ namespace sketch
         else
             document.undo();
         shapes_.sweep(document.model());
+        if (tool_->holdsView())
+            tool_->refresh();
         changed();
     }
 
@@ -592,6 +692,8 @@ namespace sketch
         tool_->cancel();
         document.redo();
         shapes_.sweep(document.model());
+        if (tool_->holdsView())
+            tool_->refresh();
         changed();
     }
 

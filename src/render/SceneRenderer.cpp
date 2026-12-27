@@ -559,7 +559,8 @@ namespace sketch
         const Selection& marked = !picture.selection ? NOTHING : !both.empty() ? both : hovered.empty() ? document.selection() : hovered;
 
         std::vector<Place> places;
-        walk(document, camera, picture.surroundings, [&](const Place& place) { places.push_back(place); });
+        if (picture.model)
+            walk(document, camera, picture.surroundings, [&](const Place& place) { places.push_back(place); });
         const std::uint64_t visibility = visibilityOf(model) * 7 + static_cast<std::uint64_t>(style.edgeColors);
         std::unordered_set<std::uint64_t> used;
 
@@ -753,6 +754,29 @@ namespace sketch
             graphics.SetVertexBuffer(nullptr);
         }
 
+        const auto drawSheet = [&](const auto& sheet, double left, double top, double w, double h, double across, double down, double opacity, bool repeats) {
+            SkyVertex corners[6]{};
+            for (int i = 0; i < 6; ++i)
+            {
+                const double x = i == 1 || i == 3 || i == 4 ? 1 : 0, y = i == 2 || i >= 4 ? 1 : 0;
+                corners[i].position[0] = static_cast<float>(((left + x * w) / width * 2 - 1) * partX + moveX);
+                corners[i].position[1] = static_cast<float>((1 - (top + y * h) / height * 2) * partY + moveY);
+                put(corners[i].ray, {x * across, y * down, 0});
+            }
+            gfx::VertexBuffer buffer(graphics, skyLayout(), 6, gfx::BufferUsage::WriteOnly);
+            buffer.SetData(corners, 6);
+            graphics.setBlendStateProperty(d.over);
+            graphics.setDepthStencilStateProperty(gfx::DepthStencilState::None);
+            graphics.setRasterizerStateProperty(gfx::RasterizerState::CullNone);
+            Device::apply(*d.sheet);
+            Device::set(*d.sheet, "Map", 0);
+            Device::set(*d.sheet, "Opacity", opacity);
+            d.sheet->SetTexture(0, *sheet.texture);
+            graphics.getSamplerStatesProperty()[0] = repeats ? d.repeat : gfx::SamplerState::LinearClamp;
+            graphics.SetVertexBuffer(&buffer);
+            graphics.DrawPrimitives(gfx::PrimitiveType::TriangleList, 0, 2);
+            graphics.SetVertexBuffer(nullptr);
+        };
         const auto drawWatermarks = [&](bool inFront) {
             if (!style.showWatermarks)
                 return;
@@ -782,31 +806,20 @@ namespace sketch
                     left = (width - w) * mark.x;
                     top = (height - h) * mark.y;
                 }
-                SkyVertex corners[6]{};
-                for (int i = 0; i < 6; ++i)
-                {
-                    const double x = i == 1 || i == 3 || i == 4 ? 1 : 0, y = i == 2 || i >= 4 ? 1 : 0;
-                    corners[i].position[0] = static_cast<float>(((left + x * w) / width * 2 - 1) * partX + moveX);
-                    corners[i].position[1] = static_cast<float>((1 - (top + y * h) / height * 2) * partY + moveY);
-                    put(corners[i].ray, {x * across, y * down, 0});
-                }
-                gfx::VertexBuffer buffer(graphics, skyLayout(), 6, gfx::BufferUsage::WriteOnly);
-                buffer.SetData(corners, 6);
-                graphics.setBlendStateProperty(d.over);
-                graphics.setDepthStencilStateProperty(gfx::DepthStencilState::None);
-                graphics.setRasterizerStateProperty(gfx::RasterizerState::CullNone);
-                Device::apply(*d.sheet);
-                Device::set(*d.sheet, "Map", 0);
-                Device::set(*d.sheet, "Opacity", mark.opacity / 100.0);
-                d.sheet->SetTexture(0, *sheet->texture);
-                graphics.getSamplerStatesProperty()[0] = mark.fit == Watermark::Fit::Tile ? d.repeat : gfx::SamplerState::LinearClamp;
-                graphics.SetVertexBuffer(&buffer);
-                graphics.DrawPrimitives(gfx::PrimitiveType::TriangleList, 0, 2);
-                graphics.SetVertexBuffer(nullptr);
+                drawSheet(*sheet, left, top, w, h, across, down, mark.opacity / 100.0, mark.fit == Watermark::Fit::Tile);
             }
+        };
+        const auto drawPhoto = [&](double opacity) {
+            const auto* sheet = picture.photo != nullptr && opacity > 0 ? d.texture(model, picture.photo->texture) : nullptr;
+            if (sheet == nullptr)
+                return;
+            const double h = projection.photoHeight(), w = h * picture.photo->aspect;
+            const Vec2 corner = projection.fromPhoto({-picture.photo->aspect / 2, 0.5});
+            drawSheet(*sheet, corner.x, corner.y, w, h, 1, 1, opacity, false);
         };
         if (!picture.behind)
             drawWatermarks(false);
+        drawPhoto(1);
 
         const auto drawLoose = [&](const Loose& loose, const Matrix& clip, double pull, bool dotted = false) {
             const Matrix still = matrixOf({});
@@ -1023,6 +1036,16 @@ namespace sketch
         graphics.setDepthStencilStateProperty(gfx::DepthStencilState::Default);
         graphics.setRasterizerStateProperty(facesBehind);
         drawFaces(opaque);
+        // The faces can still hide lines, but the photograph is seen through them.
+        if (picture.photo != nullptr && picture.model && picture.photo->cover > 0)
+        {
+            drawPhoto(picture.photo->cover / 100.0);
+            if (style.showAxes)
+            {
+                const double far = std::max(1e7, farthest * 50);
+                drawAxes(cropped(turn * projection.projectionMatrix(1.0, far)), far, 0);
+            }
+        }
 
         // ---- edges ----
         const auto drawEdges = [&](bool behind, double stub = 0, double shake = 0) {
