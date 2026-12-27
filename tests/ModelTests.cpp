@@ -129,6 +129,7 @@ TEST(File, KeepsEverything)
     root->mesh.edges[0].soft = true;
     root->mesh.edges[0].curve = root->mesh.curves.add({Curve::Kind::Arc, {1, 2, 3}, X_AXIS, 7, 12});
     root->guides.add({{1, 2, 3}, X_AXIS});
+    root->guides.add({{4, 5, 6}, {}, {}, Vec3{7, 8, 9}});
     root->notes.add({"Hello \xc5\xbeluť", {1, 0, 0}, {0, 0, 5}, false, {}, 0});
     root->dimensions.add({{0, 0, 0}, {100, 0, 0}, {0, -20, 0}, "", 0});
     const Id cut = root->sections.add({"Cut", Plane::through({50, 0, 0}, X_AXIS), {50, 0, 0}, 300, true, 0});
@@ -173,6 +174,8 @@ TEST(File, KeepsEverything)
     EXPECT_EQ(again.model.definition(1).name, "Chair");
     EXPECT_EQ(again.model.root().instances[0].at, instance.at);
     EXPECT_EQ(again.model.style, model.style);
+    EXPECT_EQ(again.model.root().guides[1].from, (std::optional<Vec3>{Vec3{7, 8, 9}}));
+    EXPECT_FALSE(again.model.root().guides[0].from);
     EXPECT_EQ(again.model.units, model.units);
     EXPECT_FALSE(again.model.scenes[0].keepsShadows);
     EXPECT_EQ(again.model.scenes[0].activeSection, 0U);

@@ -406,6 +406,32 @@ TEST(TapeMeasureTool, MeasuresAndLeavesGuides)
     expectSound(hand);
 }
 
+TEST(TapeMeasureTool, APointIsLinkedToWhereItWasMeasuredFrom)
+{
+    Hand hand;
+    hand.box(200, 100, 80);
+    hand.use(ToolKind::TapeMeasure);
+    hand.click({200, 0, 80});
+    hand.move({300, -100, 0});
+    hand.click({300, -100, 0});
+    Document& document = hand.editor.document;
+    const auto& guides = document.activeContent().guides;
+    ASSERT_EQ(guides.size(), 1U);
+    EXPECT_FALSE(guides[0].isLine());
+    ASSERT_TRUE(guides[0].from);
+    EXPECT_TRUE(same(*guides[0].from, {200, 0, 80}, 1e-6));
+    // The line is a thing to click, and goes along when it is moved.
+    hand.use(ToolKind::Select);
+    hand.click({250, -50, 40});
+    EXPECT_TRUE(document.selection().contains({Entity::Kind::Guide, 0}));
+    const Vec3 before = guides[0].point;
+    document.begin("Move");
+    transformEntities(document, document.selection(), Transform::translation({0, 0, 50}));
+    document.commit();
+    EXPECT_TRUE(same(*document.activeContent().guides[0].from, {200, 0, 130}, 1e-6));
+    EXPECT_TRUE(same(document.activeContent().guides[0].point, before + Vec3{0, 0, 50}, 1e-6));
+}
+
 TEST(ProtractorTool, MakesAGuideAtAnAngle)
 {
     Hand hand;

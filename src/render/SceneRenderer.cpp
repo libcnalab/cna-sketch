@@ -1181,6 +1181,8 @@ namespace sketch
                         const Vec3 u = camera.right() * (5 * projection.pixelSize(p) * scale), v = camera.upward() * (5 * projection.pixelSize(p) * scale);
                         loose.line(p - u - v, p + u + v, color, scale);
                         loose.line(p - u + v, p + u - v, color, scale);
+                        if (guide.from)
+                            loose.line(place.world.point(*guide.from), p, color, scale, true);
                     }
                 }
             const Notation& notation = model.notation;

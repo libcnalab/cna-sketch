@@ -39,6 +39,8 @@ namespace sketch
             guide.point = by.point(guide.point);
             if (guide.isLine())
                 guide.direction = normalized(by.vector(guide.direction));
+            if (guide.from)
+                guide.from = by.point(*guide.from);
             return guide;
         }
         Note moved(Note note, const Transform& by)
@@ -216,7 +218,11 @@ namespace sketch
                 break;
             case Entity::Kind::Guide:
                 if (d.guides.has(e.id))
+                {
                     box.add(inverse.point(d.guides[e.id].point));
+                    if (d.guides[e.id].from)
+                        box.add(inverse.point(*d.guides[e.id].from));
+                }
                 break;
             case Entity::Kind::Note:
                 if (d.notes.has(e.id) && !d.notes[e.id].onScreen)

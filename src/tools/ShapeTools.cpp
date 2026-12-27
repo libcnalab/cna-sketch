@@ -683,7 +683,7 @@ namespace sketch
     {
         const Transform back = editor_.document.activeTransform().inverse();
         editor_.document.begin("Guide");
-        editor_.document.active().guides.add({back.point(lastFrom_ + normalized(lastBy_) * length), lastAlong_ ? normalized(back.vector(*lastAlong_)) : Vec3{}});
+        editor_.document.active().guides.add({back.point(lastFrom_ + normalized(lastBy_) * length), lastAlong_ ? normalized(back.vector(*lastAlong_)) : Vec3{}, {}, lastAlong_ ? std::nullopt : std::optional(back.point(lastFrom_))});
         editor_.document.commit();
         lastBy_ = normalized(lastBy_) * length;
         lastWasMeasure_ = false;

@@ -137,7 +137,19 @@ namespace sketch
                             continue;
                         const Vec3 p = place.world.point(d.guides[g].point);
                         if (!d.guides[g].isLine())
+                        {
                             offer(p, Snap::Kind::GuidePoint, POINT_RADIUS, "Guide Point", colors::BLACK);
+                            if (!d.guides[g].from)
+                                continue;
+                            const Vec3 from = place.world.point(*d.guides[g].from);
+                            const double reach = distance(from, p);
+                            if (reach <= TOLERANCE)
+                                continue;
+                            const Vec3 way = (p - from) / reach;
+                            if (const auto on = pointOn(projection, ray, from, way); on && dot(*on - from, way) >= 0 && dot(*on - from, way) <= reach)
+                                if (const auto pixels = pixelsTo(projection, *on, request.pixel); pixels && *pixels <= LINE_RADIUS)
+                                    guides.emplace_back(*on, way);
+                        }
                         else if (const Vec3 direction = normalized(place.world.vector(d.guides[g].direction)); true)
                             if (const auto on = pointOn(projection, ray, p, direction))
                                 if (const auto pixels = pixelsTo(projection, *on, request.pixel); pixels && *pixels <= LINE_RADIUS)

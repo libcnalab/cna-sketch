@@ -60,6 +60,7 @@ namespace sketch
     {
         Vec3 point, direction; ///< no direction: a point
         Hiding hidden = {};
+        std::optional<Vec3> from = {}; ///< of a point: where it was measured from; a dashed line comes from there
         [[nodiscard]] bool isLine() const { return direction != Vec3{}; }
     };
 

@@ -426,6 +426,8 @@ namespace sketch::app
         const auto hit = pointed ? editor_.view().pick(editor_.mouse()) : std::nullopt;
         if (hit && !editor_.document.isSelected(*hit))
             editor_.document.select(hit->kind == Entity::Kind::Edge && !editor_.document.model().style.showHidden ? wholeOf(editor_.document.activeContent().mesh, *hit) : Selection{*hit});
+        if (pointed && !hit && !editor_.document.isRunning())
+            editor_.document.clearSelection(); // beside everything nothing is meant, as with a click
         const auto add = [&](const std::string& text, std::function<void()> action) {
             auto entry = std::make_shared<MenuItem>(text);
             entry->setOnAction([action = std::move(action)] { action(); });

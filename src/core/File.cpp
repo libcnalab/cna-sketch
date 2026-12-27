@@ -251,6 +251,8 @@ namespace sketch::file
                 Json one = {{"point", out(d.guides[g].point)}};
                 if (d.guides[g].isLine())
                     one["direction"] = out(d.guides[g].direction);
+                if (d.guides[g].from)
+                    one["from"] = out(*d.guides[g].from);
                 putHidden(one, d.guides[g].hidden, numbers);
                 j["guides"].push_back(std::move(one));
             }
@@ -756,6 +758,8 @@ namespace sketch::file
             each("guides", [&](const json& one) {
                 Guide guide{vec3(one.at("point")), {}};
                 get(one, "direction", guide.direction);
+                if (one.contains("from") && !guide.isLine())
+                    guide.from = vec3(one.at("from"));
                 getHidden(one, guide.hidden, counts);
                 d.guides.add(guide);
             });

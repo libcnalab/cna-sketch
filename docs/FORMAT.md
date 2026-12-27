@@ -48,7 +48,7 @@ mesh with the face stays whole; whoever shows it computes the opening. A definit
     `radius`, `segments`
 - `instances`: `definition`, `at`, `name`, `material` (for faces without one), `layer`, `hidden`, `locked`, `castsShadows`, `receivesShadows`, `glued` (it sticks to the face it lies on). `at` has 12 numbers: the images of the
   x, y and z axes and of the origin.
-- `guides`: `point`, and for a line `direction`; guides, texts, dimensions and sections can be `hidden`, too
+- `guides`: `point`, for a line `direction`, and for a point `from` if a dashed line is to come from where it was measured; guides, texts, dimensions and sections can be `hidden`, too
 - `texts`: `text` with `anchor` and `offset`, or with `place` on the screen, from 0 to 1; `layer`; `end` of the line if it is not that of `notation`;
   `leader`: `"view"` if the text stays `beside` the anchor as it is seen, by so many pixels right and down, or `"none"` if there is no line
 - `dimensions`: `from`, `to`, `offset` of the line from the measured points, `text` instead of the length (`<>` in it stands for the length), `layer`, and `kind`

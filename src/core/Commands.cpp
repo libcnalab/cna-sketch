@@ -45,6 +45,8 @@ namespace sketch::commands
                 d.guides[g].point = by.point(d.guides[g].point);
                 if (d.guides[g].isLine())
                     d.guides[g].direction = normalized(by.vector(d.guides[g].direction));
+                if (d.guides[g].from)
+                    d.guides[g].from = by.point(*d.guides[g].from);
             }
             for (const Id n : d.notes.ids())
             {

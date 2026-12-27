@@ -474,7 +474,14 @@ namespace sketch
                 const Vec3 p = world.point(guide.point);
                 const Vec3 reach = guide.isLine() ? normalized(world.vector(guide.direction)) * 1e6 : Vec3{};
                 // A guide in front of or behind a face is seen; one inside a body is not.
-                if (nearLine(p - reach, p + reach))
+                if (const Vec3 from = guide.from ? world.point(*guide.from) : p; guide.from && nearLine(from, p))
+                {
+                    const Ray ray = projection_.ray(pixel);
+                    const auto near = nearestOfLines(ray.origin, ray.direction, from, p - from);
+                    if (isVisible(near ? lerp(from, p, std::clamp(near->second, 0.0, 1.0)) : p))
+                        return Entity{Entity::Kind::Guide, g};
+                }
+                else if (nearLine(p - reach, p + reach))
                 {
                     const Ray ray = projection_.ray(pixel);
                     const auto near = guide.isLine() ? nearestOfLines(ray.origin, ray.direction, p, reach) : std::nullopt;
@@ -596,7 +603,7 @@ namespace sketch
             const Guide& guide = active.guides[g];
             const Vec3 p = world.point(guide.point), reach = world.vector(guide.direction) * 1e6;
             if (isShown(model, guide))
-                take(Entity::Kind::Guide, g, partOf(p - reach, p + reach));
+                take(Entity::Kind::Guide, g, guide.from ? partOf(world.point(*guide.from), p) : partOf(p - reach, p + reach));
         }
         for (const Id n : active.notes.ids())
             if (const auto box = labelOf(active.notes[n], world, projection_, model.notation); box && isShown(model, active.notes[n]) && inside(box->at) && inside(box->at + box->size))
