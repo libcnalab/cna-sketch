@@ -658,13 +658,8 @@ namespace sketch
             lines.push_back(mesh.ends(e));
         Mesh::Drawing drawing;
         drawing.makeFaces = false;
-        std::set<Id> along;
-        for (const auto& [a, b] : lines)
-        {
-            const Vec3 ends[]{a, b};
-            for (const Id e : mesh.addPath(ends, false, drawing).edges)
-                along.insert(e);
-        }
+        const auto drawn = mesh.addLines(lines, drawing).edges;
+        const std::set<Id> along(drawn.begin(), drawn.end());
         result.clear();
         for (const Entity& e : entities)
             if (document.exists(e))

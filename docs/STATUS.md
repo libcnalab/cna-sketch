@@ -14,7 +14,7 @@ SketchUp 8; the lists below say what is missing.
 
 ## How it was tested
 
-- 281 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
+- 282 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
 - By eye, in a private X server with software OpenGL (`tools/run_in_window.sh`): drawing and typed dimensions, most tools, all panels, styles,
   shadows, fog, sections, scenes and their animation, components, opening and saving.
 - By eye, for Materials, Components and Styles: choosing and applying from the library, the color wheel, tinted textures, opacity, both ways of

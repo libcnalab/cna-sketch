@@ -32,7 +32,6 @@ namespace sketch
         std::optional<Vec3> corner_, side_; ///< in the model
         Vec3 along_, across_;
         double length_ = 0, now_ = 0;
-        static inline double step_ = 1000;
     };
 
     /// What pulls something up and down: it follows the mouse along the blue axis and shows the outcome in the model.
@@ -81,7 +80,6 @@ namespace sketch
         /// The selected edges and the borders of selected faces, in the model. The ground is raised along them.
         [[nodiscard]] terrain::Lines selected() const;
         terrain::Lines along_;
-        static inline double radius_ = 5000;
     };
 
     /// A vertex more, which can be pulled up at once; or the selected faces divided into four each.
@@ -129,7 +127,6 @@ namespace sketch
         double bottom_ = 0;
         commands::Ground ground_;
         std::string why_;
-        static inline double around_ = 1000;
     };
 
     /// Draws the lines of something onto the ground below or above it.

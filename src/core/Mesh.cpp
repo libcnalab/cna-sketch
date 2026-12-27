@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <numeric>
 #include <ranges>
 #include <sstream>
@@ -573,41 +574,177 @@ namespace sketch
 
     // ---- drawing -----------------------------------------------------------------------------------
 
-    Id Mesh::vertexAt(Vec3 p)
+    /// Finds the edges and vertices near a place without looking at all of them.
+    struct Mesh::Index
     {
-        if (const Id found = findVertex(p); found != NONE)
-            return found;
-        for (const Id e : edges.ids())
+        explicit Index(const Mesh& of) : mesh(of)
         {
-            const auto [a, b] = ends(e);
-            const double t = nearestOnSegment(a, b, p);
-            if (const Vec3 foot = lerp(a, b, t); same(foot, p))
-                return joinWithNear(splitEdge(e, foot));
+            double sum = 0;
+            for (const Id e : mesh.edges.ids())
+                sum += mesh.edgeLength(e);
+            cell = std::max(1.0, mesh.edges.empty() ? 1000.0 : 2 * sum / static_cast<double>(mesh.edges.size()));
+            for (const Id v : mesh.vertices.ids())
+                addVertex(v);
+            for (const Id e : mesh.edges.ids())
+                addEdge(e);
         }
-        return addVertex(p);
+        void addVertex(Id v)
+        {
+            Box box;
+            box.add(mesh.position(v));
+            (void)eachCell(box, [&](std::uint64_t key) { vertices[key].push_back(v); });
+        }
+        void addEdge(Id e)
+        {
+            const auto [a, b] = mesh.ends(e);
+            Box box;
+            box.add(a);
+            box.add(b);
+            if (!eachCell(box, [&](std::uint64_t key) { edges[key].push_back(e); }))
+                longOnes.push_back(e);
+        }
+        /// After a vertex has been made or joined with another one.
+        void changed(Id v)
+        {
+            addVertex(v);
+            for (const Id e : mesh.vertices[v].edges)
+                addEdge(e);
+        }
+        /// In the order of their numbers; more than those that are really there, but none is missing.
+        [[nodiscard]] std::vector<Id> verticesNear(const Box& box) const
+        {
+            std::vector<Id> found;
+            if (!eachCell(box, [&](std::uint64_t key) { take(vertices, key, found); }))
+                return mesh.vertices.ids().list();
+            return tidied(std::move(found), mesh.vertices);
+        }
+        [[nodiscard]] std::vector<Id> edgesNear(const Box& box) const
+        {
+            std::vector<Id> found = longOnes;
+            if (!eachCell(box, [&](std::uint64_t key) { take(edges, key, found); }))
+                return mesh.edges.ids().list();
+            return tidied(std::move(found), mesh.edges);
+        }
+
+    private:
+        using Cells = std::unordered_map<std::uint64_t, std::vector<Id>>;
+        static void take(const Cells& cells, std::uint64_t key, std::vector<Id>& found)
+        {
+            if (const auto here = cells.find(key); here != cells.end())
+                found.insert(found.end(), here->second.begin(), here->second.end());
+        }
+        template <typename T>
+        static std::vector<Id> tidied(std::vector<Id> found, const Slots<T>& all)
+        {
+            std::ranges::sort(found);
+            found.erase(std::ranges::unique(found).begin(), found.end());
+            std::erase_if(found, [&](Id id) { return !all.has(id); });
+            return found;
+        }
+        /// @return false if there are too many of them
+        template <typename F>
+        [[nodiscard]] bool eachCell(const Box& box, const F& visit) const
+        {
+            const auto first = [&](double low) { return static_cast<std::int64_t>(std::floor((low - 2 * TOLERANCE) / cell)); };
+            const auto last = [&](double high) { return static_cast<std::int64_t>(std::floor((high + 2 * TOLERANCE) / cell)); };
+            const double many = (box.size().x / cell + 2) * (box.size().y / cell + 2) * (box.size().z / cell + 2);
+            if (!(many < 200))
+                return false;
+            for (auto x = first(box.low.x); x <= last(box.high.x); ++x)
+                for (auto y = first(box.low.y); y <= last(box.high.y); ++y)
+                    for (auto z = first(box.low.z); z <= last(box.high.z); ++z)
+                        // Cells that share a number only cost a look at too many.
+                        visit((static_cast<std::uint64_t>(x) * 73856093U) ^ (static_cast<std::uint64_t>(y) * 19349663U) ^ (static_cast<std::uint64_t>(z) * 83492791U));
+            return true;
+        }
+
+        const Mesh& mesh;
+        double cell = 1;
+        Cells vertices, edges;
+        std::vector<Id> longOnes;
+    };
+
+    template <typename F>
+    void Mesh::eachVertexNear(const Box& box, const Index* index, const F& visit) const
+    {
+        if (index != nullptr)
+            std::ranges::for_each(index->verticesNear(box), visit);
+        else
+            for (const Id v : vertices.ids())
+                visit(v);
     }
 
-    std::vector<Id> Mesh::edgesAlong(Vec3 from, Vec3 to) const
+    template <typename F>
+    void Mesh::eachEdgeNear(const Box& box, const Index* index, const F& visit) const
+    {
+        if (index != nullptr)
+            std::ranges::for_each(index->edgesNear(box), visit);
+        else
+            for (const Id e : edges.ids())
+                visit(e);
+    }
+
+    Id Mesh::vertexAt(Vec3 p, Index* index)
+    {
+        Box here;
+        here.add(p);
+        Id found = NONE;
+        double nearest = TOLERANCE * TOLERANCE;
+        eachVertexNear(here, index, [&](Id v) {
+            const Vec3 d = position(v) - p;
+            if (const double square = dot(d, d); square <= nearest)
+            {
+                nearest = square;
+                found = v;
+            }
+        });
+        if (found != NONE)
+            return found;
+        Id on = NONE;
+        eachEdgeNear(here, index, [&](Id e) {
+            if (on == NONE)
+                if (const auto [a, b] = ends(e); isOn(a, b, p))
+                    on = e;
+        });
+        if (on == NONE)
+        {
+            const Id made = addVertex(p);
+            if (index != nullptr)
+                index->addVertex(made);
+            return made;
+        }
+        const auto [a, b] = ends(on);
+        return splitAndJoin(on, lerp(a, b, nearestOnSegment(a, b, p)), index);
+    }
+
+    Id Mesh::splitAndJoin(Id edge, Vec3 at, Index* index)
+    {
+        const Id v = joinWithNear(splitEdge(edge, at), index);
+        if (index != nullptr)
+            index->changed(v);
+        return v;
+    }
+
+    std::vector<Id> Mesh::edgesAlong(Vec3 from, Vec3 to, const Index* index) const
     {
         std::vector<Id> along;
         Box box;
         box.add(from);
         box.add(to);
-        for (const Id e : edges.ids())
-        {
+        eachEdgeNear(box, index, [&](Id e) {
             const auto [a, b] = ends(e);
             Box other;
             other.add(a);
             other.add(b);
             if (box.overlaps(other) && isOn(from, to, a) && isOn(from, to, b))
                 along.push_back(e);
-        }
+        });
         return along;
     }
 
-    std::vector<Id> Mesh::insertSegment(Vec3 from, Vec3 to, const Drawing& drawing)
+    std::vector<Id> Mesh::insertSegment(Vec3 from, Vec3 to, const Drawing& drawing, Index* index)
     {
-        const Id first = vertexAt(from), last = vertexAt(to);
+        const Id first = vertexAt(from, index), last = vertexAt(to, index);
         std::vector<Id> made;
         if (first == last)
         {
@@ -620,36 +757,34 @@ namespace sketch
         box.add(b);
         // Edges that it crosses get a vertex there.
         std::vector<std::pair<Id, Vec3>> crossings;
-        for (const Id e : edges.ids())
-        {
+        eachEdgeNear(box, index, [&](Id e) {
             const auto [c, d] = ends(e);
             Box other;
             other.add(c);
             other.add(d);
             if (!box.overlaps(other))
-                continue;
+                return;
             const auto near = nearestOfLines(a, b - a, c, d - c);
             if (!near || near->first <= 0 || near->first >= 1 || near->second <= 0 || near->second >= 1)
-                continue;
+                return;
             const Vec3 p = lerp(c, d, near->second);
             if (same(p, lerp(a, b, near->first)) && !same(p, c) && !same(p, d) && !same(p, a) && !same(p, b))
                 crossings.emplace_back(e, p);
-        }
+        });
         // Where several cross at the same place there is only one.
         for (const auto& [e, p] : crossings)
             if (edges.has(e))
-                (void)joinWithNear(splitEdge(e, p));
+                (void)splitAndJoin(e, p, index);
         // Every vertex on the way is a stop.
         std::vector<std::pair<double, Id>> stops;
-        for (const Id v : vertices.ids())
-        {
+        eachVertexNear(box, index, [&](Id v) {
             const Vec3 p = position(v);
             if (v == first || v == last)
-                continue;
+                return;
             const double t = nearestOnSegment(a, b, p);
             if (t > 0 && t < 1 && same(lerp(a, b, t), p))
                 stops.emplace_back(t, v);
-        }
+        });
         std::ranges::sort(stops);
         stops.insert(stops.begin(), {0.0, first});
         stops.emplace_back(1.0, last);
@@ -668,20 +803,34 @@ namespace sketch
             edges[e].soft = drawing.soft;
             edges[e].smooth = drawing.smooth;
             made.push_back(e);
+            if (index != nullptr)
+                index->addEdge(e);
         }
         return made;
     }
 
     Mesh::Change Mesh::addPath(std::span<const Vec3> path, bool closed, const Drawing& drawing)
     {
-        Change change;
         const std::size_t count = path.size() < 2 ? 0 : closed && path.size() > 2 ? path.size() : path.size() - 1;
+        std::vector<std::pair<Vec3, Vec3>> lines;
         for (std::size_t i = 0; i < count; ++i)
-            insertSegment(path[i], path[(i + 1) % path.size()], drawing);
+            lines.emplace_back(path[i], path[(i + 1) % path.size()]);
+        return addLines(lines, drawing);
+    }
+
+    Mesh::Change Mesh::addLines(std::span<const std::pair<Vec3, Vec3>> lines, const Drawing& drawing)
+    {
+        Change change;
+        std::optional<Index> some;
+        if (lines.size() > 8)
+            some.emplace(*this);
+        Index* const index = some ? &*some : nullptr;
+        for (const auto& [a, b] : lines)
+            insertSegment(a, b, drawing, index);
         // A later part may have split an earlier one, so they are looked for only now.
         std::set<Id> along;
-        for (std::size_t i = 0; i < count; ++i)
-            for (const Id e : edgesAlong(path[i], path[(i + 1) % path.size()]))
+        for (const auto& [a, b] : lines)
+            for (const Id e : edgesAlong(a, b, index))
                 along.insert(e);
         change.edges.assign(along.begin(), along.end());
         change.faces = findFaces(change.edges, drawing);
@@ -930,6 +1079,10 @@ namespace sketch
         for (const Old& entry : old)
             outlines.push_back(&entry.loops[0]);
         const OutlineFinder finder(outlines);
+        std::vector<const std::vector<Vec2>*> borders;
+        for (const auto& shape : shapes)
+            borders.push_back(&shape.front());
+        const OutlineFinder shapeFinder(borders);
         for (std::size_t c = 0; c < cells.size(); ++c)
         {
             const Cell& cell = cells[c];
@@ -946,7 +1099,7 @@ namespace sketch
                 }
             const Region *fill = nullptr, *toggle = nullptr;
             bool toggled = false;
-            for (std::size_t r = 0; r < regions.size(); ++r)
+            for (const std::size_t r : shapeFinder.around(*sample))
                 if (covers(shapes[r], *sample))
                 {
                     if (regions[r].mode == Region::Mode::Fill)
@@ -1719,17 +1872,20 @@ namespace sketch
         dropLooseVertex(into);
     }
 
-    Id Mesh::joinWithNear(Id vertex)
+    Id Mesh::joinWithNear(Id vertex, const Index* index)
     {
         const Vec3 p = position(vertex);
+        Box here;
+        here.add(p);
         Id near = NONE;
         double nearest = TOLERANCE * TOLERANCE;
-        for (const Id w : vertices.ids())
+        eachVertexNear(here, index, [&](Id w) {
             if (const Vec3 d = position(w) - p; w != vertex && dot(d, d) <= nearest)
             {
                 nearest = dot(d, d);
                 near = w;
             }
+        });
         if (near == NONE)
             return vertex;
         mergeVertices(vertex, near);
@@ -1988,6 +2144,36 @@ namespace sketch
         return part;
     }
 
+    namespace
+    {
+        /// Which of some boxes touch one of the others.
+        class Boxes
+        {
+        public:
+            explicit Boxes(std::vector<Box> all) : all_(std::move(all))
+            {
+                std::ranges::sort(all_, {}, [](const Box& b) { return b.low.x; });
+                double reach = -std::numeric_limits<double>::infinity();
+                for (const Box& b : all_)
+                    reach_.push_back(reach = std::max(reach, b.high.x));
+            }
+            [[nodiscard]] bool touch(const Box& box) const
+            {
+                constexpr double MARGIN = 2 * TOLERANCE;
+                auto i = std::ranges::upper_bound(all_, box.high.x + MARGIN, {}, [](const Box& b) { return b.low.x; }) - all_.begin();
+                // Those further to the left do not reach that far any more.
+                for (; i > 0 && reach_[static_cast<std::size_t>(i - 1)] >= box.low.x - MARGIN; --i)
+                    if (all_[static_cast<std::size_t>(i - 1)].overlaps(box, MARGIN))
+                        return true;
+                return false;
+            }
+
+        private:
+            std::vector<Box> all_;
+            std::vector<double> reach_;
+        };
+    }
+
     Mesh::Change Mesh::insert(const Mesh& other, const Transform& at, bool sticky)
     {
         Mesh moved = other;
@@ -1997,41 +2183,66 @@ namespace sketch
         std::map<Id, Id> curveOf;
         for (const Id c : moved.curves.ids())
             curveOf[c] = curves.add(moved.curves[c]);
-        if (!sticky || empty())
+
+        // Only what touches something that is there has to be joined to it. The rest is taken over as it is.
+        std::vector<char> nearEdge(moved.edges.bound(), 0), nearFace(moved.faces.bound(), 0);
+        if (sticky && !empty())
         {
-            std::map<Id, Id> vertexOf;
+            const auto boxOf = [](const Mesh& mesh, const Loop& loop) {
+                Box box;
+                for (const Id v : loop)
+                    box.add(mesh.position(v));
+                return box;
+            };
+            Box whole;
             for (const Id v : moved.vertices.ids())
-                vertexOf[v] = addVertex(moved.position(v));
+                whole.add(moved.position(v));
+            std::vector<Box> there;
+            const auto add = [&](const Box& box) {
+                if (box.overlaps(whole, 2 * TOLERANCE))
+                    there.push_back(box);
+            };
+            for (const Id e : edges.ids())
+                add(boxOf(*this, {edges[e].a, edges[e].b}));
+            for (const Id f : faces.ids())
+                add(boxOf(*this, faces[f].outer));
+            const Boxes boxes(std::move(there));
+            // What has become very small may have to be joined within itself, too.
             for (const Id e : moved.edges.ids())
-            {
-                Edge edge = moved.edges[e];
-                const Id made = addEdge(vertexOf[edge.a], vertexOf[edge.b]);
-                edge.a = edges[made].a;
-                edge.b = edges[made].b;
-                edge.faces.clear();
-                edge.curve = edge.curve == NONE ? NONE : curveOf[edge.curve];
-                edges[made] = std::move(edge);
-                change.edges.push_back(made);
-            }
+                nearEdge[e] = moved.edgeLength(e) < 4 * TOLERANCE || boxes.touch(boxOf(moved, {moved.edges[e].a, moved.edges[e].b})) ? 1 : 0;
             for (const Id f : moved.faces.ids())
-            {
-                Face face = moved.faces[f];
-                for (Id& v : face.outer)
-                    v = vertexOf[v];
-                for (auto& hole : face.holes)
-                    for (Id& v : hole)
-                        v = vertexOf[v];
-                if (const Id made = addFace(face.outer, face.holes, face.look); made != NONE)
-                {
-                    faces[made].plane = face.plane;
-                    change.faces.push_back(made);
-                }
-            }
-            return change;
+                nearFace[f] = std::ranges::any_of(moved.faceEdges(f), [&](Id e) { return nearEdge[e] != 0; }) || boxes.touch(boxOf(moved, moved.faces[f].outer)) ? 1 : 0;
         }
+
+        std::map<Id, Id> vertexOf;
+        const auto vertex = [&](Id v) {
+            const auto [known, isNew] = vertexOf.try_emplace(v, NONE);
+            if (isNew)
+                known->second = addVertex(moved.position(v));
+            return known->second;
+        };
+        for (const Id e : moved.edges.ids())
+        {
+            if (nearEdge[e] != 0)
+                continue;
+            Edge edge = moved.edges[e];
+            const Id made = addEdge(vertex(edge.a), vertex(edge.b));
+            edge.a = edges[made].a;
+            edge.b = edges[made].b;
+            edge.faces.clear();
+            edge.curve = edge.curve == NONE ? NONE : curveOf[edge.curve];
+            edges[made] = std::move(edge);
+            change.edges.push_back(made);
+        }
+
+        std::optional<Index> index;
+        if (std::ranges::contains(nearEdge, 1))
+            index.emplace(*this);
         std::vector<std::pair<Vec3, Vec3>> lines;
         for (const Id e : moved.edges.ids())
         {
+            if (nearEdge[e] == 0)
+                continue;
             const Edge& edge = moved.edges[e];
             Drawing line;
             line.layer = edge.layer;
@@ -2039,42 +2250,62 @@ namespace sketch
             line.smooth = edge.smooth;
             line.curve = edge.curve == NONE ? NONE : curveOf[edge.curve];
             const auto [a, b] = moved.ends(e);
-            for (const Id made : insertSegment(a, b, line))
+            for (const Id made : insertSegment(a, b, line, &*index))
             {
                 edges[made].hidden = edge.hidden;
                 edges[made].material = edge.material;
             }
             lines.emplace_back(a, b);
         }
-        std::set<Id> along;
-        for (const auto& [a, b] : lines)
-            for (const Id e : edgesAlong(a, b))
-                along.insert(e);
-        change.edges.assign(along.begin(), along.end());
         Drawing quiet;
         quiet.makeFaces = false;
-        findFaces(change.edges, quiet); // the new edges divide the faces that are there
-        std::vector<char> done(moved.faces.bound(), 0);
+        if (!lines.empty())
+        {
+            std::set<Id> along;
+            for (const auto& [a, b] : lines)
+                for (const Id e : edgesAlong(a, b, &*index))
+                    along.insert(e);
+            findFaces({along.begin(), along.end()}, quiet); // the new edges divide the faces that are there
+            along.insert(change.edges.begin(), change.edges.end());
+            change.edges.assign(along.begin(), along.end());
+        }
+
         for (const Id f : moved.faces.ids())
         {
-            if (done[f] != 0)
+            if (nearFace[f] != 0)
+                continue;
+            Face face = moved.faces[f];
+            for (Id& v : face.outer)
+                v = vertexOf[v];
+            for (auto& hole : face.holes)
+                for (Id& v : hole)
+                    v = vertexOf[v];
+            if (const Id made = addFace(face.outer, face.holes, face.look); made != NONE)
+            {
+                faces[made].plane = face.plane;
+                change.faces.push_back(made);
+            }
+        }
+        for (const Id f : moved.faces.ids())
+        {
+            if (nearFace[f] != 1)
                 continue;
             const Plane plane = moved.faces[f].plane;
             std::vector<Region> regions;
             for (const Id g : moved.faces.ids())
-                if (done[g] == 0 && moved.faces[g].plane.coincides(plane, moved.position(moved.faces[g].outer[0])))
+                if (nearFace[g] == 1 && moved.faces[g].plane.coincides(plane, moved.position(moved.faces[g].outer[0])))
                 {
-                    done[g] = 1;
+                    nearFace[g] = 2; // done
                     regions.push_back(moved.regionOf(g));
                 }
             for (const Id made : rebuildPlane(plane, regions, {}, quiet))
                 change.faces.push_back(made);
         }
+        std::ranges::sort(change.faces);
+        change.faces.erase(std::ranges::unique(change.faces).begin(), change.faces.end());
         std::erase_if(change.faces, [&](Id f) { return !faces.has(f); });
         return change;
     }
-
-    // ---- checking ----------------------------------------------------------------------------------
 
     std::vector<std::string> Mesh::problems() const
     {

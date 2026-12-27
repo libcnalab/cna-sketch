@@ -252,6 +252,8 @@ namespace sketch
         /// Draws straight lines from each point to the next, joined to everything that is there.
         Change addPath(std::span<const Vec3> points, bool closed, const Drawing& drawing);
         Change addPath(std::initializer_list<Vec3> points, bool closed = false) { return addPath(std::span(points.begin(), points.size()), closed, Drawing{}); }
+        /// The same for lines that need not hang together. All at once is much faster than one after another.
+        Change addLines(std::span<const std::pair<Vec3, Vec3>> lines, const Drawing& drawing);
         /// Splits an edge at a point on it; returns the vertex there.
         Id splitEdge(Id edge, Vec3 at);
         /// Looks for closed flat loops along these edges and makes or divides faces.
@@ -343,16 +345,23 @@ namespace sketch
         /// Makes the faces of a plane anew from its edges. A piece of the plane has a face if it had one, if a region
         /// says so, or if a seed is a part of its outer border.
         std::vector<Id> rebuildPlane(const Plane& plane, const std::vector<Region>& regions, const std::unordered_set<Id>& seeds, const Drawing& drawing);
-        [[nodiscard]] std::vector<Id> edgesAlong(Vec3 from, Vec3 to) const;
-        std::vector<Id> insertSegment(Vec3 from, Vec3 to, const Drawing& drawing);
-        Id vertexAt(Vec3 p);
+        /// Those who draw much make one of these first; without it all edges and vertices are looked at for every line.
+        struct Index;
+        template <typename F>
+        void eachVertexNear(const Box& box, const Index* index, const F& visit) const;
+        template <typename F>
+        void eachEdgeNear(const Box& box, const Index* index, const F& visit) const;
+        [[nodiscard]] std::vector<Id> edgesAlong(Vec3 from, Vec3 to, const Index* index = nullptr) const;
+        std::vector<Id> insertSegment(Vec3 from, Vec3 to, const Drawing& drawing, Index* index = nullptr);
+        Id vertexAt(Vec3 p, Index* index = nullptr);
+        Id splitAndJoin(Id edge, Vec3 at, Index* index);
         void unlinkEdge(Id edge);
         void orientNew(Id face, const Drawing& drawing);
         void foldFace(Id face);
         void mergeVertices(Id from, Id into);
         /// Joins a new vertex with the nearest other one, if that is at the same place.
         /// @return the one that is there then
-        Id joinWithNear(Id vertex);
+        Id joinWithNear(Id vertex, const Index* index = nullptr);
         /// Those of some vertices that are where another vertex or an edge is.
         [[nodiscard]] std::vector<Id> thoseThatMeet(const std::set<Id>& some) const;
     };

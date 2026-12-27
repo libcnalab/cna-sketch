@@ -18,6 +18,13 @@ namespace sketch
         Editor& operator=(const Editor&) = delete;
 
         Document document;
+        /// What the tools for terrain were told last; they begin with it when they are used again.
+        struct Sandbox
+        {
+            double step = 1000;   ///< of the grid
+            double radius = 5000; ///< of what Smoove raises
+            double around = 1000; ///< what Stamp takes besides the footprint
+        } sandbox;
 
         /// @name The view
         /// @{

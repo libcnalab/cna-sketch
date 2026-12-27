@@ -532,20 +532,17 @@ namespace sketch::terrain
         }
         Mesh::Drawing drawing;
         drawing.makeFaces = false;
-        std::size_t count = 0;
+        Lines others;
         for (const auto& [a, b] : pieces)
         {
             const Id p = mesh.findVertex(a), q = mesh.findVertex(b);
             if (const Id there = p != NONE && q != NONE ? mesh.findEdge(p, q) : NONE; there != NONE)
                 mesh.edges[there].soft = mesh.edges[there].smooth = false; // it lies on a line that is there already
             else
-            {
-                const Vec3 ends[]{a, b};
-                mesh.addPath(ends, false, drawing);
-            }
-            ++count;
+                others.emplace_back(a, b);
         }
-        return count;
+        mesh.addLines(others, drawing);
+        return pieces.size();
     }
 
     namespace

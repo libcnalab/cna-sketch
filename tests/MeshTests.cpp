@@ -365,6 +365,55 @@ TEST(Mesh, MovingAnEdgeOntoAnotherMakesAPrism)
     expectSound(mesh);
 }
 
+TEST(Mesh, WhatIsInsertedIsJoinedOnlyWhereItTouches)
+{
+    // Hilly ground of 12 x 12 fields, each of two triangles.
+    Mesh ground;
+    const auto at = [](int x, int y) { return Vec3{x * 100.0, y * 100.0, x < 6 ? 0 : 7.0 * ((x * 5 + y * 3) % 11)}; };
+    for (int x = 0; x < 12; ++x)
+        for (int y = 0; y < 12; ++y)
+            for (const auto& corners : {std::vector<Vec3>{at(x, y), at(x + 1, y), at(x + 1, y + 1)}, std::vector<Vec3>{at(x, y), at(x + 1, y + 1), at(x, y + 1)}})
+                ground.addPath(corners, true, {});
+    ASSERT_TRUE(ground.problems().empty());
+    ASSERT_EQ(ground.faces.size(), 288U);
+    const auto edges = ground.edges.size();
+
+    // Beside everything it comes as it is.
+    Mesh mesh;
+    mesh.addPath(std::vector<Vec3>{{150, 110, 0}, {180, 110, 0}, {180, 130, 0}, {150, 130, 0}}, true, {});
+    Mesh apart = mesh;
+    const auto beside = apart.insert(ground, Transform::translation({5000, 0, 0}));
+    EXPECT_EQ(beside.faces.size(), 288U);
+    EXPECT_EQ(beside.edges.size(), edges);
+    EXPECT_EQ(apart.faces.size(), 289U);
+    EXPECT_TRUE(apart.problems().empty());
+
+    // The rectangle lies in one of the triangles and cuts a hole into it.
+    const auto around = mesh.insert(ground, {});
+    EXPECT_TRUE(mesh.problems().empty());
+    EXPECT_EQ(mesh.faces.size(), 289U);
+    EXPECT_EQ(mesh.edges.size(), edges + 4);
+    EXPECT_EQ(around.edges.size(), edges);
+    double area = 0;
+    int holes = 0;
+    for (const Id f : mesh.faces.ids())
+    {
+        area += mesh.area(f);
+        holes += static_cast<int>(mesh.faces[f].holes.size());
+    }
+    double before = 0;
+    for (const Id f : ground.faces.ids())
+        before += ground.area(f);
+    EXPECT_NEAR(area, before, 1e-3);
+    EXPECT_EQ(holes, 1);
+
+    // Once more at the same place nothing is added.
+    mesh.insert(ground, {});
+    EXPECT_TRUE(mesh.problems().empty());
+    EXPECT_EQ(mesh.edges.size(), edges + 4);
+    EXPECT_EQ(mesh.faces.size(), 289U);
+}
+
 TEST(Mesh, InsertedGeometrySticks)
 {
     Mesh mesh = box(100, 100, 30), other;

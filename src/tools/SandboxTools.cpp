@@ -31,7 +31,7 @@ namespace sketch
     {
         if (!corner_)
             return;
-        const auto rounded = [](double v) { return std::round(v / step_) * step_; };
+        const auto rounded = [this](double v) { return std::round(v / editor_.sandbox.step) * editor_.sandbox.step; };
         if (!side_)
         {
             const Vec3 way = snap_.point - *corner_;
@@ -45,7 +45,7 @@ namespace sketch
 
     void GridTool::take(double length)
     {
-        if (std::abs(length) < step_ / 2)
+        if (std::abs(length) < editor_.sandbox.step / 2)
             return;
         if (!side_)
         {
@@ -56,7 +56,7 @@ namespace sketch
             return;
         }
         const Transform at{along_, across_, Z_AXIS, *corner_};
-        const Id made = commands::makeGrid(editor_.document, at, length_, length, step_);
+        const Id made = commands::makeGrid(editor_.document, at, length_, length, editor_.sandbox.step);
         corner_.reset();
         side_.reset();
         now_ = 0;
@@ -83,12 +83,12 @@ namespace sketch
             return false;
         if (!corner_)
         {
-            step_ = *value;
+            editor_.sandbox.step = *value;
             return true;
         }
-        if (*value < step_ / 2)
+        if (*value < editor_.sandbox.step / 2)
             return false;
-        take(std::round(*value / step_) * step_ * (now_ < 0 ? -1 : 1));
+        take(std::round(*value / editor_.sandbox.step) * editor_.sandbox.step * (now_ < 0 ? -1 : 1));
         return true;
     }
 
@@ -104,7 +104,7 @@ namespace sketch
     {
         return !corner_ ? "Type the size of the squares, then click the first corner of the ground." : !side_ ? "Click the end of the first side or type its length." : "Click the end of the other side or type its length.";
     }
-    std::string GridTool::measure() const { return formatLength(!corner_ ? step_ : std::abs(now_), editor_.units()); }
+    std::string GridTool::measure() const { return formatLength(!corner_ ? editor_.sandbox.step : std::abs(now_), editor_.units()); }
 
     void GridTool::draw(Overlay& overlay) const
     {
@@ -114,18 +114,18 @@ namespace sketch
         const double first = side_ ? length_ : now_;
         const Vec3 across = side_ ? across_ : cross(Z_AXIS, along_);
         const double second = side_ ? now_ : 0;
-        const int nx = static_cast<int>(std::lround(std::abs(first) / step_)), ny = static_cast<int>(std::lround(std::abs(second) / step_));
+        const int nx = static_cast<int>(std::lround(std::abs(first) / editor_.sandbox.step)), ny = static_cast<int>(std::lround(std::abs(second) / editor_.sandbox.step));
         // Of very many squares not every line.
         const int sx = 1 + nx / 100, sy = 1 + ny / 100;
         for (int i = 0; i <= nx; i += sx)
         {
-            const Vec3 p = *corner_ + along_ * (i * step_);
-            overlay.lines.push_back(ny == 0 ? Overlay::Line{p - across * (step_ / 6), p + across * (step_ / 6), colors::BLACK, 1, false} : Overlay::Line{p, p + across * second, colors::BLACK, 1, false});
+            const Vec3 p = *corner_ + along_ * (i * editor_.sandbox.step);
+            overlay.lines.push_back(ny == 0 ? Overlay::Line{p - across * (editor_.sandbox.step / 6), p + across * (editor_.sandbox.step / 6), colors::BLACK, 1, false} : Overlay::Line{p, p + across * second, colors::BLACK, 1, false});
         }
         overlay.lines.push_back({*corner_, *corner_ + along_ * first, colors::BLACK, 1.5, false});
         for (int i = 1; i <= ny; i += sy)
         {
-            const Vec3 p = *corner_ + across * (i * step_ * (second < 0 ? -1 : 1));
+            const Vec3 p = *corner_ + across * (i * editor_.sandbox.step * (second < 0 ? -1 : 1));
             overlay.lines.push_back({p, p + along_ * first, colors::BLACK, 1, false});
         }
     }
@@ -241,7 +241,7 @@ namespace sketch
     bool SmooveTool::apply()
     {
         bool done = false;
-        commands::onGround(editor_.document, {}, [&](Mesh& mesh) { done = terrain::smoove(mesh, along_, radius_, by_); });
+        commands::onGround(editor_.document, {}, [&](Mesh& mesh) { done = terrain::smoove(mesh, along_, editor_.sandbox.radius, by_); });
         return done;
     }
 
@@ -258,12 +258,12 @@ namespace sketch
             return finishAt(down || by_ < 0 ? -*value : *value);
         if (down)
             return false;
-        radius_ = *value;
+        editor_.sandbox.radius = *value;
         return true;
     }
 
     std::string SmooveTool::status() const { return isBusy() ? "Move up or down and click, or type how far." : editor_.document.selection().empty() ? "Type the radius, then click the middle of what is raised or lowered." : "Type the radius, then click the ground: it is raised or lowered along what is selected."; }
-    std::string SmooveTool::measure() const { return formatLength(isBusy() ? by_ : radius_, editor_.units()); }
+    std::string SmooveTool::measure() const { return formatLength(isBusy() ? by_ : editor_.sandbox.radius, editor_.units()); }
 
     void SmooveTool::draw(Overlay& overlay) const
     {
@@ -278,7 +278,7 @@ namespace sketch
         {
             std::vector<Vec3> circle;
             for (int i = 0; i < 48; ++i)
-                circle.push_back(along[0].first + Vec3{std::cos(i * std::numbers::pi / 24), std::sin(i * std::numbers::pi / 24), 0} * radius_);
+                circle.push_back(along[0].first + Vec3{std::cos(i * std::numbers::pi / 24), std::sin(i * std::numbers::pi / 24), 0} * editor_.sandbox.radius);
             overlay.add(circle, true, colors::RED, 1.5);
         }
         if (isBusy())
@@ -286,7 +286,7 @@ namespace sketch
         const Mesh& mesh = editor_.document.activeContent().mesh;
         const Transform world = editor_.document.activeTransform();
         for (const Id v : mesh.vertices.ids())
-            if (const Vec3 p = world.point(mesh.position(v)); overlay.dots.size() < 1500 && terrain::awayFrom(along, p) < radius_)
+            if (const Vec3 p = world.point(mesh.position(v)); overlay.dots.size() < 1500 && terrain::awayFrom(along, p) < editor_.sandbox.radius)
                 overlay.dots.push_back({p, colors::ORANGE, Overlay::Dot::Shape::Square, 5});
     }
 
@@ -426,7 +426,7 @@ namespace sketch
     bool StampTool::apply()
     {
         why_.clear();
-        commands::onGround(editor_.document, ground_, [&](Mesh& mesh) { why_ = terrain::stamp(mesh, footprint_, from_->z + by_, around_); });
+        commands::onGround(editor_.document, ground_, [&](Mesh& mesh) { why_ = terrain::stamp(mesh, footprint_, from_->z + by_, editor_.sandbox.around); });
         return why_.empty();
     }
 
@@ -443,7 +443,7 @@ namespace sketch
             return finishAt((below ? -*value : *value) - from_->z);
         if (below || *value < 1)
             return false;
-        around_ = *value;
+        editor_.sandbox.around = *value;
         return true;
     }
 
@@ -464,7 +464,7 @@ namespace sketch
     {
         return isBusy() ? "Move up or down and click, or type the height at which the ground is flat." : footprint_.empty() ? "Click what stands on the ground." : "Click the ground. Type how far around it the ground may change. Esc = something else.";
     }
-    std::string StampTool::measure() const { return formatLength(isBusy() ? from_->z + by_ : around_, editor_.units()); }
+    std::string StampTool::measure() const { return formatLength(isBusy() ? from_->z + by_ : editor_.sandbox.around, editor_.units()); }
 
     void StampTool::draw(Overlay& overlay) const
     {
@@ -480,7 +480,7 @@ namespace sketch
             };
             overlay.add(path(outline), true, colors::RED, 2);
             if (!isBusy())
-                for (const auto& wide : offsetPath(outline, true, around_))
+                for (const auto& wide : offsetPath(outline, true, editor_.sandbox.around))
                     overlay.add(path(wide.points), true, colors::RED, 1.5);
         }
     }

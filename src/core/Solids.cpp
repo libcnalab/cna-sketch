@@ -140,11 +140,7 @@ namespace sketch::solids
         {
             Mesh::Drawing drawing;
             drawing.makeFaces = false;
-            for (const auto& [a, b] : lines)
-            {
-                const Vec3 ends[]{a, b};
-                mesh.addPath(ends, false, drawing);
-            }
+            mesh.addLines(lines, drawing);
         }
 
         enum class Where : std::uint8_t { Outside, Inside, Alike, Against }; ///< the last two: on a face of the other that looks the same way or the other way
@@ -435,11 +431,7 @@ namespace sketch::commands
             Mesh::Drawing drawing;
             drawing.makeFaces = false;
             drawing.layer = document.model().activeLayer;
-            for (const auto& [a, b] : drawn)
-            {
-                const Vec3 ends[]{a, b};
-                document.mesh().addPath(ends, false, drawing);
-            }
+            document.mesh().addLines(drawn, drawing);
             Selection rest = document.selection();
             std::erase_if(rest, [&](const Entity& e) { return !document.exists(e); });
             document.select(std::move(rest));
