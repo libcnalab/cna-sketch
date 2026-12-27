@@ -36,6 +36,7 @@ namespace sketch::app
         /// Shows a place to write in, with this text to begin with. Return, or going elsewhere, ends it; Shift+Return is
         /// a new line, Escape leaves everything as it was.
         void write(Vec2 pixel, const std::string& present, std::function<void(std::string)> done);
+        bool boxesOnly = false; ///< selected groups show only the box around them
         /// Called for a click with the right button.
         std::function<void(double screenX, double screenY)> onContextMenu;
         /// A sentence when the 3D view cannot be drawn.

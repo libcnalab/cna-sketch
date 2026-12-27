@@ -45,8 +45,7 @@ namespace sketch::app
                 dragging_ = false;
                 endLive();
             });
-            stage_->setX(context_.stage.getX() + context_.stage.getWidth() - width_ - 24);
-            stage_->setY(context_.stage.getY() + 90);
+            forgetPlace();
         }
         rebuild();
         stage_->show();
@@ -76,6 +75,14 @@ namespace sketch::app
     {
         if (stage_)
             stage_->hide();
+    }
+
+    void Panel::forgetPlace()
+    {
+        if (!stage_)
+            return;
+        stage_->setX(context_.stage.getX() + context_.stage.getWidth() - width_ - 24);
+        stage_->setY(context_.stage.getY() + 90);
     }
 
     void Panel::refresh()

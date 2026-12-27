@@ -162,11 +162,30 @@ namespace sketch::app
             return animate(seconds) || moving;
         });
         editor_.onMotion = [this] { clock_->begin(); };
+        applyPreferences();
         begin();
         update();
+        reminding_ = std::jthread([this, alive = std::weak_ptr(alive_)](const std::stop_token& stop) {
+            std::mutex mutex;
+            std::condition_variable_any sleeping;
+            while (!stop.stop_requested())
+            {
+                std::unique_lock lock(mutex);
+                sleeping.wait_for(lock, stop, std::chrono::seconds(15), [] { return false; });
+                if (!stop.stop_requested())
+                    application::Platform::runLater([this, alive] {
+                        if (!alive.expired())
+                            keepSafe();
+                    });
+            }
+        });
     }
 
-    MainWindow::~MainWindow() { clock_->stop(); }
+    MainWindow::~MainWindow()
+    {
+        clock_->stop();
+        reminding_ = {};
+    }
 
     // ---- building ----------------------------------------------------------------------------------
 
@@ -221,7 +240,8 @@ namespace sketch::app
     std::shared_ptr<ToggleButton> MainWindow::toolButton(ToolKind kind, const char* keys)
     {
         auto result = std::make_shared<ToggleButton>();
-        result->setGraphic(iconFor(kind));
+        icons_.push_back([this, kind, button = result.get()] { button->setGraphic(iconFor(kind, iconSize_)); });
+        icons_.back()();
         result->setFocusTraversable(false);
         result->setPadding(Insets(4));
         flat(*result);
@@ -238,7 +258,8 @@ namespace sketch::app
     std::shared_ptr<Button> MainWindow::button(Icon icon, const std::string& tip, std::function<void()> action, std::function<bool()> enabled)
     {
         auto result = std::make_shared<Button>();
-        result->setGraphic(iconFor(icon));
+        icons_.push_back([this, icon, button = result.get()] { button->setGraphic(iconFor(icon, iconSize_)); });
+        icons_.back()();
         result->setFocusTraversable(false);
         result->setPadding(Insets(4));
         flat(*result);
@@ -370,8 +391,8 @@ namespace sketch::app
         measureLabel_ = std::make_shared<Label>("Measurements");
         measureLabel_->setMinWidth(Region::USE_PREF_SIZE);
         measure_ = std::make_shared<Label>();
-        measure_->setMinWidth(170);
-        measure_->setPrefWidth(170);
+        measure_->setMinWidth(210);
+        measure_->setPrefWidth(210);
         measure_->setPadding(Insets(2, 6, 2, 6));
         measure_->setStyle("-fx-background-color: white; -fx-border-color: derive(-fx-base, -30%);");
         auto bar = std::make_shared<HBox>(8);
@@ -1255,7 +1276,10 @@ namespace sketch::app
     {
         editor_.tool().cancel();
         if (!editor_.document.isModified())
+        {
+            dropSafe();
             return true;
+        }
         const ButtonType yes("Save", ButtonBar::ButtonData::YES), no("Don't Save", ButtonBar::ButtonData::NO);
         Alert alert(Alert::AlertType::CONFIRMATION, "Otherwise they are lost.", yes, no, ButtonType::CANCEL);
         alert.initOwner(&stage_);
@@ -1264,6 +1288,8 @@ namespace sketch::app
         const auto answer = alert.showAndWait();
         if (answer == yes)
             return save();
+        if (answer == no)
+            dropSafe();
         return answer == no;
     }
 
@@ -1351,7 +1377,7 @@ namespace sketch::app
         {
             editor_.tool().cancel();
             const file::Contents contents{editor_.document.model(), editor_.camera(), viewport_->thumbnail()};
-            file::save(path, contents);
+            file::save(path, contents, settings::get("backup", "on") == "on");
         }
         catch (const std::exception& error)
         {
@@ -1360,6 +1386,7 @@ namespace sketch::app
         }
         path_ = std::filesystem::absolute(path);
         editor_.document.markSaved();
+        dropSafe();
         takeRecent(path_);
         update();
         showStatus("Saved.");

@@ -601,3 +601,69 @@ TEST(View, KnowsWhatCastsAndReceivesShadows)
     });
     EXPECT_EQ(seen, 1);
 }
+
+TEST(Habits, LinesByDraggingOrByClicking)
+{
+    Hand hand;
+    using Lines = Editor::Habits::Lines;
+    hand.editor.habits.lines = Lines::Click;
+    hand.use(ToolKind::Line);
+    hand.drag({0, 0, 0}, {100, 0, 0});
+    EXPECT_TRUE(hand.mesh().edges.empty()) << "it only began the line";
+    hand.click({100, 0, 0});
+    EXPECT_EQ(hand.mesh().edges.size(), 1U);
+    EXPECT_TRUE(hand.editor.tool().isBusy()) << "the next one goes on from there";
+    hand.press(Key::Escape);
+    hand.editor.habits.lines = Lines::Drag;
+    hand.click({0, 100, 0});
+    EXPECT_FALSE(hand.editor.tool().isBusy());
+    hand.drag({0, 100, 0}, {100, 100, 0});
+    EXPECT_EQ(hand.mesh().edges.size(), 2U);
+    EXPECT_FALSE(hand.editor.tool().isBusy());
+    hand.editor.habits = {};
+    hand.editor.habits.goOn = false;
+    hand.click({0, 200, 0});
+    hand.click({100, 200, 0});
+    EXPECT_EQ(hand.mesh().edges.size(), 3U);
+    EXPECT_FALSE(hand.editor.tool().isBusy());
+}
+
+TEST(Habits, PushPullTakesTheSelectedFace)
+{
+    Hand hand;
+    hand.box(200, 100, 80);
+    hand.use(ToolKind::Select);
+    hand.click({100, 50, 80});
+    hand.use(ToolKind::PushPull);
+    hand.click({100, 0, 40}); // on the front
+    hand.move({100, 0, 70});
+    EXPECT_TRUE(hand.type("20"));
+    EXPECT_TRUE(same(hand.mesh().bounds().high, {200, 100, 100}, 1e-6));
+    hand.editor.habits.pushSelected = false;
+    hand.use(ToolKind::PushPull);
+    hand.click({100, 0, 40});
+    hand.move({100, -30, 40});
+    EXPECT_TRUE(hand.type("30"));
+    EXPECT_NEAR(hand.mesh().bounds().low.y, -30, 1e-6);
+}
+
+TEST(Habits, CrosshairsAndTheWheel)
+{
+    Hand hand;
+    hand.use(ToolKind::Rectangle);
+    hand.move({100, 50, 0});
+    const auto endless = [&] { return std::ranges::count_if(hand.editor.overlay().lines, [](const auto& line) { return line.endless; }); };
+    EXPECT_EQ(endless(), 0);
+    hand.editor.habits.crosshairs = true;
+    EXPECT_EQ(endless(), 3);
+    hand.use(ToolKind::Move);
+    hand.move({100, 50, 0});
+    EXPECT_EQ(endless(), 0) << "only while drawing";
+    const Vec3 before = hand.editor.camera().eye;
+    hand.editor.wheel(1, {500, 400});
+    const double nearer = length(hand.editor.camera().eye);
+    EXPECT_LT(nearer, length(before));
+    hand.editor.habits.wheelTurned = true;
+    hand.editor.wheel(1, {500, 400});
+    EXPECT_GT(length(hand.editor.camera().eye), nearer);
+}

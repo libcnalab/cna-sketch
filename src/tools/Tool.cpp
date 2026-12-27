@@ -138,6 +138,12 @@ namespace sketch
     {
         if (!hasSnap_)
             return;
+        if (editor_.habits.crosshairs && cursor() == Cursor::Pencil)
+        {
+            const Transform axes = editor_.axes();
+            for (const Vec3 way : {axes.x, axes.y, axes.z})
+                overlay.lines.push_back({snap_.point, snap_.point + way, colorAlong(axes, way), 1, false, true});
+        }
         const auto mark = [&](const Snap& snap) {
             const auto shape = snap.kind == Snap::Kind::Edge || snap.kind == Snap::Kind::Guide ? Overlay::Dot::Shape::Square
                                : snap.kind == Snap::Kind::Face                                 ? Overlay::Dot::Shape::Diamond

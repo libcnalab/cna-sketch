@@ -28,8 +28,10 @@ namespace sketch::app
             });
             stage.show();
             window_->installKeys(*scene);
-            if (const auto files = getParameters().getUnnamed(); !files.empty())
-                application::Platform::runLater([this, path = std::filesystem::path(files.front())] { window_->open(path); });
+            application::Platform::runLater([this, files = getParameters().getUnnamed()] {
+                if (!window_->offerRecovered() && !files.empty())
+                    window_->open(std::filesystem::path(files.front()));
+            });
         }
 
     private:

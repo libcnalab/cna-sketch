@@ -22,6 +22,6 @@ namespace sketch::app
         /// Lets the entries have what `now` says, and keeps it.
         void apply(std::vector<Shortcut>& all);
         /// Shows all of them, to be found by a part of their names and given other keys; changes only @p all.
-        [[nodiscard]] std::shared_ptr<Node> editor(std::vector<Shortcut>& all);
+        [[nodiscard]] std::shared_ptr<Node> editor(stage::Window& owner, std::vector<Shortcut>& all);
     }
 }

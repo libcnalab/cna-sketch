@@ -110,7 +110,7 @@ namespace sketch
         releaseLock();
         const auto change = drawPath("Line", {*start_, point}, false);
         // A face or the way back to the beginning ends the chain.
-        if (!change.faces.empty() || (first_ && same(*first_, point)))
+        if (!change.faces.empty() || (first_ && same(*first_, point)) || !editor_.habits.goOn)
         {
             start_.reset();
             first_.reset();
@@ -119,6 +119,20 @@ namespace sketch
             start_ = point;
         if (start_)
             find();
+    }
+
+    void LineTool::up(Vec2 pixel, Modifiers modifiers)
+    {
+        using Lines = Editor::Habits::Lines;
+        if (editor_.habits.lines == Lines::Click)
+        {
+            isDown_ = false; // only clicks count
+            return;
+        }
+        const bool wasDown = isDown_;
+        PointTool::up(pixel, modifiers);
+        if (editor_.habits.lines == Lines::Drag && wasDown)
+            cancel(); // the next one is dragged from where the user wants
     }
 
     bool LineTool::enter(const std::string& text)

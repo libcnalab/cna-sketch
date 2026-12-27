@@ -155,6 +155,18 @@ namespace sketch
         void positionTexture(commands::Side side);
         /// The side of a face of the open group that a pixel shows.
         [[nodiscard]] std::optional<commands::Side> sideAt(Vec2 pixel);
+        /// How the user likes to work, whatever the model.
+        struct Habits
+        {
+            /// How lines are drawn: by dragging, by a click for each end, or both.
+            enum class Lines : std::uint8_t { Either, Drag, Click };
+            Lines lines = Lines::Either;
+            bool goOn = true;           ///< the next line begins at the end of the last one
+            bool crosshairs = false;    ///< the axes go through the mouse while drawing
+            bool pushSelected = true;   ///< Push/Pull takes the selected face, wherever it is clicked
+            bool wheelTurned = false;   ///< the other way round
+        };
+        Habits habits;
         /// How many sides circles and polygons get, and arcs per half turn.
         int circleSegments = 24, polygonSides = 6, arcSegments = 12;
 

@@ -25,6 +25,7 @@ namespace sketch
         const Overlay* overlay = nullptr;
         double scale = 1;       ///< pixels of the target for one of the user interface
         bool selection = true;  ///< whether to show what is selected
+        bool boxesOnly = false; ///< selected groups and components show only the box around them
         /// The target gets only this much of the picture, in pixels from its upper left corner.
         struct Part
         {

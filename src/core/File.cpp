@@ -1087,6 +1087,40 @@ namespace sketch::file
         }
     }
 
-    void save(const std::filesystem::path& path, const Contents& contents) { writeBytes(path, write(contents)); }
+    std::filesystem::path backupOf(const std::filesystem::path& path)
+    {
+        std::filesystem::path name = path.stem();
+        name += ".backup";
+        name += path.extension();
+        return path.parent_path() / name;
+    }
+
+    void save(const std::filesystem::path& path, const Contents& contents, bool backup)
+    {
+        const Bytes data = write(contents);
+        std::error_code none;
+        if (!backup || path.stem().extension() == ".backup" || !std::filesystem::is_regular_file(path, none))
+        {
+            writeBytes(path, data);
+            return;
+        }
+        // The old one only gets another name; until the new one is there nothing else is changed.
+        auto beside = path;
+        beside += ".new";
+        writeBytes(beside, data);
+        std::error_code error;
+        std::filesystem::rename(path, backupOf(path), error);
+        if (!error)
+        {
+            std::filesystem::rename(beside, path, error);
+            if (error)
+                std::filesystem::rename(backupOf(path), path, none);
+        }
+        if (error)
+        {
+            std::filesystem::remove(beside, none);
+            throw std::runtime_error("\"" + path.string() + "\" cannot be replaced: " + error.message() + ".");
+        }
+    }
     Contents load(const std::filesystem::path& path) { return read(readBytes(path)); }
 }

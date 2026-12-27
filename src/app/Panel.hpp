@@ -41,6 +41,8 @@ namespace sketch::app
         [[nodiscard]] bool isShown() const;
         void show();
         void hide();
+        /// The next time it is shown where it is shown at first.
+        void forgetPlace();
         /// The model, the selection or the tool may have changed.
         void refresh();
         /// Turns to where what is chosen is changed, if the panel has such a page.

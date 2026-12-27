@@ -2,9 +2,12 @@
 #include "app/Shortcuts.hpp"
 
 #include <algorithm>
+#include <sstream>
 
 #include "CNAUI/scene/control/ListView.hpp"
 #include "app/Configuration.hpp"
+#include "app/Files.hpp"
+#include "core/File.hpp"
 
 namespace sketch::app::shortcuts
 {
@@ -101,7 +104,7 @@ namespace sketch::app::shortcuts
         }
     }
 
-    std::shared_ptr<Node> editor(std::vector<Shortcut>& all)
+    std::shared_ptr<Node> editor(stage::Window& owner, std::vector<Shortcut>& all)
     {
         struct State
         {
@@ -112,7 +115,7 @@ namespace sketch::app::shortcuts
         auto filter = std::make_shared<TextField>();
         filter->setPromptText("Part of a name");
         auto list = std::make_shared<ListView<std::string>>();
-        list->setPrefSize(420, 230);
+        list->setPrefSize(420, 210);
         auto keys = std::make_shared<TextField>();
         keys->setEditable(false);
         keys->setPromptText("Click here and press the keys");
@@ -171,6 +174,7 @@ namespace sketch::app::shortcuts
         });
         const auto button = [](const std::string& text, std::function<void()> action) {
             auto result = std::make_shared<Button>(text);
+            result->setMinWidth(Region::USE_PREF_SIZE);
             result->setOnAction([action = std::move(action)] { action(); });
             return result;
         };
@@ -179,16 +183,63 @@ namespace sketch::app::shortcuts
         line->getChildren().addAll(std::make_shared<Label>("Keys"), keys, button("Remove", [give] { give({}); }), button("Usual", [&all, state, give] {
                                        if (state->chosen < all.size())
                                            give(all[state->chosen].usual);
-                                   }),
-                                   button("All Usual", [&all, state, fill, keys = keys.get()] {
+                                   }));
+        const auto allUsual = button("All Usual", [&all, state, fill, keys = keys.get()] {
                                        for (Shortcut& one : all)
                                            one.now = one.usual;
                                        keys->setText(state->chosen < all.size() && !all[state->chosen].now.isNull() ? all[state->chosen].now.getDisplayText() : "");
                                        fill();
-                                   }));
+                                   });
         auto box = std::make_shared<VBox>(8);
-        box->setPadding(Insets(10, 0, 0, 0));
-        box->getChildren().addAll(filter, list, line, told);
+        // Lines of an entry, a tabulator and its keys, for another computer.
+        auto exchange = std::make_shared<HBox>(8);
+        exchange->getChildren().addAll(allUsual, button("Import...", [&all, &owner, state, fill, keys = keys.get(), told = told.get()] {
+                                           const auto path = files::askOpen(owner, "Import Shortcuts", files::shortcuts());
+                                           if (!path)
+                                               return;
+                                           try
+                                           {
+                                               const Bytes data = file::readBytes(*path);
+                                               std::istringstream text(std::string(data.begin(), data.end()));
+                                               std::size_t known = 0;
+                                               std::vector<Shortcut> read = all;
+                                               for (std::string one; std::getline(text, one);)
+                                                   if (const auto tab = one.find('\t'); tab != std::string::npos)
+                                                       if (const auto at = std::ranges::find(read, one.substr(0, tab), &Shortcut::path); at != read.end())
+                                                       {
+                                                           const std::string name = one.substr(tab + 1);
+                                                           at->now = name.empty() ? KeyCombination() : KeyCombination::valueOf(name);
+                                                           ++known;
+                                                       }
+                                               for (std::size_t i = 0; i < all.size(); ++i)
+                                                   all[i].now = read[i].now;
+                                               told->setText(known == 0 ? "There are no shortcuts in this file." : "Imported.");
+                                               keys->setText(state->chosen < all.size() && !all[state->chosen].now.isNull() ? all[state->chosen].now.getDisplayText() : "");
+                                               fill();
+                                           }
+                                           catch (const std::exception&)
+                                           {
+                                               told->setText("This file cannot be read.");
+                                           }
+                                       }),
+                                       button("Export...", [&all, &owner, told = told.get()] {
+                                           const auto path = files::askSave(owner, "Export Shortcuts", files::shortcuts(), "My Shortcuts.keys");
+                                           if (!path)
+                                               return;
+                                           std::string text;
+                                           for (const Shortcut& one : all)
+                                               text += one.path + '\t' + (one.now.isNull() ? "" : one.now.getName()) + '\n';
+                                           try
+                                           {
+                                               file::writeBytes(*path, Bytes(text.begin(), text.end()));
+                                               told->setText("Exported.");
+                                           }
+                                           catch (const std::exception& error)
+                                           {
+                                               told->setText(error.what());
+                                           }
+                                       }));
+        box->getChildren().addAll(filter, list, line, exchange, told);
         fill();
         return box;
     }

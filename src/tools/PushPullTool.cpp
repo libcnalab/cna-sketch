@@ -23,7 +23,9 @@ namespace sketch
     {
         if (!isBusy())
         {
-            hovered_ = snap_.kind == Snap::Kind::Face ? snap_.face : NONE;
+            hovered_ = selected();
+            if (hovered_ == NONE)
+                hovered_ = snap_.kind == Snap::Kind::Face ? snap_.face : NONE;
             return;
         }
         limited_ = false;
@@ -37,6 +39,14 @@ namespace sketch
             limited_ = true;
         }
         preview();
+    }
+
+    Id PushPullTool::selected() const
+    {
+        if (!editor_.habits.pushSelected)
+            return NONE;
+        const auto faces = editor_.document.selected(Entity::Kind::Face), edges = editor_.document.selected(Entity::Kind::Edge);
+        return faces.size() == 1 && faces.size() + edges.size() == editor_.document.selection().size() ? *faces.begin() : NONE;
     }
 
     void PushPullTool::preview()
@@ -73,6 +83,8 @@ namespace sketch
     {
         if (isBusy())
             finish();
+        else if (const Id chosen = selected(); chosen != NONE)
+            take(chosen, snap_.point);
         else if (snap_.kind == Snap::Kind::Face && snap_.face != NONE)
             take(snap_.face, snap_.point);
         else if (snap_.kind == Snap::Kind::Face)
@@ -101,7 +113,7 @@ namespace sketch
         if (clicks != 2 || last_ == 0)
             return;
         find();
-        if (isBusy() || snap_.face == NONE || !take(snap_.face, snap_.point))
+        if (isBusy() || hovered_ == NONE || !take(hovered_, snap_.point))
             return;
         by_ = last_;
         if (limit_ && !keepStart_)

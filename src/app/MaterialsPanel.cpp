@@ -13,6 +13,7 @@
 #include "app/ColorEditor.hpp"
 #include "app/Configuration.hpp"
 #include "app/Files.hpp"
+#include "app/Programs.hpp"
 #include "core/Collections.hpp"
 #include "core/Colors.hpp"
 #include "core/Library.hpp"
@@ -585,7 +586,13 @@ namespace sketch::app
                     });
                 if (open == open_.end())
                     return;
-                application::HostServices{}.showDocument(utf8((*open)->path()));
+                if (const std::string program = settings::get("picture editor"); program.empty())
+                    application::HostServices{}.showDocument(utf8((*open)->path()));
+                else if (!programs::start({program, (*open)->path().string()}))
+                {
+                    context_.editor.tell("\"" + program + "\" cannot be started. Window > Preferences says which program opens pictures.");
+                    return;
+                }
                 context_.editor.tell("The picture opens in another program. Save it there, and the material shows it.");
             }
             void takeBack(Id id, std::size_t index)

@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: MIT
 #include <algorithm>
 
-#include "CNAUI/scene/control/Tab.hpp"
-#include "CNAUI/scene/control/TabPane.hpp"
+#include "CNAUI/scene/control/ButtonBar.hpp"
 #include "app/Configuration.hpp"
 #include "app/Dialogs.hpp"
 #include "app/Files.hpp"
 #include "app/MainWindow.hpp"
+#include "app/Programs.hpp"
 #include "core/Edit.hpp"
 #include "core/File.hpp"
+#include "core/Recovery.hpp"
 #include "core/Terrain.hpp"
 
 /// Commands of the menus that ask for something or remember something.
@@ -90,13 +91,16 @@ namespace sketch::app
         update();
     }
 
-    void MainWindow::askPreferences()
+    std::vector<std::string> MainWindow::unitNames()
     {
-        const std::vector<Units::Length> lengths{Units::Length::Millimeters, Units::Length::Centimeters, Units::Length::Meters, Units::Length::Inches, Units::Length::Feet, Units::Length::FeetAndInches};
         std::vector<std::string> names;
-        for (const auto length : lengths)
+        for (const auto length : {Units::Length::Millimeters, Units::Length::Centimeters, Units::Length::Meters, Units::Length::Inches, Units::Length::Feet, Units::Length::FeetAndInches})
             names.emplace_back(nameOf(length));
-        const int present = static_cast<int>(std::ranges::find(names, settings::get("units", names.front())) - names.begin());
+        return names;
+    }
+
+    std::pair<std::vector<std::string>, int> MainWindow::beginnings()
+    {
         std::vector<std::string> starts{"Sky, ground and a person", "Nothing"};
         std::error_code ignored;
         for (const auto& entry : std::filesystem::directory_iterator(configurationFile("templates"), ignored))
@@ -107,25 +111,96 @@ namespace sketch::app
         for (std::size_t i = 2; i < starts.size(); ++i)
             if (settings::get("start") == TEMPLATE + starts[i])
                 begins = static_cast<int>(i);
-        auto start = dialogs::choice(starts, begins);
-        auto units = dialogs::choice(names, present);
-        auto box = std::make_shared<VBox>(8);
-        box->getChildren().addAll(std::make_shared<Label>("New drawings"), dialogs::line("Begin with", start), dialogs::line("Units", units), std::make_shared<Label>("A template brings its own units."), std::make_shared<Label>("Toolbars are chosen in View > Toolbars."));
-        box->setPadding(Insets(10, 0, 0, 0));
-        std::vector<Shortcut> keys = shortcuts_;
-        auto pages = std::make_shared<TabPane>();
-        pages->setTabClosingPolicy(TabPane::TabClosingPolicy::UNAVAILABLE);
-        pages->getTabs().addAll(std::make_shared<Tab>("General", box), std::make_shared<Tab>("Shortcuts", shortcuts::editor(keys)));
-        if (dialogs::ask(stage_, "Preferences", pages))
+        return {std::move(starts), begins};
+    }
+
+    void MainWindow::keepBeginning(const std::vector<std::string>& starts, int chosen) { settings::set("start", chosen > 1 ? TEMPLATE + starts[static_cast<std::size_t>(chosen)] : chosen == 1 ? "empty" : "person"); }
+
+    void MainWindow::keepSafe()
+    {
+        const Document& document = editor_.document;
+        if (settings::get("recovery", "on") != "on" || !document.isModified() || document.isRunning() || document.revision() == keptRevision_)
+            return;
+        const auto now = std::chrono::steady_clock::now();
+        if (now - keptAt_ < std::chrono::minutes(std::clamp(std::atoi(settings::get("minutes", "5").c_str()), 1, 60)))
+            return;
+        keptRevision_ = document.revision();
+        keptAt_ = now;
+        // The user goes on meanwhile.
+        keeping_ = std::jthread([contents = file::Contents{document.model(), editor_.camera(), {}}, origin = path_] {
+            try
+            {
+                recovery::keep(configurationFile("recovery"), programs::ownNumber(), contents, origin);
+            }
+            catch (const std::exception&)
+            {
+                // It is only for an emergency; saving says what is wrong.
+            }
+        });
+    }
+
+    void MainWindow::dropSafe()
+    {
+        if (keeping_.joinable())
+            keeping_.join();
+        if (keptRevision_ != 0)
+            recovery::drop(configurationFile("recovery"), programs::ownNumber());
+        keptRevision_ = 0;
+        keptAt_ = std::chrono::steady_clock::now();
+    }
+
+    bool MainWindow::offerRecovered()
+    {
+        const auto all = recovery::find(configurationFile("recovery"), programs::isRunning);
+        for (const auto& one : all)
         {
-            const int chosen = dialogs::chosenIn(*start);
-            settings::set("start", chosen > 1 ? TEMPLATE + starts[static_cast<std::size_t>(chosen)] : chosen == 1 ? "empty" : "person");
-            settings::set("units", names[static_cast<std::size_t>(dialogs::chosenIn(*units))]);
-            shortcuts_ = std::move(keys);
-            shortcuts::apply(shortcuts_);
-            showShortcuts();
+            const std::string name = one.origin.empty() ? "Untitled" : utf8(one.origin.filename());
+            const auto minutes = std::chrono::duration_cast<std::chrono::minutes>(std::filesystem::file_time_type::clock::now() - one.when).count();
+            const std::string ago = minutes < 2 ? "a moment ago" : minutes < 120 ? std::to_string(minutes) + " minutes ago" : minutes < 48 * 60 ? std::to_string(minutes / 60) + " hours ago" : std::to_string(minutes / 60 / 24) + " days ago";
+            const ButtonType restore("Restore", ButtonBar::ButtonData::YES), forget("Delete It", ButtonBar::ButtonData::NO), later("Later", ButtonBar::ButtonData::CANCEL_CLOSE);
+            Alert alert(Alert::AlertType::CONFIRMATION, "There is a copy of it with changes that were not saved, made " + ago + ".", restore, forget, later);
+            alert.initOwner(&stage_);
+            alert.setTitle(APP_NAME);
+            alert.setHeaderText("The program has not ended properly with \"" + name + "\".");
+            const auto answer = alert.showAndWait();
+            if (answer == forget)
+                recovery::drop(one);
+            if (answer != restore)
+                continue;
+            try
+            {
+                file::Contents contents = file::load(one.file);
+                dropSafe();
+                reset();
+                editor_.document.replace(std::move(contents.model));
+                editor_.document.adjust([](Model&) {}, true); // it still has to be saved
+                editor_.setCamera(contents.camera);
+                path_ = one.origin;
+                // The copy is kept until this program has one of its own.
+                recovery::keep(configurationFile("recovery"), programs::ownNumber(), {editor_.document.model(), editor_.camera(), {}}, path_);
+                keptRevision_ = editor_.document.revision();
+                recovery::drop(one);
+                update();
+                showStatus("Restored. Save it to keep it.");
+                return true;
+            }
+            catch (const std::exception& error)
+            {
+                showError("The copy of \"" + name + "\" cannot be read.", error.what());
+            }
         }
-        viewport_->requestFocus();
+        return false;
+    }
+
+    void MainWindow::resetWorkspace()
+    {
+        for (const auto& [kind, one] : panels_)
+        {
+            one->hide();
+            one->forgetPlace();
+        }
+        resetBars();
+        update();
     }
 
     void MainWindow::import()

@@ -108,6 +108,7 @@ namespace sketch::app
                 }
                 Picture picture{editor_.document, editor_.shapes(), editor_.camera(), editor_.surroundings, &overlay, height / std::max(1.0, getHeight()), true};
                 picture.photo = editor_.photoOf(picture.camera);
+                picture.boxesOnly = boxesOnly;
                 picture.model = editor_.modelWhileMatching || !editor_.isMatchingPhoto();
                 renderer_.draw(device, width, height, picture);
             }

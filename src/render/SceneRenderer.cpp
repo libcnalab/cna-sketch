@@ -1087,7 +1087,7 @@ namespace sketch
                 if (!solid.edges)
                     continue;
                 // The lines of what is selected have its color, too.
-                const bool chosen = place.where == Place::Where::Inside && marked.contains({Entity::Kind::Instance, place.instance});
+                const bool chosen = place.where == Place::Where::Inside && !picture.boxesOnly && marked.contains({Entity::Kind::Instance, place.instance});
                 const Color line = !chosen ? style.edge : document.activeContent().instances[place.instance].locked ? style.locked : selected;
                 Device::set(effect, "EdgeColor", behind ? Color{line.r, line.g, line.b, 90} : line);
                 Device::set(effect, "EdgeColors", !chosen && style.edgeColors == Style::EdgeColors::ByAxis ? 2 : 0);

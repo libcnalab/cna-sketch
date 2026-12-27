@@ -31,6 +31,8 @@ namespace sketch
         bool take(Id face, Vec3 at);
         void preview();
         void finish();
+        /// The face that is selected, if it is the only one: it is meant wherever the mouse is.
+        [[nodiscard]] Id selected() const;
         Id face_ = NONE, hovered_ = NONE;
         Vec3 from_, direction_; ///< in the model
         double scale_ = 1;      ///< of the open group along the direction

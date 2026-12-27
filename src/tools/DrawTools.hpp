@@ -37,6 +37,7 @@ namespace sketch
     public:
         using DrawTool::DrawTool;
         bool enter(const std::string& text) override;
+        void up(Vec2 pixel, Modifiers modifiers) override;
         void cancel() override;
         [[nodiscard]] bool isBusy() const override { return start_.has_value(); }
         [[nodiscard]] std::string status() const override;

@@ -70,6 +70,8 @@ namespace sketch::app::files
             std::vector<std::string> patterns;
             for (const auto& extension : kind.extensions)
                 patterns.push_back("*" + extension);
+            if (patterns.empty())
+                patterns.emplace_back("*");
             chooser.getExtensionFilters().add(stage::FileChooser::ExtensionFilter(kind.name, patterns));
             chooser.setInitialDirectory(beginning(kind.place, beside));
         }
@@ -78,6 +80,20 @@ namespace sketch::app::files
     const Kind& models()
     {
         static const Kind kind{"CNA Sketch models", {".csk"}, "models"};
+        return kind;
+    }
+    const Kind& programs()
+    {
+#if defined(_WIN32)
+        static const Kind kind{"Programs", {".exe"}, "programs"};
+#else
+        static const Kind kind{"All files", {}, "programs"};
+#endif
+        return kind;
+    }
+    const Kind& shortcuts()
+    {
+        static const Kind kind{"Shortcuts", {".keys"}, "shortcuts"};
         return kind;
     }
     const Kind& imports()

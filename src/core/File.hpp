@@ -22,7 +22,10 @@ namespace sketch::file
     [[nodiscard]] Contents read(const Bytes& data);
 
     /// Replaces the file whole or not at all.
-    void save(const std::filesystem::path& path, const Contents& contents);
+    /// @param backup whether what was there stays beside it, as backupOf() names it
+    void save(const std::filesystem::path& path, const Contents& contents, bool backup = false);
+    /// "House.backup.csk" for "House.csk".
+    [[nodiscard]] std::filesystem::path backupOf(const std::filesystem::path& path);
     [[nodiscard]] Contents load(const std::filesystem::path& path);
 
     /// One material (.cskm) or one style (.csks) by itself, as they are kept in collections. Its pictures come with it.

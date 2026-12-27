@@ -275,6 +275,18 @@ namespace sketch::app
         settings::set("toolbar places", places);
     }
 
+    void MainWindow::resetBars()
+    {
+        for (std::size_t i = 0; i < bars_.size(); ++i)
+        {
+            bars_[i].isShown = bars_[i].name == STARTING;
+            bars_[i].dock = bars_[i].isColumn ? Dock::Left : Dock::Top;
+            bars_[i].rank = static_cast<double>(i);
+        }
+        arrangeBars();
+        keepBars();
+    }
+
     std::shared_ptr<Menu> MainWindow::barsMenu()
     {
         auto menu = std::make_shared<Menu>("Toolbars");

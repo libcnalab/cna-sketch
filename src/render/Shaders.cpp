@@ -191,7 +191,7 @@ void main()
         else if (ca.w < least) { float t = (least - ca.w) / (cb.w - ca.w); ca = mix(ca, cb, t); a = mix(a, b, t); }
         else if (cb.w < least) { float t = (least - cb.w) / (ca.w - cb.w); cb = mix(cb, ca, t); b = mix(b, a, t); }
     }
-    if (aInfo.w < 0.0)
+    if (aInfo.w != 0.0)
     {
         // Dashes are counted in pixels from the beginning. Near the eye that would be so far outside that they could not be told apart.
         const float around = 8.0;

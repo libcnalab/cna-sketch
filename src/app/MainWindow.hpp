@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <chrono>
+#include <condition_variable>
 #include <filesystem>
 #include <map>
+#include <thread>
 
 #include "CNAUI/animation/AnimationTimer.hpp"
 #include "CNAUI/scene/control/ComboBox.hpp"
@@ -27,6 +30,8 @@ namespace sketch::app
         void open(const std::filesystem::path& path);
         /// Asks what to do with changes that are not saved. False if the user wants to stay.
         [[nodiscard]] bool mayClose();
+        /// What a program has left that has not ended properly. @return whether the user has taken it
+        bool offerRecovered();
 
     private:
         class Clock;
@@ -103,6 +108,18 @@ namespace sketch::app
         /// Asks for a text and puts its letters into the hand of the user.
         void placeText();
         void askPreferences();
+        /// Does what the settings say.
+        void applyPreferences();
+        [[nodiscard]] static std::vector<std::string> unitNames();
+        /// With what new drawings can begin, and which of it is chosen.
+        [[nodiscard]] static std::pair<std::vector<std::string>, int> beginnings();
+        static void keepBeginning(const std::vector<std::string>& starts, int chosen);
+        void resetWorkspace();
+        void resetBars();
+        /// Keeps a copy of what is not saved, if it is time for it.
+        void keepSafe();
+        /// It is saved, or not wanted.
+        void dropSafe();
         /// Brings a file of another program, or another model, into this one.
         void import();
         [[nodiscard]] bool canIntersect() const;
@@ -163,6 +180,8 @@ namespace sketch::app
         std::vector<Shortcut> shortcuts_;
         std::vector<std::pair<std::shared_ptr<Button>, std::function<bool()>>> buttons_;
         std::map<ToolKind, std::vector<std::shared_ptr<ToggleButton>>> toolButtons_;
+        std::vector<std::function<void()>> icons_; ///< draw those of the buttons again, in their present size
+        double iconSize_ = 24;
         std::shared_ptr<MenuItem> undoItem_, redoItem_;
         std::vector<util::ScopedSubscription> keys_;
         std::shared_ptr<ContextMenu> context_;
@@ -184,5 +203,10 @@ namespace sketch::app
         ToolKind lastTool_ = ToolKind::Select;
         bool matching_ = false; ///< whether a scene was being matched to a photograph
         bool shift_ = false, ctrl_ = false, alt_ = false, updating_ = false;
+        std::uint64_t keptRevision_ = 0;
+        std::chrono::steady_clock::time_point keptAt_ = std::chrono::steady_clock::now();
+        std::jthread keeping_;   ///< writes the copy
+        std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);
+        std::jthread reminding_; ///< asks for it from time to time; the last one, so that it ends first
     };
 }
