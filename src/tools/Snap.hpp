@@ -41,6 +41,13 @@ namespace sketch
         /// The line that led here, from its beginning.
         std::optional<Vec3> from;
         Vec3 direction; ///< of that line, or of the edge
+        /// Another line that leads here, from a point that the mouse visited.
+        struct Trace
+        {
+            Vec3 from;
+            Color color;
+        };
+        std::optional<Trace> trace = {};
         std::optional<Plane> plane; ///< of the face
         Id face = NONE;             ///< in the open group
         std::optional<std::pair<Vec3, Vec3>> edge = {}; ///< the ends of the edge
@@ -81,6 +88,7 @@ namespace sketch
         void visit(Vec3 point);
         std::deque<Vec3> points_;
         std::optional<Vec3> edge_; ///< direction of the edge visited last
+        std::vector<Vec3> ends_;   ///< of that edge
     };
 
     /// The plane in which a point is meant when the mouse is over nothing: the one of the ground, or an upright one where

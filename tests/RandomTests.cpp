@@ -3,6 +3,8 @@
 // SKETCH_RANDOM="first,count,steps" looks at other seeds than the usual ones.
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -80,6 +82,35 @@ namespace
                     return "definition " + std::to_string(d) + ": " + wrong.front();
             return {};
         }
+        /// Whether the middle of the second triangle lies within the first.
+        static bool covers(const std::array<Vec3, 3>& a, const std::array<Vec3, 3>& b)
+        {
+            const Vec3 middle = (b[0] + b[1] + b[2]) / 3, normal = normalized(cross(a[1] - a[0], a[2] - a[0]));
+            if (std::abs(dot(middle - a[0], normal)) > 1e-3 || length(cross(normal, normalized(cross(b[1] - b[0], b[2] - b[0])))) > 1e-3)
+                return false;
+            for (std::size_t i = 0; i < 3; ++i)
+                if (dot(cross(a[(i + 1) % 3] - a[i], middle - a[i]), normal) < 0)
+                    return false;
+            return true;
+        }
+        /// Whether faces lie partly upon each other: looked at only if something is wrong, as it takes long.
+        static bool overlaps(const Mesh& mesh)
+        {
+            std::vector<std::array<Vec3, 3>> all;
+            for (const Id f : mesh.faces.ids())
+            {
+                const auto corners = mesh.triangles(f);
+                const std::size_t others = all.size();
+                for (std::size_t i = 0; i + 2 < corners.size(); i += 3)
+                {
+                    const std::array<Vec3, 3> now{corners[i], corners[i + 1], corners[i + 2]};
+                    if (std::any_of(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(others), [&](const auto& one) { return covers(one, now) || covers(now, one); }))
+                        return true;
+                    all.push_back(now);
+                }
+            }
+            return false;
+        }
         /// Of all faces that can be seen, as large as they are in the model.
         /// @return not a number if two lie upon each other or an outline crosses itself, as then nobody can say how large it is
         static double seenArea(const Model& model, Id definition, const Transform& at)
@@ -124,7 +155,7 @@ namespace
             for (const Id d : back.model.definitions.ids())
                 if (const auto wrong = back.model.definition(d).mesh.problems(); !wrong.empty())
                     return "from COLLADA, definition " + std::to_string(d) + ": " + wrong.front();
-            if (const double is = seenArea(back.model, Model::ROOT, {}); std::abs(is - area) > 0.001 * area + 1)
+            if (const double is = seenArea(back.model, Model::ROOT, {}); std::abs(is - area) > 0.001 * area + 1 && std::ranges::none_of(model.definitions.ids().list(), [&](Id d) { return overlaps(model.definition(d).mesh); }))
                 return "from COLLADA there are " + std::to_string(is) + " instead of " + std::to_string(area) + " square millimetres";
             return {};
         }

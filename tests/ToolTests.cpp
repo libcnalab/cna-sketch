@@ -47,6 +47,92 @@ TEST(Tools, DrawingARectangleOfLines)
     EXPECT_TRUE(hand.mesh().empty());
 }
 
+TEST(Tools, LinesFromOtherPointsAreShown)
+{
+    const auto dotted = [](Hand& hand) {
+        Overlay overlay;
+        hand.editor.tool().draw(overlay);
+        std::vector<Overlay::Line> all;
+        for (const auto& line : overlay.lines)
+            if (line.dotted)
+                all.push_back(line);
+        return all;
+    };
+    Hand hand;
+    hand.box(100, 80, 60);
+    hand.use(ToolKind::Line);
+    hand.click({-60, -40, 0});
+    // Nothing is offered from where the mouse has not been.
+    hand.move({-50, 0, 60});
+    EXPECT_TRUE(dotted(hand).empty());
+    hand.move({0, 0, 60});
+    EXPECT_EQ(hand.tip(), "Endpoint");
+    // In the air beside the box, as high as its corner.
+    hand.move({-50, 0, 60});
+    EXPECT_EQ(hand.tip(), "On Red Axis from Point");
+    auto lines = dotted(hand);
+    ASSERT_EQ(lines.size(), 1U);
+    EXPECT_NEAR(length(lines[0].a - Vec3{0, 0, 60}), 0, 1e-6);
+    EXPECT_EQ(lines[0].color, colors::RED);
+    EXPECT_NEAR(lines[0].b.y, 0, 1e-6);
+    EXPECT_NEAR(lines[0].b.z, 60, 1e-6);
+    // Upwards from the ground until it is as high as the corner, which is not beside it along an axis.
+    hand.move({-60, -40, 60.3});
+    EXPECT_EQ(hand.tip(), "On Blue Axis, Level with Point");
+    lines = dotted(hand);
+    ASSERT_EQ(lines.size(), 1U);
+    EXPECT_NEAR(length(lines[0].b - Vec3{-60, -40, 60}), 0, 2);
+    EXPECT_NEAR(lines[0].b.z, 60, 1e-6);
+    // Who begins on the ground is not caught by a line in the air.
+    hand.press(Key::Escape);
+    hand.move({0, 0, 60});
+    hand.click({-60, -40, 0});
+    hand.move({-30, -90, 0});
+    Overlay overlay;
+    hand.editor.tool().draw(overlay);
+    ASSERT_FALSE(overlay.lines.empty());
+    EXPECT_NEAR(overlay.lines.back().a.z, 0, 1e-6);
+    // Over a face that the line from the corner does not lie in: a point before the front of the box.
+    hand.press(Key::Escape);
+    hand.press(Key::Escape);
+    hand.use(ToolKind::Line);
+    hand.click({40, -60, 0});
+    hand.move({100, 0, 60});
+    hand.move({100, -25, 60});
+    EXPECT_EQ(hand.tip(), "On Green Axis from Point");
+    lines = dotted(hand);
+    ASSERT_EQ(lines.size(), 1U);
+    EXPECT_NEAR(length(lines[0].a - Vec3{100, 0, 60}), 0, 1e-6);
+    EXPECT_NEAR(length(lines[0].b - Vec3{100, -25, 60}), 0, 0.5);
+    // Where the lines from two points meet: one behind the other corner, one beside it.
+    Hand third;
+    third.use(ToolKind::Line);
+    third.click({-70, -90, 0});
+    third.click({-20, -90, 0});
+    third.press(Key::Escape);
+    third.click({60, 20, 0});
+    third.click({60, 70, 0});
+    third.press(Key::Escape);
+    third.click({-55, 45, 0});
+    third.move({-20, -90, 0});
+    third.move({60, 20, 0});
+    third.move({-20, 20, 0});
+    EXPECT_EQ(third.tip(), "From Two Points");
+    lines = dotted(third);
+    ASSERT_EQ(lines.size(), 2U);
+    for (const auto& line : lines)
+        EXPECT_NEAR(length(line.b - Vec3{-20, 20, 0}), 0, 0.5);
+    // The ends of an edge that the mouse only crossed count, too.
+    Hand other;
+    other.box(100, 80, 60);
+    other.use(ToolKind::Line);
+    other.click({-60, -40, 0});
+    other.move({30, 0, 60});
+    EXPECT_EQ(other.tip(), "On Edge");
+    other.move({-50, 0, 60});
+    EXPECT_EQ(other.tip(), "On Red Axis from Point");
+}
+
 TEST(Tools, LocksOfTheLine)
 {
     Hand hand;

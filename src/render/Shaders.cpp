@@ -151,7 +151,7 @@ layout(location = 0) in vec3 aFrom;
 layout(location = 1) in vec3 aTo;
 layout(location = 2) in vec3 aFirst;  // from the edge into its first face
 layout(location = 3) in vec3 aSecond;
-layout(location = 4) in vec4 aInfo;   // which end, which side, kind, width (below 0: dashed)
+layout(location = 4) in vec4 aInfo;   // which end, which side, kind, width (below 0: dashed, or dotted if the kind is, too)
 layout(location = 5) in vec4 aColor;
 uniform mat4 ToEye;
 uniform mat4 ToClip;
@@ -255,7 +255,7 @@ void main()
         vColor = way.x > 0.99999 ? vec4(0.84, 0.16, 0.16, 1.0) : way.y > 0.99999 ? vec4(0.12, 0.59, 0.2, 1.0) : way.z > 0.99999 ? vec4(0.16, 0.31, 0.86, 1.0) : EdgeColor;
     }
     vAlong = vec3(atEnd ? reach : 0.0, 1.0, reach) * p.w;
-    vDashed = aInfo.w < 0.0 ? 1.0 : 0.0;
+    vDashed = aInfo.w < 0.0 ? (kind < 0.0 ? 2.0 : 1.0) : 0.0;
 }
 )",
                 head(es) + COMMON + R"(
@@ -271,7 +271,8 @@ void main()
 {
     if (isCut(vPosition)) discard;
     if (Stub > 0.0 && min(vAlong.x, vAlong.z - vAlong.x) / vAlong.y > Stub) discard;
-    if (vDashed > 0.5 && mod(vAlong.x / vAlong.y, DashLength) > DashLength * 0.55) discard;
+    if (vDashed > 1.5) { if (mod(vAlong.x / vAlong.y, DashLength * 0.72) > DashLength * 0.3) discard; }
+    else if (vDashed > 0.5 && mod(vAlong.x / vAlong.y, DashLength) > DashLength * 0.55) discard;
     oColor = vec4(veiled(mix(fogged(vColor.rgb, vPosition), vec3(1.0), Fade), vPosition), vColor.a);
 }
 )"};

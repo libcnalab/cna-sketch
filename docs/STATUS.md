@@ -1,6 +1,6 @@
 # Status
 
-State of 2026-12-26. The scope of version 1.0 (milestones M0 to M4) and M5 are written, and the window is laid out in the manner of
+State of 2026-12-27. The scope of version 1.0 (milestones M0 to M4) and M5 are written, and the window is laid out in the manner of
 SketchUp 8; the lists below say what is missing.
 
 | Milestone | Content | State |
@@ -14,7 +14,7 @@ SketchUp 8; the lists below say what is missing.
 
 ## How it was tested
 
-- 297 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
+- 298 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
 - By eye, in a private X server with software OpenGL (`tools/run_in_window.sh`): drawing and typed dimensions, most tools, all panels, styles,
   shadows, fog, sections, scenes and their animation, components, opening and saving.
 - By eye, for Materials, Components and Styles: choosing and applying from the library, the color wheel, tinted textures, opacity, both ways of
@@ -45,6 +45,7 @@ SketchUp 8; the lists below say what is missing.
 - By eye and by tests: the horizon stays level on the way from one level view to another.
 - By eye and by tests: Eraser with Ctrl+Shift finds soft edges and shows them again.
 - By eye: the menu of a scene tab, Delete Scene and Settings of the animation; the window Scenes follows the scene that is shown.
+- By tests and by eye: from a point that the mouse has visited, or an end of the edge it crossed last, dotted lines lead along the axes, also over a face and in the air once a line has begun; along an axis one stops level with such a point. By tests only: where the lines from two points meet.
 - By eye: Styles disables what says nothing at the moment.
 - By eye and by tests: dragging in the Outliner puts a group or component into another one, where it stays in its place.
 - By tests: Position Camera puts the eye exactly where dragging begins.

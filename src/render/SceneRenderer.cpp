@@ -450,7 +450,7 @@ namespace sketch
             std::vector<EdgeVertex> lines;
             std::vector<FlatVertex> triangles;
 
-            void line(Vec3 a, Vec3 b, Color color, double width, bool dashed = false)
+            void line(Vec3 a, Vec3 b, Color color, double width, bool dashed = false, bool dotted = false)
             {
                 a -= eye;
                 b -= eye;
@@ -463,8 +463,8 @@ namespace sketch
                     put(v.second, {});
                     v.info[0] = static_cast<float>(k / 2);
                     v.info[1] = k % 2 == 0 ? -1.0F : 1.0F;
-                    v.info[2] = 1.0F;
-                    v.info[3] = static_cast<float>(dashed ? -width : width);
+                    v.info[2] = dotted ? -1.0F : 1.0F;
+                    v.info[3] = static_cast<float>(dashed || dotted ? -width : width);
                     put(v.color, color);
                 }
             }
@@ -1412,7 +1412,7 @@ namespace sketch
                 if (const Vec3 way = normalized(line.b - line.a) * (beyondAll * 0.4 + distance(line.a, eye)); line.endless)
                     endless.line(line.a - way, line.a + way, line.color, line.width * scale, line.dashed);
                 else
-                    (line.isCovered ? within : over).line(line.a, line.b, line.color, line.width * scale, line.dashed);
+                    (line.isCovered ? within : over).line(line.a, line.b, line.color, line.width * scale, line.dashed, line.dotted);
             drawLoose(within, toClip, 0.00006);
             graphics.setDepthStencilStateProperty(gfx::DepthStencilState::None);
             drawLoose(endless, toHorizon, 0);

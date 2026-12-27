@@ -29,6 +29,7 @@ namespace sketch
             bool dashed = false;
             bool endless = false; ///< goes on beyond both ends, as a guide does
             bool isCovered = false; ///< by the faces that are before it
+            bool dotted = false;    ///< leads from a point to one that is in line with it
         };
         struct Dot
         {

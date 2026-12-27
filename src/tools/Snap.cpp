@@ -10,8 +10,8 @@ namespace sketch
 
     namespace
     {
-        constexpr double POINT_RADIUS = 10, LINE_RADIUS = 8, EDGE_RADIUS = 7;
-        constexpr std::size_t MOST_POINTS = 3;
+        constexpr double POINT_RADIUS = 10, LINE_RADIUS = 8, EDGE_RADIUS = 7, ALIGNED_RADIUS = 6;
+        constexpr std::size_t MOST_POINTS = 6;
 
         struct Line
         {
@@ -68,6 +68,7 @@ namespace sketch
     {
         points_.clear();
         edge_.reset();
+        ends_.clear();
     }
 
     void Inference::visit(Vec3 point)
@@ -260,6 +261,7 @@ namespace sketch
             if (edge)
             {
                 edge_ = normalized(edge->b - edge->a);
+                ends_ = {edge->a, edge->b};
                 // Where the edge meets the line or the plane, if it does near the mouse.
                 std::optional<Vec3> meeting;
                 if (lock.kind == Lock::Kind::Plane)
@@ -349,10 +351,15 @@ namespace sketch
             }
         }
         const std::size_t fromBase = lines.size();
-        for (const Vec3 p : points_)
-            if (!request.base || !same(p, *request.base))
-                for (int i = 0; i < 3; ++i)
-                    lines.push_back({p, axes[i], axisColors[i], std::string("On ") + axisNames[i] + " Axis from Point"});
+        std::vector<Vec3> known(points_.begin(), points_.end());
+        for (const Vec3 p : ends_)
+            if (std::ranges::none_of(known, [&](Vec3 k) { return same(k, p); }))
+                known.push_back(p);
+        if (request.base)
+            std::erase_if(known, [&](Vec3 p) { return same(p, *request.base); });
+        for (const Vec3 p : known)
+            for (int i = 0; i < 3; ++i)
+                lines.push_back({p, axes[i], axisColors[i], std::string("On ") + axisNames[i] + " Axis from Point"});
 
         struct Near
         {
@@ -360,10 +367,12 @@ namespace sketch
             Vec3 point;
             double pixels;
         };
-        const auto nearest = [&](std::size_t from, std::size_t to) {
+        const auto nearest = [&](std::size_t from, std::size_t to, const Plane* within = nullptr) {
             std::optional<Near> best;
             for (std::size_t i = from; i < to; ++i)
-                if (const auto on = pointOn(projection, ray, lines[i].origin, lines[i].direction))
+                if (within != nullptr && (!within->contains(lines[i].origin) || std::abs(dot(within->normal, lines[i].direction)) >= 1e-6))
+                    continue;
+                else if (const auto on = pointOn(projection, ray, lines[i].origin, lines[i].direction))
                     if (const auto pixels = pixelsTo(projection, *on, request.pixel); pixels && *pixels <= LINE_RADIUS && (!best || *pixels < best->pixels - 1e-9))
                         best = Near{&lines[i], *on, *pixels};
             return best;
@@ -380,6 +389,13 @@ namespace sketch
             snap.direction = near.line->direction;
             return snap;
         };
+        /// Beside the plane that is meant, the line has to be nearer, and where it is must be seen. Nothing begins there: who points at the
+        /// ground or at a face means it, and many tools want to know which face it is.
+        const auto inTheAir = [&]() -> std::optional<Snap> {
+            if (!request.base || request.plane || !aligned || aligned->pixels > ALIGNED_RADIUS || !view.isVisible(aligned->point))
+                return std::nullopt;
+            return fromLine(*aligned, Snap::Kind::Aligned);
+        };
         const auto cross2 = [&](Vec3 a, Vec3 u, Vec3 b, Vec3 v) -> std::optional<Vec3> {
             const auto near = nearestOfLines(a, u, b, v);
             if (!near)
@@ -392,6 +408,7 @@ namespace sketch
         if (edge)
         {
             edge_ = normalized(edge->b - edge->a);
+            ends_ = {edge->a, edge->b};
             for (const auto& near : {along, aligned})
                 if (near)
                     if (const auto p = cross2(near->line->origin, near->line->direction, edge->a, edge->b - edge->a))
@@ -445,8 +462,31 @@ namespace sketch
                     Snap snap = fromLine(*along, Snap::Kind::Direction);
                     snap.point = *p;
                     snap.tip += ", From Point";
+                    snap.trace = {lines[i].origin, lines[i].color};
+                    snap.refers = true;
                     return snap;
                 }
+            // As high, or as far along the line, as another point; of several the one visited last.
+            std::optional<Vec3> level;
+            double least = ALIGNED_RADIUS + 0.5;
+            for (const Vec3 p : known)
+            {
+                const Vec3 foot = along->line->origin + along->line->direction * dot(p - along->line->origin, along->line->direction);
+                if (const auto pixels = pixelsTo(projection, foot, request.pixel); pixels && *pixels < least - 0.5 && !same(foot, along->line->origin) && !same(foot, p))
+                {
+                    least = *pixels;
+                    level = p;
+                }
+            }
+            if (level)
+            {
+                Snap snap = fromLine(*along, Snap::Kind::Direction);
+                snap.point = along->line->origin + along->line->direction * dot(*level - along->line->origin, along->line->direction);
+                snap.tip += ", Level with Point";
+                snap.trace = {*level, colors::BLACK};
+                snap.refers = true;
+                return snap;
+            }
             // Where the line meets a face under the mouse.
             if (face && std::abs(dot(face->plane.normal, along->line->direction)) > 1e-3)
                 if (const auto t = face->plane.hit({along->line->origin, along->line->direction}))
@@ -462,29 +502,44 @@ namespace sketch
             if (!face || face->plane.contains(along->point) || view.isVisible(along->point))
                 return fromLine(*along, Snap::Kind::Direction);
         }
+        // Where lines from two points meet.
+        if (aligned && request.base)
+            for (std::size_t i = fromBase; i < lines.size(); ++i)
+                if (const auto p = same(lines[i].origin, aligned->line->origin) ? std::nullopt : cross2(aligned->line->origin, aligned->line->direction, lines[i].origin, lines[i].direction);
+                    p && view.isVisible(*p) && (!request.plane || request.plane->contains(*p)))
+                {
+                    Snap snap = fromLine(*aligned, Snap::Kind::Aligned);
+                    snap.point = *p;
+                    snap.tip = "From Two Points";
+                    snap.trace = {lines[i].origin, lines[i].color};
+                    return snap;
+                }
         if (face)
         {
             Snap snap = fromFace(*face);
-            if (aligned)
-                if (const Vec3 d = aligned->line->direction; std::abs(dot(face->plane.normal, d)) < 1e-6 && face->plane.contains(aligned->line->origin))
-                {
-                    snap.point = aligned->point;
-                    snap.from = aligned->line->origin;
-                    snap.direction = d;
-                    snap.color = aligned->line->color;
-                    snap.tip = "On Face, " + aligned->line->tip;
-                }
-            return snap;
+            if (const auto within = nearest(fromBase, lines.size(), &face->plane))
+            {
+                snap.point = within->point;
+                snap.from = within->line->origin;
+                snap.direction = within->line->direction;
+                snap.color = within->line->color;
+                snap.tip = "On Face, " + within->line->tip;
+                snap.refers = true;
+                return snap;
+            }
+            return inTheAir().value_or(snap);
         }
         const Plane plane = request.plane ? *request.plane : planeBehind(projection, request.pixel, request.base.value_or(origin), request.axes);
         Snap snap;
         snap.plane = plane;
-        if (aligned && plane.contains(aligned->line->origin) && std::abs(dot(plane.normal, aligned->line->direction)) < 1e-6)
+        if (const auto within = nearest(fromBase, lines.size(), &plane))
         {
-            snap = fromLine(*aligned, Snap::Kind::Aligned);
+            snap = fromLine(*within, Snap::Kind::Aligned);
             snap.plane = plane;
             return snap;
         }
+        if (const auto air = inTheAir())
+            return *air;
         const auto t = plane.hit(ray);
         snap.point = t && (*t > 0 || !projection.camera().perspective) ? ray.at(*t) : ray.at(projection.camera().perspective ? distance(projection.camera().eye, projection.camera().target) : 0);
         return snap;

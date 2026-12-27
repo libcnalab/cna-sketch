@@ -196,12 +196,18 @@ namespace sketch
                                : snap.kind == Snap::Kind::Face                                 ? Overlay::Dot::Shape::Diamond
                                : snap.kind == Snap::Kind::Intersection                         ? Overlay::Dot::Shape::Cross
                                                                                                : Overlay::Dot::Shape::Circle;
-            overlay.dots.push_back({snap.point, snap.color, shape, 9});
+            overlay.dots.push_back({snap.point, snap.kind == Snap::Kind::Aligned ? colors::BLACK : snap.color, shape, 9});
         };
         if (const auto base = basePoint(); base && begin_ && !begin_->tip.empty() && same(*base, begin_->point) && !same(*base, snap_.point))
             mark(*begin_);
         if (snap_.from && !same(*snap_.from, snap_.point))
-            overlay.lines.push_back({*snap_.from, snap_.point, snap_.color, lock_ ? 3.0 : 1.0, !lock_});
+        {
+            const auto base = basePoint();
+            const bool fromBase = base && same(*base, *snap_.from);
+            overlay.lines.push_back({*snap_.from, snap_.point, snap_.color, lock_ ? 3.0 : fromBase ? 1.0 : 2.0, !lock_ && fromBase, false, false, !lock_ && !fromBase});
+        }
+        if (snap_.trace && !same(snap_.trace->from, snap_.point))
+            overlay.lines.push_back({snap_.trace->from, snap_.point, snap_.trace->color, 2, false, false, false, true});
         if (snap_.tip.empty())
             return;
         mark(snap_);
