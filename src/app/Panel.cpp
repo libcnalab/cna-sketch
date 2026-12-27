@@ -48,6 +48,7 @@ namespace sketch::app
             stage_->setOnHidden([this](auto&) {
                 dragging_ = false;
                 endLive();
+                hidden();
             });
             const auto first = std::exchange(first_, std::nullopt);
             forgetPlace();

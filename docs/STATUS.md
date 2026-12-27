@@ -14,7 +14,7 @@ SketchUp 8; the lists below say what is missing.
 
 ## How it was tested
 
-- 338 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
+- 339 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
 - By eye, in a private X server with software OpenGL (`tools/run_in_window.sh`): drawing and typed dimensions, most tools, all panels, styles,
   shadows, fog, sections, scenes and their animation, components, opening and saving.
 - By eye, for Materials, Components and Styles: choosing and applying from the library, the color wheel, tinted textures, opacity, both ways of
@@ -95,6 +95,7 @@ SketchUp 8; the lists below say what is missing.
   hiding guides and section planes.
 - By eye: a scene of Blender 4.3 (a textured box, a smooth cylinder, two heads, one of them mirrored) as OBJ, and written on as COLLADA by Assimp, looks right.
 - By eye: ground from contours with a bay in them.
+- Side by side with SketchUp 8: while one works with Soften Edges, what is selected is not marked, so that its look can be judged; the slider is as wide as the panel.
 - Side by side with SketchUp 8: after Intersect Faces nothing is selected; the last entry of the Edit menu and Entity Info name what is selected in the same words, with how many copies there are; the key Delete stands beside its entry.
 - Side by side with SketchUp 8: Enter begins a new line in a text, and ends it in an empty one; the line of a text is seen while one writes and goes to the first line; a text to the left of what it is about is aligned to the right.
 - Side by side with SketchUp 8: faces that one can see through (X-ray, glass) are drawn one by one, the farthest first, up to 5000 of them; edges, axes and what is selected are paler behind them.

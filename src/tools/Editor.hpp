@@ -207,6 +207,10 @@ namespace sketch
         std::function<void(const std::string& question, std::function<void()>)> confirm;
         void changed();
         void tell(const std::string& message);
+        /// Shows what is selected as if it was not, so that one sees what is being done to its look; until something else is
+        /// selected, the user presses the mouse in the view, or it is to be marked again.
+        void markSelection(bool marked) { unmarked_ = marked ? std::nullopt : std::optional(document.selectionRevision()); }
+        [[nodiscard]] bool isSelectionMarked() const { return unmarked_ != document.selectionRevision(); }
 
     private:
         [[nodiscard]] Vec3 pivotAt(Vec2 pixel);
@@ -216,6 +220,7 @@ namespace sketch
             double seconds = 0, passed = 0;
         };
         commands::Clip clip_;
+        std::optional<std::uint64_t> unmarked_; ///< the revision of the selection that is not to be marked
         Camera camera_;
         std::optional<Flight> flight_;
         Vec2 size_{800, 600};

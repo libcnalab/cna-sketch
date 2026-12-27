@@ -82,6 +82,8 @@ namespace sketch::app
         void live(const std::string& name, const std::function<void(Model&)>& change);
         /// Called after each part of such a change; the panel is not built anew until it has ended.
         virtual void changedLive() {}
+        /// The user has closed the panel.
+        virtual void hidden() {}
         /// Content that is longer than the panel. It stays where the user has scrolled it to when it is built anew.
         [[nodiscard]] std::shared_ptr<Node> scrolled(const std::string& key, const std::shared_ptr<Node>& content);
         /// Builds the panel anew soon, whatever has changed.

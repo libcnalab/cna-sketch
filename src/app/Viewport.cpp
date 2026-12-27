@@ -107,7 +107,7 @@ namespace sketch::app
                         done(std::move(image), reason);
                     });
                 }
-                Picture picture{editor_.document, editor_.shapes(), editor_.camera(), editor_.surroundings, &overlay, height / std::max(1.0, getHeight()), true};
+                Picture picture{editor_.document, editor_.shapes(), editor_.camera(), editor_.surroundings, &overlay, height / std::max(1.0, getHeight()), editor_.isSelectionMarked()};
                 picture.photo = editor_.photoOf(picture.camera);
                 picture.boxesOnly = boxesOnly;
                 picture.model = editor_.modelWhileMatching || !editor_.isMatchingPhoto();

@@ -607,6 +607,7 @@ namespace sketch
     void Editor::mouseDown(Vec2 pixel, Modifiers modifiers)
     {
         ctrlMayBeShortcut_ = false;
+        markSelection(true);
         mouse_ = pixel;
         pivot_ = pivotAt(pixel);
         flight_.reset();

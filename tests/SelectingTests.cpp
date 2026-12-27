@@ -325,6 +325,22 @@ TEST(ResetScale, TheDefinitionTakesTheScaleOver)
     EXPECT_TRUE(commands::canResetScale(document));
 }
 
+TEST(Selecting, IsMarkedAgainWhenTheUserGoesOn)
+{
+    Hand hand;
+    hand.box(100, 100, 100);
+    hand.editor.selectAll();
+    EXPECT_TRUE(hand.editor.isSelectionMarked());
+    hand.editor.markSelection(false);
+    EXPECT_FALSE(hand.editor.isSelectionMarked());
+    hand.editor.document.select({});
+    EXPECT_TRUE(hand.editor.isSelectionMarked());
+    hand.editor.selectAll();
+    hand.editor.markSelection(false);
+    hand.click({50, 50, 100});
+    EXPECT_TRUE(hand.editor.isSelectionMarked());
+}
+
 TEST(Soften, OfAGroupEverythingInside)
 {
     Hand hand;

@@ -1410,15 +1410,15 @@ namespace sketch::app
                     box->getChildren().add(note("Select edges, faces or groups first."));
                     return box;
                 }
-                auto shown = std::make_shared<Label>(std::to_string(static_cast<int>(angle_)) + " deg");
-                shown->setMinWidth(64);
-                auto line1 = slider(0, 180, angle_, [this, shown = shown.get()](double v) {
+                const auto degrees = [](double v) { return std::to_string(static_cast<int>(v)) + " degrees"; };
+                auto shown = std::make_shared<Label>(degrees(angle_));
+                box->getChildren().add(row("Angle up to", shown));
+                auto angle = slider(0, 180, angle_, [this, degrees, shown = shown.get()](double v) {
                     angle_ = v;
-                    shown->setText(std::to_string(static_cast<int>(v)) + " deg");
+                    shown->setText(degrees(v));
                     apply();
                 });
-                HBox::setHgrow(line1, Priority::ALWAYS);
-                box->getChildren().add(row("Up to", line({line1, shown})));
+                box->getChildren().add(angle);
                 box->getChildren().add(check("Smooth normals", smooth_, [this](bool on) {
                     smooth_ = on;
                     apply();
@@ -1428,6 +1428,11 @@ namespace sketch::app
                     apply();
                 }));
                 return box;
+            }
+            void hidden() override
+            {
+                context_.editor.markSelection(true);
+                context_.editor.changed();
             }
 
         private:
@@ -1444,6 +1449,7 @@ namespace sketch::app
                     commands::soften(document(), angle_ * std::numbers::pi / 180, smooth_, coplanar_);
                     made_ = document().revision();
                     chosen_ = document().selection();
+                    context_.editor.markSelection(false); // one wants to see what it looks like
                 });
             }
             std::uint64_t made_ = 0;
