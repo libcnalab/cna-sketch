@@ -630,7 +630,12 @@ namespace sketch
         const Matrix turn = toClip;
         toClip = cropped(toClip * projection.projectionMatrix(nearest, farthest));
 
+        // The ground is a plane: 1 if its upper side is seen, -1 if its lower one, 0 if none is.
+        const int groundSide = !camera.perspective || !style.showGround || picture.behind || picture.photo != nullptr ? 0 : eye.z >= 0 ? 1 : style.groundFromBelow ? -1 : 0;
+        bool veils = groundSide != 0;
         const auto common = [&](gfx::ShaderEffect& effect) {
+            Device::set(effect, "Veil", veils ? style.ground : Color{0, 0, 0, 0});
+            Device::set(effect, "EyeHeight", eye.z);
             Device::set(effect, "ToClip", toClip);
             effect.SetUniformVec4("Forward", static_cast<float>(forward.x), static_cast<float>(forward.y), static_cast<float>(forward.z), camera.perspective ? 0.0F : 1.0F);
             const double size = extent.isEmpty() ? 1000 : extent.diagonal();
@@ -749,7 +754,7 @@ namespace sketch
             Device::set(*d.sky, "Sky", style.sky);
             Device::set(*d.sky, "Ground", style.ground);
             Device::set(*d.sky, "ShowSky", style.showSky ? 1 : 0);
-            Device::set(*d.sky, "ShowGround", style.showGround ? 1 : 0);
+            Device::set(*d.sky, "ShowGround", groundSide);
             graphics.SetVertexBuffer(&buffer);
             graphics.DrawPrimitives(gfx::PrimitiveType::TriangleList, 0, 2);
             graphics.SetVertexBuffer(nullptr);
@@ -1353,6 +1358,7 @@ namespace sketch
         }
 
         // ---- over everything ----
+        veils = false;
         drawWatermarks(true);
         if (picture.overlay != nullptr)
         {

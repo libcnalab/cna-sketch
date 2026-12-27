@@ -18,6 +18,8 @@ uniform int FogOn;
 uniform vec2 FogRange;
 uniform vec4 FogColor;
 uniform vec4 Forward; // w: 1 without perspective
+uniform vec4 Veil;       // the color of the ground; a: how much of it covers what is on its other side
+uniform float EyeHeight; // above the ground
 bool isCut(vec3 p)
 {
     vec4 at = vec4(p, 1.0);
@@ -28,6 +30,12 @@ vec3 fogged(vec3 color, vec3 p)
     if (FogOn == 0) return color;
     float d = Forward.w > 0.5 ? dot(p, Forward.xyz) : length(p);
     return mix(color, FogColor.rgb, clamp((d - FogRange.x) / max(FogRange.y - FogRange.x, 1e-3), 0.0, 1.0));
+}
+vec3 veiled(vec3 color, vec3 p)
+{
+    // What lies in the ground, but for what numbers of single precision leave of it, is on this side.
+    float beyond = -sign(EyeHeight) * (p.z + EyeHeight);
+    return Veil.a > 0.0 && beyond > 0.05 + length(p) * 2e-6 ? mix(color, Veil.rgb, Veil.a) : color;
 }
 )";
     }
@@ -130,7 +138,7 @@ void main()
     float flatLight = abs(dot(normalize(vFlat), Light));
     float sun = ShadowOn == 1 && toLight > 0.0 ? lit(vPosition, 1.7 * sqrt(max(0.0, 1.0 - flatLight * flatLight)) / max(flatLight, 0.05)) : 1.0;
     vec3 shaded = color.rgb * min(Ambient + Diffuse * toLight * sun, 1.05);
-    shaded = mix(fogged(shaded, vPosition), vec3(1.0), Fade);
+    shaded = veiled(mix(fogged(shaded, vPosition), vec3(1.0), Fade), vPosition);
     oColor = vec4(shaded, color.a);
 }
 )"};
@@ -264,7 +272,7 @@ void main()
     if (isCut(vPosition)) discard;
     if (Stub > 0.0 && min(vAlong.x, vAlong.z - vAlong.x) / vAlong.y > Stub) discard;
     if (vDashed > 0.5 && mod(vAlong.x / vAlong.y, DashLength) > DashLength * 0.55) discard;
-    oColor = vec4(mix(fogged(vColor.rgb, vPosition), vec3(1.0), Fade), vColor.a);
+    oColor = vec4(veiled(mix(fogged(vColor.rgb, vPosition), vec3(1.0), Fade), vPosition), vColor.a);
 }
 )"};
     }
@@ -364,15 +372,14 @@ uniform vec4 Background;
 uniform vec4 Sky;
 uniform vec4 Ground;
 uniform int ShowSky;
-uniform int ShowGround;
+uniform int ShowGround; // 1: from above, -1: from below
 void main()
 {
     float up = normalize(vRay).z;
     vec3 color = Background.rgb;
     vec3 horizon = mix(Sky.rgb, vec3(1.0), 0.8);
     if (up >= 0.0 && ShowSky == 1) color = mix(horizon, Sky.rgb, clamp(up * 5.0, 0.0, 1.0));
-    if (up < 0.0 && ShowGround == 1) color = Ground.rgb;
-    if (up < 0.0) color = mix(Background.rgb, color, Ground.a);
+    if (up * float(ShowGround) < 0.0) color = mix(color, Ground.rgb, Ground.a);
     oColor = vec4(color, 1.0);
 }
 )"};

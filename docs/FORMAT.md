@@ -65,7 +65,8 @@ The directions of u and v follow from the normal n: u is z × n made one long, o
 
 `style`: `faces` (`"wireframe"`, `"hiddenLine"`, `"shaded"`, `"textured"`, `"monochrome"`), `edgeColors` (`"same"`, `"byMaterial"`, `"byAxis"`), the flags `xray`, `edges`, `backEdges`, `profiles`,
 `depthCue`, `extension`, `endpoints`, `jitter`, `sky`, `ground`, `axes`, `guides`, `hiddenGeometry`, `sectionPlanes`, `sectionCuts`, `colorByLayer`,
-`transparency`, `showWatermarks`, the pixels `profileWidth`, `extensionLength`, `depthCueWidth`, `endpointLength`, `sectionCutWidth`, and `colors` (`edge`, `front`,
+`transparency`, `showWatermarks`, `groundFromBelow` (always there with `ground`: files without it are from when the ground was only painted behind the model, and
+are read as if that were their background), the pixels `profileWidth`, `extensionLength`, `depthCueWidth`, `endpointLength`, `sectionCutWidth`, and `colors` (`edge`, `front`,
 `back`, `background`, `sky`, `ground`, `selected`, `locked`, `guides`, `inactiveSection`, `activeSection`, `sectionCut`; without the last one a cut has the color of
 the edges).
 

@@ -208,6 +208,15 @@ TEST(File, RefusesWhatIsNotAModel)
         return zip::pack({{"manifest.json", Bytes(manifest.begin(), manifest.end())}, {"model.json", Bytes(model.begin(), model.end())}});
     };
     const std::string ours = R"({"format":"csk","version":1})";
+    // The ground of old was only painted behind the model.
+    const Style old = file::read(with(ours, R"({"style":{"ground":true,"colors":{"background":"#ffffffff","ground":"#37373733"}},"definitions":[{}]})")).model.style;
+    EXPECT_FALSE(old.showGround);
+    EXPECT_EQ(old.background, (Color{215, 215, 215, 255}));
+    file::Contents grounded;
+    grounded.model.style.showGround = true;
+    EXPECT_EQ(file::read(file::write(grounded)).model.style, grounded.model.style);
+    grounded.model.style.groundFromBelow = false;
+    EXPECT_EQ(file::read(file::write(grounded)).model.style, grounded.model.style);
     // One face that is not flat and one edge without a length do not cost the whole drawing.
     const file::Contents saved = file::read(with(ours, R"({"definitions":[{"mesh":{"vertices":[[0,0,0],[100,0,0],[100,100,0],[0,100,50],[300,0,0],[400,0,0],[400,100,0],[500,0,0],[500,0,0]],
         "edges":[[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,4],[7,8]],"faces":[{"loops":[[0,1,2,3]]},{"loops":[[4,5,6]]}]}}]})"));

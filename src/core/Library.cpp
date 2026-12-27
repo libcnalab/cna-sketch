@@ -153,21 +153,19 @@ namespace sketch::library
             add(usual, "Default", "White faces, light gray backs and a sky", base);
             Style s = base;
             s.sky = {118, 192, 244, 255};
-            s.background = {222, 236, 247, 255};
-            s.ground = {155, 188, 146, 255};
-            s.showGround = true;
+            s.background = {155, 188, 146, 255};
             s.profiles = false;
             s.back = {172, 178, 208, 255};
-            add(usual, "Outdoors", "White faces with bluish backs, thin edges, a sky and a green ground", s);
+            add(usual, "Outdoors", "White faces with bluish backs, thin edges, a sky and green below it", s);
             Style plain = base;
             plain.showSky = false;
             add(usual, "Plain White", "Like Default, on white", plain);
             s = base;
             s.showGround = true;
             s.sky = {142, 184, 226, 255};
-            s.ground = {168, 176, 148, 255};
+            s.ground = {168, 176, 148, 150};
             s.background = {232, 240, 246, 255};
-            add(usual, "Sky and Ground", "A blue sky over a green ground", s);
+            add(usual, "Sky and Ground", "A blue sky over a ground that dims what is below it", s);
             s = plain;
             s.faces = Style::Faces::Shaded;
             add(usual, "Shaded", "Materials as plain colors", s);
@@ -238,36 +236,32 @@ namespace sketch::library
             add(assorted, "X-ray With Back Edges", "Every edge, also those behind", s);
             s = base;
             s.sky = {238, 168, 108, 255};
-            s.showGround = true;
-            s.ground = {104, 86, 84, 255};
-            s.background = {252, 226, 190, 255};
+            s.background = {104, 86, 84, 255};
             add(assorted, "Sunset", "A warm sky over a dark ground", s);
 
             struct Set
             {
                 const char* name;
-                Color front, back, edge, background, sky, ground;
+                Color front, back, edge, sky, ground;
             };
             for (const Set& set : std::initializer_list<Set>{
-                     {"Sand", rgb(0xf6ecd6), rgb(0xcdb892), rgb(0x5a4a32), rgb(0xfcf8ee), rgb(0xd8c8a0), rgb(0xc8b48c)},
-                     {"Sage", rgb(0xeef2e4), rgb(0xb4c4a0), rgb(0x3c4a34), rgb(0xf8faf4), rgb(0xb8ccb0), rgb(0x98aa88)},
-                     {"Ocean", rgb(0xe8f2f6), rgb(0x90b8c8), rgb(0x1e3c50), rgb(0xf4fafc), rgb(0x7cb4d0), rgb(0x5a8498)},
-                     {"Rose", rgb(0xfaeeee), rgb(0xd8a8ac), rgb(0x5a3038), rgb(0xfef8f8), rgb(0xe4bcc0), rgb(0xb89096)},
-                     {"Lavender", rgb(0xf2effa), rgb(0xb0a4d0), rgb(0x3a3258), rgb(0xfaf9fe), rgb(0xc4bce4), rgb(0x9a92b4)},
-                     {"Graphite", rgb(0xd8dade), rgb(0x8c929a), rgb(0x1a1c20), rgb(0xeceef0), rgb(0xb0b6be), rgb(0x868c94)},
-                     {"Autumn", rgb(0xfaecd8), rgb(0xd49a5c), rgb(0x5c2e1a), rgb(0xfef8ee), rgb(0xe8b47c), rgb(0xa8764a)},
-                     {"Mint", rgb(0xeefaf4), rgb(0x94d0b8), rgb(0x1e4a3c), rgb(0xf8fefb), rgb(0xa4dcc8), rgb(0x7cb09c)},
-                     {"Contrast", rgb(0xffffff), rgb(0xffd23c), rgb(0x000000), rgb(0xffffff), rgb(0x50a0ff), rgb(0x707070)},
+                     {"Sand", rgb(0xf6ecd6), rgb(0xcdb892), rgb(0x5a4a32), rgb(0xd8c8a0), rgb(0xc8b48c)},
+                     {"Sage", rgb(0xeef2e4), rgb(0xb4c4a0), rgb(0x3c4a34), rgb(0xb8ccb0), rgb(0x98aa88)},
+                     {"Ocean", rgb(0xe8f2f6), rgb(0x90b8c8), rgb(0x1e3c50), rgb(0x7cb4d0), rgb(0x5a8498)},
+                     {"Rose", rgb(0xfaeeee), rgb(0xd8a8ac), rgb(0x5a3038), rgb(0xe4bcc0), rgb(0xb89096)},
+                     {"Lavender", rgb(0xf2effa), rgb(0xb0a4d0), rgb(0x3a3258), rgb(0xc4bce4), rgb(0x9a92b4)},
+                     {"Graphite", rgb(0xd8dade), rgb(0x8c929a), rgb(0x1a1c20), rgb(0xb0b6be), rgb(0x868c94)},
+                     {"Autumn", rgb(0xfaecd8), rgb(0xd49a5c), rgb(0x5c2e1a), rgb(0xe8b47c), rgb(0xa8764a)},
+                     {"Mint", rgb(0xeefaf4), rgb(0x94d0b8), rgb(0x1e4a3c), rgb(0xa4dcc8), rgb(0x7cb09c)},
+                     {"Contrast", rgb(0xffffff), rgb(0xffd23c), rgb(0x000000), rgb(0x50a0ff), rgb(0x707070)},
                  })
             {
                 s = base;
                 s.front = set.front;
                 s.back = set.back;
                 s.edge = s.sectionCut = set.edge;
-                s.background = set.background;
+                s.background = set.ground;
                 s.sky = set.sky;
-                s.ground = set.ground;
-                s.showGround = true;
                 add(colors, set.name, "A set of colors for faces, edges and background", s);
             }
 

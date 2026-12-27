@@ -109,7 +109,7 @@ namespace sketch
             take(&Style::edges, &Style::backEdges, &Style::profiles, &Style::depthCue, &Style::extension, &Style::endpoints, &Style::jitter, &Style::profileWidth, &Style::extensionLength, &Style::depthCueWidth, &Style::endpointLength, &Style::edgeColors, &Style::edge);
             break;
         case StylePart::Faces: take(&Style::faces, &Style::xray, &Style::transparency, &Style::front, &Style::back); break;
-        case StylePart::Background: take(&Style::background, &Style::sky, &Style::ground, &Style::showSky, &Style::showGround); break;
+        case StylePart::Background: take(&Style::background, &Style::sky, &Style::ground, &Style::showSky, &Style::showGround, &Style::groundFromBelow); break;
         case StylePart::Watermarks: take(&Style::watermarks, &Style::showWatermarks); break;
         case StylePart::Modeling:
             take(&Style::showAxes, &Style::showGuides, &Style::showHidden, &Style::showSections, &Style::sectionCuts, &Style::colorByLayer, &Style::sectionCutWidth, &Style::selected, &Style::locked, &Style::guides, &Style::inactiveSection, &Style::activeSection, &Style::sectionCut);

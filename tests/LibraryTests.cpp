@@ -98,7 +98,7 @@ TEST(Library, ANewDrawingBeginsWithSomebody)
     EXPECT_EQ(model.definition(one.definition).kind, Definition::Kind::Component);
     EXPECT_NEAR(model.bounds().low.z, 0, 1);
     EXPECT_GT(model.bounds().high.z, 1600);
-    EXPECT_TRUE(model.style.showGround && model.style.showSky);
+    EXPECT_TRUE(model.style.showSky);
     EXPECT_FALSE(commands::isStyleChanged(model)) << "nobody has changed anything yet";
     EXPECT_TRUE(model.root().mesh.empty()) << "nothing is in the way of what is drawn";
 }

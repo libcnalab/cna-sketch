@@ -333,6 +333,8 @@ namespace sketch::file
             flag("jitter", &Style::jitter);
             flag("sky", &Style::showSky);
             flag("ground", &Style::showGround);
+            if (s.showGround)
+                j["groundFromBelow"] = s.groundFromBelow; // always: without it the ground is one of old
             flag("axes", &Style::showAxes);
             flag("guides", &Style::showGuides);
             flag("hiddenGeometry", &Style::showHidden);
@@ -481,6 +483,15 @@ namespace sketch::file
                 get(*colors, "inactiveSection", s.inactiveSection);
                 get(*colors, "activeSection", s.activeSection);
                 get(*colors, "sectionCut", s.sectionCut);
+            }
+            if (const auto below = j.find("groundFromBelow"); below != j.end())
+                get(j, "groundFromBelow", s.groundFromBelow);
+            else if (s.showGround)
+            {
+                // It was only painted behind the model, which is what the background does.
+                const auto mixed = [&](std::uint8_t from, std::uint8_t to) { return static_cast<std::uint8_t>(from + (to - from) * s.ground.a / 255); };
+                s.background = {mixed(s.background.r, s.ground.r), mixed(s.background.g, s.ground.g), mixed(s.background.b, s.ground.b), 255};
+                s.showGround = false;
             }
             if (const auto marks = j.find("watermarks"); marks != j.end())
                 for (const auto& one : *marks)

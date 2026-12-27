@@ -185,8 +185,9 @@ namespace sketch
         int profileWidth = 2, extensionLength = 6, depthCueWidth = 4;
         enum class EdgeColors : std::uint8_t { Same, ByMaterial, ByAxis };
         EdgeColors edgeColors = EdgeColors::Same;
-        Color edge{0, 0, 0, 255}, front{255, 255, 255, 255}, back{164, 178, 187, 255}, background{255, 255, 255, 255}, sky{172, 200, 222, 255}, ground{150, 160, 140, 255};
-        bool showSky = true, showGround = false;
+        Color edge{0, 0, 0, 255}, front{255, 255, 255, 255}, back{164, 178, 187, 255}, background{255, 255, 255, 255}, sky{172, 200, 222, 255}, ground{150, 160, 140, 150};
+        bool showSky = true;
+        bool showGround = false, groundFromBelow = true; ///< a plane that covers what is on its other side; how much of it says ground.a
         bool showAxes = true, showGuides = true, showHidden = false, showSections = true, sectionCuts = true, colorByLayer = false;
         bool transparency = true; ///< otherwise glass is shown as if one could not see through it
         int endpointLength = 9, sectionCutWidth = 3;

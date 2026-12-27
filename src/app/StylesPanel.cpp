@@ -17,7 +17,7 @@ namespace sketch::app
         std::string keyOf(const Style& s)
         {
             std::ostringstream key;
-            key << static_cast<int>(s.faces) << s.xray << s.edges << s.backEdges << s.profiles << s.depthCue << s.extension << s.endpoints << s.jitter << s.showSky << s.showGround << s.showAxes << s.showGuides << s.showHidden << s.showSections << s.sectionCuts << s.colorByLayer
+            key << static_cast<int>(s.faces) << s.xray << s.edges << s.backEdges << s.profiles << s.depthCue << s.extension << s.endpoints << s.jitter << s.showSky << s.showGround << s.groundFromBelow << s.showAxes << s.showGuides << s.showHidden << s.showSections << s.sectionCuts << s.colorByLayer
                 << s.transparency << s.showWatermarks << static_cast<int>(s.edgeColors);
             for (const int n : {s.profileWidth, s.extensionLength, s.depthCueWidth, s.endpointLength, s.sectionCutWidth})
                 key << ' ' << n;
@@ -323,7 +323,7 @@ namespace sketch::app
                         live("Style", [v](Model& m) { m.style.ground.a = static_cast<std::uint8_t>(std::lround((1 - v) * 255)); });
                     });
                 HBox::setHgrow(track, Priority::ALWAYS);
-                box.getChildren().addAll(note("Transparency of the ground"), line({track, percent}));
+                box.getChildren().addAll(note("Transparency of the ground"), line({track, percent}), flag("Ground also from below", &Style::groundFromBelow));
             }
 
             void fillWatermarks(VBox& box)
@@ -433,8 +433,8 @@ namespace sketch::app
             void fillModeling(VBox& box)
             {
                 box.getChildren().add(heading("Colors"));
-                box.getChildren().addAll(shade("Selected", &Style::selected), shade("Locked", &Style::locked), shade("Guides", &Style::guides), shade("Inactive section", &Style::inactiveSection), shade("Active section", &Style::activeSection), shade("Section cuts", &Style::sectionCut));
-                box.getChildren().add(row("Section cut width", number(&Style::sectionCutWidth)));
+                box.getChildren().addAll(shade("Selected", &Style::selected), shade("Locked", &Style::locked), shade("Guides", &Style::guides), shade("Inactive cut", &Style::inactiveSection), shade("Active cut", &Style::activeSection), shade("Section cuts", &Style::sectionCut));
+                box.getChildren().add(row("Cut width", number(&Style::sectionCutWidth)));
                 box.getChildren().add(heading("Show"));
                 box.getChildren().addAll(flag("Hidden geometry", &Style::showHidden), flag("Color by layer", &Style::colorByLayer), flag("Guides", &Style::showGuides), flag("Section planes", &Style::showSections), flag("Section cuts", &Style::sectionCuts), flag("Model axes", &Style::showAxes));
             }
