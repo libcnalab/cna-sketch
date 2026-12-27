@@ -571,6 +571,69 @@ TEST(Move, ACircleGetsAnotherRadiusAtItsQuarters)
     EXPECT_FALSE(hand.editor.overlay().hovered.empty());
 }
 
+TEST(Move, DimensionsOfACurveGoWithItsShape)
+{
+    Hand hand;
+    Document& document = hand.editor.document;
+    const auto draw = [&](Curve::Kind kind, Vec3 center, int count, bool closed) {
+        document.begin("Curve");
+        Curve curve;
+        curve.kind = kind;
+        curve.center = center;
+        curve.radius = 100;
+        curve.segments = 12;
+        Mesh::Drawing drawing;
+        drawing.curve = document.mesh().curves.add(curve);
+        std::vector<Vec3> points;
+        for (int i = 0; i < count; ++i)
+        {
+            const double angle = (closed ? 2 : 1) * std::numbers::pi * i / 12;
+            points.push_back(center + Vec3{std::cos(angle), std::sin(angle), 0} * 100);
+        }
+        (void)document.mesh().addPath(points, closed, drawing);
+        document.commit();
+        return drawing.curve;
+    };
+    draw(Curve::Kind::Arc, {}, 13, false);
+    const Id circle = draw(Curve::Kind::Circle, {1000, 0, 0}, 12, true);
+    document.begin("Dimensions");
+    Dimension one{{}, Vec3{0, 100, 0}, {0, 50, 0}, "", 0};
+    one.kind = Dimension::Kind::Radius;
+    const Id ofArc = document.active().dimensions.add(one);
+    one = {{900, 0, 0}, {1100, 0, 0}, {50, 0, 0}, "", 0};
+    one.kind = Dimension::Kind::Diameter;
+    const Id ofCircle = document.active().dimensions.add(one);
+    const Id chord = document.active().dimensions.add({{-100, 0, 0}, {100, 0, 0}, {0, -50, 0}, "", 0});
+    document.commit();
+
+    // The end of the arc comes nearer: the whole arc is half as large then.
+    document.begin("End");
+    (void)pull(document, document.mesh().findVertex({100, 0, 0}), {0, 0, 0});
+    document.commit();
+    const auto at = [&](Id n) { return document.activeContent().dimensions[n]; };
+    EXPECT_NEAR(length(at(chord).b - Vec3{0, 0, 0}), 0, 1e-6);
+    EXPECT_NEAR(length(at(chord).a - Vec3{-100, 0, 0}), 0, 1e-6);
+    EXPECT_NEAR(length(at(ofArc).a - Vec3{-50, 0, 0}), 0, 1e-6);
+    EXPECT_NEAR(length(at(ofArc).b - Vec3{-50, 50, 0}), 0, 1e-6);
+    EXPECT_NEAR(length(at(ofArc).offset - Vec3{0, 50, 0}), 0, 1e-6);
+    EXPECT_NEAR(length(at(ofCircle).b - Vec3{1100, 0, 0}), 0, 1e-6);
+
+    // Pulled at a quarter, and with a radius that is written.
+    document.begin("Quarter");
+    (void)pull(document, document.mesh().findVertex({1000, 100, 0}), {1000, 200, 0});
+    document.commit();
+    EXPECT_NEAR(length(at(ofCircle).b - Vec3{1200, 0, 0}), 0, 1e-6);
+    EXPECT_NEAR(length(at(ofCircle).a - Vec3{800, 0, 0}), 0, 1e-6);
+    ASSERT_TRUE(commands::reshape(document, circle, 300, 24));
+    EXPECT_NEAR(length(at(ofCircle).b - Vec3{1300, 0, 0}), 0, 1e-6);
+    EXPECT_NEAR(length(at(ofCircle).a - Vec3{700, 0, 0}), 0, 1e-6);
+    EXPECT_NEAR(length(at(ofArc).b - Vec3{-50, 50, 0}), 0, 1e-6);
+    hand.editor.undo();
+    hand.editor.undo();
+    hand.editor.undo();
+    EXPECT_NEAR(length(document.activeContent().dimensions[ofArc].b - Vec3{0, 100, 0}), 0, 1e-6);
+}
+
 TEST(Move, TheEndAndTheMiddleOfAnArc)
 {
     Hand hand;

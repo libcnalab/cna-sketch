@@ -104,6 +104,13 @@ namespace sketch
                    anyOf(d.instances.ids(), [&](Id i) { return isOn(model, d.instances[i].definition, d.instances[i].at.inverse().point(p)); });
         }
 
+        /// The line stays as far away, at a right angle to what is measured.
+        void squareUp(Dimension& one)
+        {
+            const Vec3 along = normalized(one.b - one.a), out = one.offset - along * dot(one.offset, along);
+            if (normalized(out) != Vec3{})
+                one.offset = normalized(out) * length(one.offset);
+        }
         /// Dimensions and texts stay with what they were put on: those of their ends that lie on something that moves, go with it.
         template <typename OnWhatMoves>
         void takeAlong(Definition& d, const Selection& moving, const Transform& by, const OnWhatMoves& goes, const std::vector<Vec3>& centers)
@@ -125,10 +132,7 @@ namespace sketch
                 else if (a || b)
                 {
                     (a ? one.a : one.b) = by.point(a ? one.a : one.b);
-                    // The line stays as far away, at a right angle to what is measured.
-                    const Vec3 along = normalized(one.b - one.a), out = one.offset - along * dot(one.offset, along);
-                    if (normalized(out) != Vec3{})
-                        one.offset = normalized(out) * length(one.offset);
+                    squareUp(one);
                 }
             }
             for (const Id n : d.notes.ids())
@@ -441,7 +445,6 @@ namespace sketch
         {
             std::map<Id, Vec3> to;
             std::map<Id, Curve> curves;
-            std::optional<std::pair<Vec3, double>> grown; ///< around what, and how much
         };
 
         /// The transformation that keeps a point and brings another one elsewhere, without changing any shape.
@@ -481,17 +484,16 @@ namespace sketch
                     const Vec3 arm = from - curve.center;
                     const double times = dot(to - curve.center, arm) / dot(arm, arm);
                     if (!(times * curve.radius > 10 * TOLERANCE))
-                        return Pulled{{{vertex, from}}, {}, {}};
+                        return Pulled{{{vertex, from}}, {}};
                     for (const Id v : order)
                         all.to[v] = curve.center + (mesh.position(v) - curve.center) * times;
                     curve.radius *= times;
-                    all.grown = {curve.center, times};
                 }
                 else if (at == 0 || at + 1 == count)
                 {
                     const Vec3 fixed = mesh.position(at == 0 ? order.back() : order.front());
                     if (same(fixed, from) || same(fixed, to, 10 * TOLERANCE))
-                        return Pulled{{{vertex, from}}, {}, {}};
+                        return Pulled{{{vertex, from}}, {}};
                     const Transform by = turnedAndScaled(fixed, from, to);
                     for (const Id v : order)
                         if (v != vertex)
@@ -507,7 +509,7 @@ namespace sketch
                     // Almost straight is the least: a straight line would have no center.
                     const double bulge = std::abs(wanted) > 10 * TOLERANCE ? wanted : wanted < 0 ? -10 * TOLERANCE : 10 * TOLERANCE;
                     if (way == Vec3{} || half <= 100 * TOLERANCE)
-                        return Pulled{{{vertex, from}}, {}, {}};
+                        return Pulled{{{vertex, from}}, {}};
                     curve.radius = (half * half + bulge * bulge) / (2 * std::abs(bulge));
                     curve.center = middle + way * (bulge - (bulge > 0 ? curve.radius : -curve.radius));
                     const double whole = 4 * std::atan(std::abs(bulge) / half); // from one end to the other
@@ -528,27 +530,72 @@ namespace sketch
 
     bool canPull(const Mesh& mesh, Id vertex) { return mesh.vertices.has(vertex) && pulled(mesh, vertex, mesh.position(vertex)).has_value(); }
 
+    void refit(Definition& definition, const Curve& before, const Curve& now, const std::function<Vec3(Vec3)>& carried)
+    {
+        for (const Id n : definition.dimensions.ids())
+        {
+            Dimension& one = definition.dimensions[n];
+            if (one.kind == Dimension::Kind::Linear || !same(one.center(), before.center) || std::abs(distance(one.b, one.center()) - before.radius) > TOLERANCE)
+                continue;
+            const Vec3 was = normalized(one.b - before.center), out = normalized(carried(one.b) - now.center);
+            if (out == Vec3{})
+                continue;
+            // The text stays as far outside or inside.
+            const double away = dot(one.offset, was);
+            one.offset = one.offset - was * away + out * away;
+            one.b = now.center + out * now.radius;
+            one.a = one.kind == Dimension::Kind::Diameter ? now.center * 2 - one.b : now.center;
+        }
+    }
+
     Selection pull(Document& document, Id vertex, Vec3 to)
     {
         Definition& d = document.active();
         const auto all = d.mesh.vertices.has(vertex) ? pulled(d.mesh, vertex, to) : std::nullopt;
         if (!all)
             return {};
-        const Selection none;
-        if (all->grown)
-        {
-            const auto [center, times] = *all->grown;
-            takeAlong(d, none, Transform::scaling(center, {times, times, times}), [](Vec3) { return false; }, {center});
-        }
+        const auto next = [&](Id v) {
+            const auto one = all->to.find(v);
+            return one == all->to.end() ? d.mesh.position(v) : one->second;
+        };
         Selection hanging;
         for (const auto& [v, p] : all->to)
-        {
-            const Vec3 old = d.mesh.position(v);
-            if (old != p)
-                takeAlong(d, none, Transform::translation(p - old), [&](Vec3 q) { return same(q, old); }, {});
             for (const Id e : d.mesh.vertices[v].edges)
                 hanging.insert({Entity::Kind::Edge, e});
+        // What is on an edge stays on it, as far along as before.
+        const auto carried = [&](Vec3 p, Id curve = NONE) {
+            double nearest = curve == NONE ? TOLERANCE : std::numeric_limits<double>::infinity();
+            Vec3 place = p;
+            for (const Entity& e : hanging)
+            {
+                if (curve != NONE && d.mesh.edges[e.id].curve != curve)
+                    continue;
+                const auto [from, end] = d.mesh.ends(e.id);
+                const double along = nearestOnSegment(from, end, p), away = distance(lerp(from, end, along), p);
+                if (away >= nearest)
+                    continue;
+                nearest = away;
+                place = lerp(next(d.mesh.edges[e.id].a), next(d.mesh.edges[e.id].b), along);
+            }
+            return place;
+        };
+        for (const Id n : d.dimensions.ids())
+        {
+            Dimension& one = d.dimensions[n];
+            if (one.kind != Dimension::Kind::Linear)
+                continue;
+            const Vec3 start = carried(one.a), end = carried(one.b);
+            if (start == one.a && end == one.b)
+                continue;
+            one.a = start;
+            one.b = end;
+            squareUp(one);
         }
+        for (const auto& [c, curve] : all->curves)
+            refit(d, d.mesh.curves[c], curve, [&, c = c](Vec3 p) { return carried(p, c); });
+        for (const Id n : d.notes.ids())
+            if (!d.notes[n].onScreen)
+                d.notes[n].anchor = carried(d.notes[n].anchor);
         for (const auto& [c, curve] : all->curves)
             d.mesh.curves[c] = curve;
         d.mesh.moveVertices(all->to);

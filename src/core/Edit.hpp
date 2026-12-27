@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include <functional>
+
 #include "core/Document.hpp"
 
 /// Changes to several entities of the open group at once. All of them belong into a running operation of the document.
@@ -20,6 +22,9 @@ namespace sketch
     [[nodiscard]] std::pair<std::vector<Id>, bool> verticesAlong(const Mesh& mesh, Id curve);
     /// Whether a vertex can be moved by itself. It cannot be within a curve, except where it gives a circle another size.
     [[nodiscard]] bool canPull(const Mesh& mesh, Id vertex);
+    /// Radius and diameter dimensions of a circle or an arc that becomes another one go with it.
+    /// @param carried where a place on it comes
+    void refit(Definition& definition, const Curve& before, const Curve& now, const std::function<Vec3(Vec3)>& carried);
     /// Moves one vertex. A quarter of a circle or a corner of a polygon changes the radius, the end of an arc bends the
     /// arc as a whole, and its middle makes it flatter or rounder.
     /// @return what hangs on what has moved

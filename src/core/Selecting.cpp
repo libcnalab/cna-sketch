@@ -297,6 +297,8 @@ namespace sketch::commands
         Selection made;
         const auto work = [&](Model&) {
             Mesh& mesh = document.mesh();
+            if (closed)
+                refit(document.active(), mesh.curves[curve], shape, [](Vec3 p) { return p; });
             mesh.erase(old, {});
             if (mesh.curves.has(curve))
                 mesh.curves.remove(curve);
