@@ -109,6 +109,8 @@ namespace sketch
                 return;
             if (editor_.document.activeContent().instances[entity->id].locked)
                 editor_.tell("This group is locked. Unlock it to edit it.");
+            else if (editor_.document.model().definition(editor_.document.activeContent().instances[entity->id].definition).isPicture)
+                editor_.tell("A picture is one thing. Explode makes a face with a texture of it.");
             else
                 editor_.document.open(entity->id);
             return;

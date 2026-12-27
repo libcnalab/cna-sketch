@@ -498,6 +498,8 @@ namespace sketch::commands
             return "Nothing can contain itself.";
         if (std::abs(to->world.determinant()) < 1e-12)
             return "That group is flat.";
+        if (document.model().definition(to->definition).isPicture)
+            return "A picture holds nothing else.";
         moved.at = to->world.inverse() * from->world * moved.at;
         moved.glued = false;
         Id made = NONE;
@@ -1018,6 +1020,16 @@ namespace sketch::commands
             give(document.active(), document.activeTransform(), entities, made, back, sample);
         });
         return made;
+    }
+
+    Id pictureIn(const Model& model, Id definition)
+    {
+        const Definition& d = model.definition(definition);
+        if (d.isPicture)
+            for (const Id f : d.mesh.faces.ids())
+                if (const Id m = d.mesh.faces[f].look.front; m != NONE && !model.materials[m].texture.empty())
+                    return m;
+        return NONE;
     }
 
     Clip clipOfPicture(const std::string& fileName, const Bytes& file)

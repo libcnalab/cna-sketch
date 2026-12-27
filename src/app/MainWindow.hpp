@@ -109,6 +109,8 @@ namespace sketch::app
         void makeComponent();
         /// Every one of its kind gets what is in a file.
         void reloadComponent(Id definition);
+        void exportPicture(Id material);
+        void reloadPicture(Id material);
         void saveComponent(Id definition);
         void makeComponent(commands::NewComponent wanted);
         void hide();

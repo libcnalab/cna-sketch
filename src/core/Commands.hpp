@@ -88,6 +88,8 @@ namespace sketch::commands
     /// A picture as a group of one face, from the origin 1 mm to the right and as much upwards as its shape says.
     /// @throws std::runtime_error if it is no picture that can be read
     [[nodiscard]] Clip clipOfPicture(const std::string& fileName, const Bytes& file);
+    /// The material of a definition that is a picture, or NONE.
+    [[nodiscard]] Id pictureIn(const Model& model, Id definition);
     /// Puts a clip into the open group. Belongs into a running operation.
     Selection insert(Document& document, const Clip& clip, const Transform& at);
     void pasteInPlace(Document& document, const Clip& clip);

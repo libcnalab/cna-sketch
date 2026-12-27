@@ -546,16 +546,18 @@ namespace sketch::app
         if (!instances.empty())
         {
             const Id first = *instances.begin();
+            // A picture is one thing: what is in it is not worked on.
+            const Id picture = instances.size() == 1 ? commands::pictureIn(document.model(), content.instances[first].definition) : NONE;
             const bool locked = content.instances[first].locked, group = document.model().definition(content.instances[first].definition).kind == Definition::Kind::Group;
             add(locked ? "Unlock" : "Lock", command([locked](Document& d) { commands::setLocked(d, !locked); }));
-            if (instances.size() == 1 && !locked)
+            if (instances.size() == 1 && !locked && picture == NONE)
                 add(group ? "Edit Group" : "Edit Component", command([first](Document& d) { d.open(first); }));
             if (commands::canExplode(document))
                 add("Explode", command(commands::explode));
             if (edges.empty() && faces.empty())
                 makeThem();
             separate();
-            if (instances.size() == 1 && !locked)
+            if (instances.size() == 1 && !locked && picture == NONE)
                 add("Change Axes", [this, first] { editor_.use(std::make_unique<AxesTool>(editor_, first), ToolKind::Axes); });
             if (!group && commands::canMakeUnique(document))
                 add("Make Unique", command(commands::makeUnique));
@@ -563,12 +565,17 @@ namespace sketch::app
                 add("Unglue", command([](Document& d) { commands::setGlued(d, false); }));
             else if (commands::canGlue(document))
                 add("Glue to Face", command([](Document& d) { commands::setGlued(d, true); }));
-            if (commands::canResetScale(document))
+            if (picture == NONE && commands::canResetScale(document))
                 add("Reset Scale", command(commands::resetScale));
             if (commands::canResetSkew(document))
                 add("Reset Skew", command(commands::resetSkew));
-            if (commands::canScaleDefinition(document))
+            if (picture == NONE && commands::canScaleDefinition(document))
                 add("Scale Definition", command(commands::scaleDefinition));
+            if (picture != NONE)
+            {
+                add("Export Picture...", ask([this, picture] { exportPicture(picture); }));
+                add("Reload Picture...", ask([this, picture] { reloadPicture(picture); }));
+            }
             if (instances.size() == 1 && !group)
             {
                 const Id kind = content.instances[first].definition;
@@ -748,7 +755,8 @@ namespace sketch::app
             };
             submenu("Type", {{"Radius", as(Dimension::Kind::Radius)}, {"Diameter", as(Dimension::Kind::Diameter)}});
         }
-        if (canIntersect())
+        const bool onlyPictures = edges.empty() && faces.empty() && !instances.empty() && std::ranges::all_of(instances, [&](Id i) { return document.model().definition(content.instances[i].definition).isPicture; });
+        if (canIntersect() && !onlyPictures)
         {
             separate();
             auto meet = std::make_shared<Menu>("Intersect Faces");
@@ -769,7 +777,7 @@ namespace sketch::app
             add("Align View", [this] { editor_.look(StandardView::Top); });
             add("Hide Axes", [this] { changeStyle("Axes", [](Style& style) { style.showAxes = false; }); });
         }
-        if (edges.size() + faces.size() > 1 || !instances.empty())
+        if (edges.size() + faces.size() > 1 || (!instances.empty() && !onlyPictures))
             add("Soften Edges...", [this] { panel(PanelKind::SoftenEdges).show(); });
         if (!sections.empty())
         {

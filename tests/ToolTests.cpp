@@ -957,6 +957,20 @@ TEST(Pictures, OneIsPutIntoTheModel)
     EXPECT_NEAR(length(box.high - Vec3{300, 200, 0}), 0, 1e-6);
     EXPECT_TRUE(document.isSelected({Entity::Kind::Instance, id}));
 
+    // It is one thing: it is not opened. Another picture takes its place in the same size.
+    document.open(id);
+    EXPECT_TRUE(document.path().empty());
+    const Id material = commands::pictureIn(document.model(), one.definition);
+    ASSERT_NE(material, NONE);
+    Material other = document.model().materials[material];
+    other.texture = "other.png";
+    commands::changeMaterial(document, material, other, encodePng({1, 1, Bytes(4, 200)}));
+    EXPECT_EQ(document.model().materials[material].texture, "other.png");
+    EXPECT_NEAR(length(document.model().bounds().high - Vec3{300, 200, 0}), 0, 1e-6);
+    hand.editor.undo();
+    EXPECT_EQ(document.model().materials[material].texture, "small.png");
+    document.select({{Entity::Kind::Instance, id}});
+
     // Kept in a file, and a face like others when it is exploded.
     const file::Contents back = file::read(file::write({document.model(), hand.editor.camera(), {}}));
     EXPECT_TRUE(back.model.definition(back.model.root().instances[*back.model.root().instances.ids().begin()].definition).isPicture);

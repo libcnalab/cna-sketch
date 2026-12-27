@@ -164,7 +164,8 @@ namespace sketch
 
     void Document::open(Id instance)
     {
-        if (!activeContent().instances.has(instance) || activeContent().instances[instance].locked)
+        const auto& here = activeContent().instances;
+        if (!here.has(instance) || here[instance].locked || model().definition(here[instance].definition).isPicture)
             return;
         path_.push_back(instance);
         clearSelection();

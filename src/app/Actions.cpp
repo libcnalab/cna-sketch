@@ -3,6 +3,7 @@
 
 #include "CNAUI/scene/control/ButtonBar.hpp"
 #include "app/Configuration.hpp"
+#include "app/Browser.hpp"
 #include "app/Dialogs.hpp"
 #include "app/Files.hpp"
 #include "app/MainWindow.hpp"
@@ -354,6 +355,36 @@ namespace sketch::app
     void MainWindow::revert()
     {
         editor_.confirm("Go back to what was saved last? The changes since then are lost.", [this] { open(std::filesystem::path(path_)); });
+    }
+
+    void MainWindow::exportPicture(Id material)
+    {
+        const Model& model = editor_.document.model();
+        const auto picture = model.materials.has(material) ? model.textures.find(model.materials[material].texture) : model.textures.end();
+        if (picture == model.textures.end())
+            return;
+        const auto bytes = picture->second;
+        const std::string name = picture->first, extension = utf8(std::filesystem::path(std::u8string(name.begin(), name.end())).extension());
+        if (const auto path = files::askSave(stage_, "Export Picture", {"Pictures", {extension.empty() ? ".png" : extension}, files::pictures().place}, name))
+            try
+            {
+                file::writeBytes(*path, *bytes);
+            }
+            catch (const std::exception& error)
+            {
+                showError("\"" + utf8(path->filename()) + "\" cannot be saved.", error.what());
+            }
+    }
+
+    void MainWindow::reloadPicture(Id material)
+    {
+        const auto chosen = choosePicture(panelContext_);
+        if (!chosen || !editor_.document.model().materials.has(material))
+            return;
+        Material now = editor_.document.model().materials[material];
+        now.texture = chosen->first;
+        commands::changeMaterial(editor_.document, material, now, chosen->second);
+        update();
     }
 
     void MainWindow::reloadComponent(Id definition)
