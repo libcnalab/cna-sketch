@@ -310,7 +310,8 @@ namespace sketch::imports
         for (const Id f : members)
             groups[root(f)].push_back(f);
         std::set<Id> corners;
-        for (const auto& [_, faces] : groups)
+        std::vector<Id> again;
+        for (const auto& [top, faces] : groups)
         {
             // What remains of the borders when the lines go that are passed in both directions.
             std::set<std::pair<Id, Id>> lines;
@@ -325,6 +326,18 @@ namespace sketch::imports
                     else
                         gone.push_back(mesh.findEdge(a, b));
                 }
+            // Where another face stands on a line in the middle, the line stays. What is joined ends before it.
+            std::set<Id> feet;
+            for (const Id e : gone)
+                if (e != NONE && std::ranges::any_of(mesh.edges[e].faces, [&](Id f) { return !std::ranges::binary_search(faces, f); }))
+                    feet.insert({mesh.edges[e].a, mesh.edges[e].b});
+            if (!feet.empty())
+            {
+                for (const Id e : inside)
+                    if (mesh.edges.has(e) && !mesh.edges[e].faces.empty() && root(mesh.edges[e].faces[0]) == top && !feet.contains(mesh.edges[e].a) && !feet.contains(mesh.edges[e].b))
+                        again.push_back(e);
+                continue;
+            }
             std::map<Id, Id> next;
             for (const auto& [a, b] : lines)
                 next[a] = b;
@@ -378,5 +391,9 @@ namespace sketch::imports
         for (const Id v : corners)
             if (mesh.vertices.has(v))
                 (void)mesh.heal(v);
+        // Fewer each time, as at least the lines at the feet are left out.
+        std::erase_if(again, [&](Id e) { return !mesh.edges.has(e) || mesh.edges[e].faces.size() != 2; });
+        if (!again.empty())
+            join(mesh, again);
     }
 }

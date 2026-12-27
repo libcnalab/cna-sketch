@@ -72,6 +72,22 @@ TEST(ImportObj, ACubeOfTriangles)
     EXPECT_EQ(parted.model.root().mesh.faces.size(), 2U);
 }
 
+TEST(ImportObj, WhatStandsOnAFlatSurfaceStays)
+{
+    // A square of eight triangles around its middle, with a wall from the middle to a border.
+    const std::string file = "v 0 0 0\nv 50 0 0\nv 100 0 0\nv 100 50 0\nv 100 100 0\nv 50 100 0\nv 0 100 0\nv 0 50 0\nv 50 50 0\nv 50 0 40\nv 50 50 40\n"
+                             "f 9 1 2\nf 9 2 3\nf 9 3 4\nf 9 4 5\nf 9 5 6\nf 9 6 7\nf 9 7 8\nf 9 8 1\n";
+    EXPECT_EQ(read(file).model.root().mesh.faces.size(), 1U);
+    const auto all = read(file + "f 2 9 11 10\n");
+    const Mesh& mesh = all.model.root().mesh;
+    EXPECT_TRUE(mesh.problems().empty());
+    double flat = 0, upright = 0;
+    for (const Id f : mesh.faces.ids())
+        (std::abs(mesh.faces[f].plane.normal.z) > 0.5 ? flat : upright) += mesh.area(f);
+    EXPECT_NEAR(flat, 10000, 1e-6);
+    EXPECT_NEAR(upright, 2000, 1e-6);
+}
+
 TEST(ImportObj, WhatFilesLookLike)
 {
     // Units, Y up, comments, lines that go on, objects, faces that are not flat or no faces at all.
