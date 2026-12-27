@@ -8,6 +8,7 @@
 
 #include "tools/MarkTools.hpp"
 #include "tools/PhotoTool.hpp"
+#include "tools/SolidTools.hpp"
 #include "tools/TextureTool.hpp"
 
 namespace sketch
@@ -669,6 +670,8 @@ namespace sketch
             base_->draw(overlay);
         overlay.tip.reset();
         tool_->draw(overlay);
+        if (shownAxes)
+            drawAxes(overlay, *shownAxes, 90 * projection().pixelSize(shownAxes->t));
         return overlay;
     }
 

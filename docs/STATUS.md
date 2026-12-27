@@ -14,7 +14,7 @@ SketchUp 8; the lists below say what is missing.
 
 ## How it was tested
 
-- 243 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
+- 245 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
 - By eye, in a private X server with software OpenGL (`tools/run_in_window.sh`): drawing and typed dimensions, most tools, all panels, styles,
   shadows, fog, sections, scenes and their animation, components, opening and saving.
 - By eye, for Materials, Components and Styles: choosing and applying from the library, the color wheel, tinted textures, opacity, both ways of
@@ -31,6 +31,7 @@ SketchUp 8; the lists below say what is missing.
   Entity Info of a circle, turning a group with the crosses of Move, moving tool bars.
 - By eye: export of a PDF; printing, with a program in the place of `lp` that only keeps the file. A box of 2000 mm printed 1 : 20 measures
   100 mm on the page. Nothing was sent to a real printer.
+- By eye: Make Component for an outline on a face: what it suggests, the axes it shows, choosing other ones. The component without replacing the selection only by tests.
 - By eye: the Instructor following the tool in hand. Its texts were compared with the code, not each tried by hand.
 - By eye: the pages of Preferences, a copy made by itself and offered after the program was ended by force, crosshairs, large buttons. Only by tests: backups, drawing lines by dragging or clicking only, Push/Pull of the selected face. Not tried: another program for pictures, exchange of shortcuts, putting the workspace back.
 - By eye: Follow Me ending on an edge and around a corner, with what it shows before; guides from Tape Measure and Protractor as far as the horizon, their dashes from near and from below; a section plane.

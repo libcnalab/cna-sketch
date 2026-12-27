@@ -155,6 +155,8 @@ namespace sketch
         void positionTexture(commands::Side side);
         /// The side of a face of the open group that a pixel shows.
         [[nodiscard]] std::optional<commands::Side> sideAt(Vec2 pixel);
+        /// Axes to be seen for the time being, as those of a component that is about to be made.
+        std::optional<Transform> shownAxes;
         /// How the user likes to work, whatever the model.
         struct Habits
         {

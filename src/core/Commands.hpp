@@ -26,6 +26,22 @@ namespace sketch::commands
     /// What is to stick to faces gets its axes from the face on which the selection lies, if there is one, and sticks to it.
     Id makeInstance(Document& document, Definition::Kind kind, const std::string& name = {}, const std::string& description = {}, bool facesCamera = false,
                     Definition::Glue glue = Definition::Glue::None, bool cutsOpening = false, bool shadowsFaceSun = true);
+    /// What a new component is to be like.
+    struct NewComponent
+    {
+        std::string name, description;
+        bool facesCamera = false, shadowsFaceSun = true;
+        Definition::Glue glue = Definition::Glue::None;
+        bool cutsOpening = false;
+        std::optional<Transform> axes = {}; ///< of its own, in the model; otherwise where axesOfNew() puts them
+        bool replaces = true;               ///< it takes the place of the selection; otherwise that stays and there is only the component
+    };
+    /// What suits the selection: an outline within a face opens it, and what belongs to other faces, too, is not taken away.
+    [[nodiscard]] NewComponent suggestComponent(const Document& document);
+    /// Where its axes will be, in the model.
+    [[nodiscard]] Transform axesOfNew(const Document& document, const NewComponent& wanted);
+    /// Returns the instance, which is then selected, or NONE if nothing was replaced.
+    Id makeComponent(Document& document, const NewComponent& wanted);
     /// Which faces a component sticks to, and whether it opens them. Its instances that lie on one stick to it then.
     void setGluing(Document& document, Definition::Glue glue, bool cutsOpening, Id definition);
     /// Whether something selected sticks to a face, or could stick to the one it lies on.

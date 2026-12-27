@@ -122,8 +122,20 @@ namespace sketch
 
     // ---- Axes --------------------------------------------------------------------------------------
 
+    void drawAxes(Overlay& overlay, const Transform& axes, double size)
+    {
+        const std::array<std::pair<Vec3, Color>, 3> all{{{axes.x, colors::RED}, {axes.y, colors::GREEN}, {axes.z, colors::BLUE}}};
+        for (const auto& [direction, color] : all)
+        {
+            overlay.lines.push_back({axes.t, axes.t + direction * size, color, 3, false});
+            overlay.lines.push_back({axes.t, axes.t - direction * (size * 0.5), color, 1, true});
+        }
+    }
+
     Transform AxesTool::present() const
     {
+        if (from_)
+            return *from_;
         if (instance_ == NONE || !editor_.document.activeContent().instances.has(instance_))
             return editor_.axes();
         return rigid(editor_.document.activeTransform() * editor_.document.activeContent().instances[instance_].at);
@@ -197,6 +209,13 @@ namespace sketch
     {
         const Id instance = instance_;
         cancel();
+        if (done_)
+        {
+            const auto done = std::move(done_);
+            editor_.use(ToolKind::Select);
+            done(axes);
+            return;
+        }
         commands::setAxes(editor_.document, axes, instance);
         editor_.use(ToolKind::Select);
     }
@@ -215,7 +234,10 @@ namespace sketch
     {
         if (pressed && key == Key::Escape && !isBusy() && !lock_)
         {
+            const auto done = std::move(done_);
             editor_.use(ToolKind::Select);
+            if (done)
+                done(std::nullopt);
             return true;
         }
         return PointTool::key(key, pressed, modifiers);
@@ -238,12 +260,6 @@ namespace sketch
         PointTool::draw(overlay);
         if (!hasSnap_)
             return;
-        const double size = 90 * editor_.projection().pixelSize(shown_.t);
-        const std::array<std::pair<Vec3, Color>, 3> all{{{shown_.x, colors::RED}, {shown_.y, colors::GREEN}, {shown_.z, colors::BLUE}}};
-        for (const auto& [direction, color] : all)
-        {
-            overlay.lines.push_back({shown_.t, shown_.t + direction * size, color, 3, false});
-            overlay.lines.push_back({shown_.t, shown_.t - direction * (size * 0.5), color, 1, true});
-        }
+        drawAxes(overlay, shown_, 90 * editor_.projection().pixelSize(shown_.t));
     }
 }

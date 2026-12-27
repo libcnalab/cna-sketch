@@ -174,74 +174,147 @@ namespace sketch::commands
         }
     }
 
+    namespace
+    {
+        struct Placed
+        {
+            Transform frame; ///< in the open group
+            Id host = NONE;  ///< the face to which it sticks
+        };
+        /// Where the axes of the selection go when it becomes a group or component.
+        Placed placeOfNew(const Document& document, const NewComponent& wanted)
+        {
+            const Selection& selection = document.selection();
+            const Mesh& mesh = document.activeContent().mesh;
+            Placed placed;
+            if (wanted.glue != Definition::Glue::None)
+            {
+                placed.host = faceBehind(mesh, selection);
+                if (placed.host != NONE && !sticksTo(wanted.glue, document.activeTransform().normal(mesh.faces[placed.host].plane.normal)))
+                    placed.host = NONE;
+            }
+            if (wanted.axes)
+            {
+                placed.frame = rigid(document.activeTransform().inverse() * *wanted.axes);
+                // Only what has its red and green axes on the face sticks to it.
+                if (placed.host != NONE)
+                    if (const Plane& plane = mesh.faces[placed.host].plane; !plane.contains(placed.frame.t) || dot(plane.normal, placed.frame.z) < 1 - 1e-9)
+                        placed.host = NONE;
+                return placed;
+            }
+            const Box box = boundsOf(document, selection);
+            if (placed.host != NONE)
+            {
+                const Plane plane = mesh.faces[placed.host].plane;
+                placed.frame = frameOn(plane.project(box.center()), plane.normal);
+                const Box on = boundsOf(document, selection, placed.frame);
+                placed.frame.t = placed.frame.point({on.low.x, on.low.y, 0});
+                return placed;
+            }
+            // The origin is the corner that is nearest to the axes' beginning, below, as things stand on the ground.
+            // It lies along the axes of the model.
+            Transform turn = document.path().empty() && !wanted.facesCamera ? document.model().axes : Transform{};
+            turn.t = {};
+            placed.frame = wanted.facesCamera ? Transform::translation({box.center().x, box.center().y, box.low.z}) : turn * Transform::translation(boundsOf(document, selection, turn).low);
+            if (wanted.glue != Definition::Glue::None)
+                placed.frame = placed.frame * standing(wanted.glue);
+            return placed;
+        }
+
+        Id make(Document& document, Definition::Kind kind, const NewComponent& wanted)
+        {
+            const Selection selection = document.selection();
+            if (selection.empty() || boundsOf(document, selection).isEmpty())
+                return NONE;
+            Id made = NONE;
+            run(document, kind == Definition::Kind::Group ? "Make Group" : "Make Component", [&] {
+                Definition& d = document.active();
+                Definition content;
+                content.kind = kind;
+                content.name = kind == Definition::Kind::Group ? "Group" : document.model().freeDefinitionName(wanted.name.empty() ? "Component" : wanted.name);
+                content.description = wanted.description;
+                content.glue = wanted.glue;
+                content.cutsOpening = wanted.cutsOpening && wanted.glue != Definition::Glue::None;
+                content.facesCamera = wanted.facesCamera && wanted.glue == Definition::Glue::None;
+                content.shadowsFaceSun = wanted.shadowsFaceSun;
+                addTo(content, d, selection);
+                const auto [frame, host] = placeOfNew(document, wanted);
+                moveContent(content, frame.inverse());
+                if (!wanted.replaces)
+                {
+                    document.change().definitions.add(std::make_shared<const Definition>(std::move(content)));
+                    return;
+                }
+                for (const Entity& e : selection)
+                    switch (e.kind)
+                    {
+                    case Entity::Kind::Instance: d.instances.remove(e.id); break;
+                    case Entity::Kind::Guide: d.guides.remove(e.id); break;
+                    case Entity::Kind::Note: d.notes.remove(e.id); break;
+                    case Entity::Kind::Dimension: d.dimensions.remove(e.id); break;
+                    case Entity::Kind::Section: d.sections.remove(e.id); break;
+                    case Entity::Kind::Face: d.mesh.removeFace(e.id); break;
+                    case Entity::Kind::Edge: break;
+                    }
+                if (host != NONE && content.cutsOpening)
+                    closeHoles(d.mesh, host, selection);
+                for (const Entity& e : selection) // an edge stays where a face outside still needs it
+                    if (e.kind == Entity::Kind::Edge && d.mesh.edges.has(e.id) && d.mesh.edges[e.id].faces.empty())
+                        d.mesh.removeEdge(e.id);
+                Instance instance;
+                instance.definition = document.change().definitions.add(std::make_shared<const Definition>(std::move(content)));
+                instance.at = frame;
+                instance.glued = host != NONE;
+                instance.layer = document.model().activeLayer;
+                made = document.active().instances.add(instance);
+                document.select({{Entity::Kind::Instance, made}});
+            });
+            return made;
+        }
+    }
+
     Id makeInstance(Document& document, Definition::Kind kind, const std::string& name, const std::string& description, bool facesCamera, Definition::Glue glue, bool cutsOpening, bool shadowsFaceSun)
     {
-        const Selection selection = document.selection();
-        if (selection.empty())
-            return NONE;
-        const Box box = boundsOf(document, selection);
-        if (box.isEmpty())
-            return NONE;
-        Id made = NONE;
-        run(document, kind == Definition::Kind::Group ? "Make Group" : "Make Component", [&] {
-            Definition& d = document.active();
-            Definition content;
-            content.kind = kind;
-            content.name = kind == Definition::Kind::Group ? "Group" : document.model().freeDefinitionName(name.empty() ? "Component" : name);
-            content.description = description;
-            content.facesCamera = facesCamera;
-            content.shadowsFaceSun = shadowsFaceSun;
-            content.glue = glue;
-            content.cutsOpening = cutsOpening && glue != Definition::Glue::None;
-            addTo(content, d, selection);
-            // Its origin is the corner that is nearest to the axes' beginning, below, as things stand on the ground.
-            // It lies along the axes of the model.
-            Transform turn = document.path().empty() && !facesCamera ? document.model().axes : Transform{};
-            turn.t = {};
-            Transform frame = facesCamera ? Transform::translation({box.center().x, box.center().y, box.low.z}) : turn * Transform::translation(boundsOf(document, selection, turn).low);
-            Id host = NONE;
-            if (glue != Definition::Glue::None)
-            {
-                host = faceBehind(d.mesh, selection);
-                if (host != NONE && !sticksTo(glue, document.activeTransform().normal(d.mesh.faces[host].plane.normal)))
-                    host = NONE;
-                if (host != NONE)
-                {
-                    const Plane plane = d.mesh.faces[host].plane;
-                    frame = frameOn(plane.project(box.center()), plane.normal);
-                    const Box on = boundsOf(document, selection, frame);
-                    frame.t = frame.point({on.low.x, on.low.y, 0});
-                }
-                else
-                    frame = frame * standing(glue);
-            }
-            moveContent(content, frame.inverse());
-            for (const Entity& e : selection)
-                switch (e.kind)
-                {
-                case Entity::Kind::Instance: d.instances.remove(e.id); break;
-                case Entity::Kind::Guide: d.guides.remove(e.id); break;
-                case Entity::Kind::Note: d.notes.remove(e.id); break;
-                case Entity::Kind::Dimension: d.dimensions.remove(e.id); break;
-                case Entity::Kind::Section: d.sections.remove(e.id); break;
-                case Entity::Kind::Face: d.mesh.removeFace(e.id); break;
-                case Entity::Kind::Edge: break;
-                }
-            if (host != NONE && content.cutsOpening)
-                closeHoles(d.mesh, host, selection);
-            for (const Entity& e : selection) // an edge stays where a face outside still needs it
-                if (e.kind == Entity::Kind::Edge && d.mesh.edges.has(e.id) && d.mesh.edges[e.id].faces.empty())
-                    d.mesh.removeEdge(e.id);
-            Instance instance;
-            instance.definition = document.change().definitions.add(std::make_shared<const Definition>(std::move(content)));
-            instance.at = frame;
-            instance.glued = host != NONE;
-            instance.layer = document.model().activeLayer;
-            made = document.active().instances.add(instance);
-            document.select({{Entity::Kind::Instance, made}});
-        });
-        return made;
+        return make(document, kind, {.name = name, .description = description, .facesCamera = facesCamera, .shadowsFaceSun = shadowsFaceSun, .glue = glue, .cutsOpening = cutsOpening});
     }
+
+    NewComponent suggestComponent(const Document& document)
+    {
+        NewComponent wanted;
+        wanted.name = document.model().freeDefinitionName("Component");
+        const Selection& selection = document.selection();
+        const Mesh& mesh = document.activeContent().mesh;
+        std::set<Id> edges, corners;
+        for (const Entity& e : selection)
+            if (e.kind == Entity::Kind::Edge)
+                edges.insert(e.id);
+            else if (e.kind == Entity::Kind::Face)
+                std::ranges::for_each(mesh.faceEdges(e.id), [&](Id edge) { edges.insert(edge); });
+        for (const Id e : edges)
+            corners.insert({mesh.edges[e].a, mesh.edges[e].b});
+        if (const Id host = faceBehind(mesh, selection); host != NONE)
+        {
+            const auto border = mesh.loopEdges(mesh.faces[host].outer);
+            if (std::ranges::none_of(border, [&](Id e) { return edges.contains(e); }))
+            {
+                wanted.glue = Definition::Glue::Any;
+                wanted.cutsOpening = true;
+                return wanted;
+            }
+        }
+        for (const Id e : mesh.edges.ids())
+            if (!edges.contains(e) && (corners.contains(mesh.edges[e].a) || corners.contains(mesh.edges[e].b)))
+                wanted.replaces = false;
+        for (const Id e : edges)
+            for (const Id f : mesh.edges[e].faces)
+                if (!selection.contains({Entity::Kind::Face, f}))
+                    wanted.replaces = false;
+        return wanted;
+    }
+
+    Transform axesOfNew(const Document& document, const NewComponent& wanted) { return rigid(document.activeTransform() * placeOfNew(document, wanted).frame); }
+
+    Id makeComponent(Document& document, const NewComponent& wanted) { return make(document, Definition::Kind::Component, wanted); }
 
     void setGluing(Document& document, Definition::Glue glue, bool cutsOpening, Id definition)
     {

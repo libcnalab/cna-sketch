@@ -819,45 +819,101 @@ namespace sketch::app
         editor_.tool().cancel();
         if (editor_.document.selection().empty())
             return;
-        auto name = std::make_shared<TextField>("Component"), description = std::make_shared<TextField>();
+        makeComponent(commands::suggestComponent(editor_.document));
+    }
+
+    void MainWindow::makeComponent(commands::NewComponent wanted)
+    {
+        const auto check = [](const char* text, bool value) {
+            auto box = std::make_shared<CheckBox>(text);
+            box->setMinWidth(Region::USE_PREF_SIZE);
+            box->setSelected(value);
+            return box;
+        };
+        auto name = std::make_shared<TextField>(wanted.name), description = std::make_shared<TextField>(wanted.description);
         name->setPrefColumnCount(24);
-        auto faces = std::make_shared<CheckBox>("Always face the camera");
-        faces->setMinWidth(Region::USE_PREF_SIZE);
-        auto shadows = std::make_shared<CheckBox>("Its shadow faces the sun");
-        shadows->setMinWidth(Region::USE_PREF_SIZE);
-        shadows->setDisable(true);
-        faces->setOnAction([shadows, all = faces.get()] {
-            shadows->setSelected(all->isSelected());
-            shadows->setDisable(!all->isSelected());
-        });
         auto glue = std::make_shared<ComboBox<std::string>>();
         for (const auto& one : GLUE_NAMES)
             glue->getItems().add(one);
-        glue->getSelectionModel()->select(0);
-        auto cuts = std::make_shared<CheckBox>("Cut an opening into the face");
-        cuts->setMinWidth(Region::USE_PREF_SIZE);
-        cuts->setDisable(true);
-        glue->setOnAction([faces, shadows, cuts, all = glue.get()] {
-            const bool glues = all->getSelectionModel()->getSelectedIndex() > 0;
+        glue->getSelectionModel()->select(static_cast<int>(wanted.glue));
+        auto cuts = check("Cut an opening into the face", wanted.cutsOpening), faces = check("Always face the camera", wanted.facesCamera);
+        auto shadows = check("Its shadow faces the sun", wanted.facesCamera && wanted.shadowsFaceSun), replaces = check("Put it in the place of what is selected", wanted.replaces);
+        const auto read = [=, axes = wanted.axes] {
+            commands::NewComponent now;
+            now.name = name->getText();
+            now.description = description->getText();
+            now.glue = static_cast<Definition::Glue>(std::max(0, glue->getSelectionModel()->getSelectedIndex()));
+            now.cutsOpening = cuts->isSelected();
+            now.facesCamera = now.glue == Definition::Glue::None && faces->isSelected();
+            now.shadowsFaceSun = !faces->isSelected() || shadows->isSelected();
+            now.replaces = replaces->isSelected();
+            now.axes = axes;
+            return now;
+        };
+        const auto show = [this, read, cuts, faces, shadows, glue] {
+            const bool glues = glue->getSelectionModel()->getSelectedIndex() > 0;
             cuts->setDisable(!glues);
             faces->setDisable(glues);
             shadows->setDisable(glues || !faces->isSelected());
+            editor_.shownAxes = commands::axesOfNew(editor_.document, read());
+            editor_.changed();
+        };
+        show();
+        faces->setOnAction([shadows, show, all = faces.get()] {
+            shadows->setSelected(all->isSelected());
+            show();
         });
-        auto box = std::make_shared<VBox>(6);
-        box->getChildren().addAll(std::make_shared<Label>("Name"), name, std::make_shared<Label>("Description"), description, std::make_shared<Label>("Glue to"), glue, cuts, faces, shadows);
+        glue->setOnAction([show] { show(); });
+
         Alert alert(Alert::AlertType::NONE, "", ButtonType::OK, ButtonType::CANCEL);
+        bool places = false;
+        auto axes = std::make_shared<Button>("Set Axes...");
+        axes->setMinWidth(Region::USE_PREF_SIZE);
+        axes->setOnAction([&alert, &places] {
+            places = true;
+            alert.setResult(ButtonType::CANCEL);
+            alert.close();
+        });
+        auto alignment = std::make_shared<HBox>(8);
+        alignment->getChildren().addAll(glue, axes);
+        auto box = std::make_shared<VBox>(6);
+        box->getChildren().addAll(std::make_shared<Label>("Name"), name, std::make_shared<Label>("Description"), description, std::make_shared<Label>("Glue to"), alignment, cuts, faces, shadows, std::make_shared<Separator>(), replaces);
         alert.initOwner(&stage_);
         alert.setTitle("Make Component");
+        // Beside the model rather than over it: its axes are shown there.
+        alert.setX(stage_.getX() + std::max(0.0, stage_.getWidth() - 390));
+        alert.setY(stage_.getY() + 90);
         alert.setHeaderText("");
         alert.setGraphic(nullptr);
         alert.getDialogPane()->setContent(box);
-        application::Platform::runLater([name] { name->requestFocus(); });
-        if (alert.showAndWait() == ButtonType::OK)
-        {
-            const auto to = static_cast<Definition::Glue>(std::max(0, glue->getSelectionModel()->getSelectedIndex()));
-            (void)commands::makeInstance(editor_.document, Definition::Kind::Component, name->getText(), description->getText(), to == Definition::Glue::None && faces->isSelected(), to, cuts->isSelected(), !faces->isSelected() || shadows->isSelected());
-        }
+        application::Platform::runLater([name] {
+            name->requestFocus();
+            name->selectAll();
+        });
+        const bool agreed = alert.showAndWait() == ButtonType::OK && !places;
+        faces->setOnAction({}); // they hold one another
+        glue->setOnAction({});
+        const Transform shown = editor_.shownAxes.value_or(Transform{});
+        editor_.shownAxes.reset();
         viewport_->requestFocus();
+        if (places)
+            editor_.use(std::make_unique<AxesTool>(editor_, shown, [this, now = read()](const std::optional<Transform>& at) {
+                            application::Platform::runLater([this, now, at]() mutable {
+                                if (editor_.document.selection().empty())
+                                    return;
+                                now.axes = at ? at : now.axes;
+                                makeComponent(std::move(now));
+                            });
+                        }),
+                        ToolKind::Axes);
+        else if (agreed)
+        {
+            const commands::NewComponent now = read();
+            (void)commands::makeComponent(editor_.document, now);
+            if (!now.replaces)
+                showStatus("The component is in the window Components, under In Model.");
+        }
+        editor_.changed();
     }
 
     void MainWindow::showArea(const std::string& of, double area)

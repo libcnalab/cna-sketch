@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "tools/SolidTools.hpp"
 #include "Hand.hpp"
 #include "core/Edit.hpp"
 #include "core/File.hpp"
@@ -84,6 +85,79 @@ TEST(Commands, ComponentsShareWhatGroupsDoNot)
         EXPECT_NE(definitionOf(first), definitionOf(second));
         EXPECT_EQ(document.model().definition(definitionOf(second)).name, "Block#1");
     }
+}
+
+TEST(Commands, SuggestsWhatANewComponentIsLike)
+{
+    Hand hand;
+    hand.box(100, 100, 50);
+    Document& document = hand.editor.document;
+    hand.editor.selectAll();
+    EXPECT_TRUE(commands::suggestComponent(document).replaces);
+    EXPECT_EQ(commands::suggestComponent(document).glue, Definition::Glue::None);
+
+    // The top of a box belongs to its sides, too: they keep it, and there is a component besides.
+    const Mesh& mesh = document.activeContent().mesh;
+    Selection top;
+    for (const Id f : mesh.faces.ids())
+        if (dot(mesh.faces[f].plane.normal, Z_AXIS) > 0.999)
+            top.insert({Entity::Kind::Face, f});
+    ASSERT_EQ(top.size(), 1U);
+    document.select(top);
+    commands::NewComponent wanted = commands::suggestComponent(document);
+    EXPECT_FALSE(wanted.replaces);
+    const std::size_t before = document.model().definitions.size(), faces = mesh.faces.size();
+    EXPECT_EQ(commands::makeComponent(document, wanted), NONE);
+    EXPECT_EQ(document.model().definitions.size(), before + 1);
+    EXPECT_EQ(document.activeContent().mesh.faces.size(), faces);
+    EXPECT_EQ(document.activeContent().instances.size(), 0U);
+    document.undo();
+    EXPECT_EQ(document.model().definitions.size(), before);
+
+    // What lies within it opens it.
+    hand.use(ToolKind::Rectangle);
+    hand.click({20, 20, 50});
+    hand.click({70, 60, 50});
+    Selection inner;
+    for (const Id f : document.activeContent().mesh.faces.ids())
+        if (const Box b = document.activeContent().mesh.faceBounds(f); std::abs(b.size().x - 50) < 1e-6 && b.size().z < 1e-6)
+            inner.insert({Entity::Kind::Face, f});
+    ASSERT_EQ(inner.size(), 1U);
+    document.select(inner);
+    wanted = commands::suggestComponent(document);
+    EXPECT_TRUE(wanted.replaces);
+    EXPECT_TRUE(wanted.cutsOpening);
+    EXPECT_EQ(wanted.glue, Definition::Glue::Any);
+}
+
+TEST(Commands, AComponentWithAxesOfItsOwn)
+{
+    Hand hand;
+    hand.box(100, 100, 50);
+    Document& document = hand.editor.document;
+    hand.editor.selectAll();
+    commands::NewComponent wanted = commands::suggestComponent(document);
+    EXPECT_LT(distance(commands::axesOfNew(document, wanted).t, {0, 0, 0}), 1e-9);
+    // The tool only tells where they are to go.
+    std::optional<Transform> at;
+    hand.editor.use(std::make_unique<AxesTool>(hand.editor, commands::axesOfNew(document, wanted), [&](const std::optional<Transform>& t) { at = t; }), ToolKind::Axes);
+    hand.click({100, 100, 50});
+    hand.click({0, 100, 50});
+    hand.click({0, 0, 50});
+    ASSERT_TRUE(at.has_value());
+    EXPECT_TRUE(document.model().axes == Transform{});
+    EXPECT_EQ(hand.editor.toolKind(), ToolKind::Select);
+    ASSERT_FALSE(document.selection().empty());
+    wanted.axes = at;
+    const Id made = commands::makeComponent(document, wanted);
+    ASSERT_NE(made, NONE);
+    const Instance& instance = document.activeContent().instances[made];
+    EXPECT_LT(distance(instance.at.t, {100, 100, 50}), 1e-9);
+    EXPECT_LT(distance(instance.at.x, -X_AXIS), 1e-9);
+    const Box box = document.model().bounds(instance.definition);
+    EXPECT_LT(distance(box.low, {0, 0, -50}), 1e-6);
+    EXPECT_LT(distance(box.high, {100, 100, 0}), 1e-6);
+    EXPECT_TRUE(document.model().definition(instance.definition).mesh.problems().empty());
 }
 
 TEST(Commands, CopyAndPasteIntoAnotherModel)

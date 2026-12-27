@@ -31,12 +31,17 @@ namespace sketch
         Vec2 pixel_;
     };
 
+    /// Three short axes at a place, whatever is in front of it.
+    void drawAxes(Overlay& overlay, const Transform& axes, double size);
+
     /// Puts the axes elsewhere: a click for their origin, one for red and one for green. In an open group they are the group's.
     class AxesTool final : public PointTool
     {
     public:
         /// @param instance a group or component of the open one, whose axes are meant
         explicit AxesTool(Editor& editor, Id instance = NONE) : PointTool(editor), instance_(instance) {}
+        /// Changes nothing, but tells where the axes would be; none if the user does not want to.
+        AxesTool(Editor& editor, const Transform& from, std::function<void(std::optional<Transform>)> done) : PointTool(editor), from_(from), done_(std::move(done)) {}
         bool key(Key key, bool pressed, Modifiers modifiers) override;
         void cancel() override;
         void multiClick(Vec2 pixel, int clicks, Modifiers modifiers) override;
@@ -57,7 +62,9 @@ namespace sketch
         void take(Vec3 point);
         [[nodiscard]] Transform preview(Vec3 point) const;
         void finish(const Transform& axes);
-        Id instance_;
+        Id instance_ = NONE;
+        std::optional<Transform> from_;
+        std::function<void(std::optional<Transform>)> done_;
         std::optional<Vec3> origin_, red_;
         Transform shown_;
     };

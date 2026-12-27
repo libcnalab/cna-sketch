@@ -101,6 +101,7 @@ namespace sketch::app
         void changeStyle(const std::string& name, const std::function<void(Style&)>& change);
 
         void makeComponent();
+        void makeComponent(commands::NewComponent wanted);
         void hide();
         void unhideLast();
         void unlockAll();
