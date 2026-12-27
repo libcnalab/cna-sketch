@@ -32,6 +32,13 @@ namespace sketch::app
 {
     namespace
     {
+        /// For comparing names whatever their case.
+        std::string small(std::string text)
+        {
+            for (char& c : text)
+                c = c >= 'A' && c <= 'Z' ? static_cast<char>(c | 0x20) : c;
+            return text;
+        }
         /// A small picture of a material.
         std::shared_ptr<Node> swatch(const Material& material, const Bytes* picture, double size)
         {
@@ -278,18 +285,21 @@ namespace sketch::app
             std::shared_ptr<Node> build() override
             {
                 auto box = column();
-                box->getChildren().add(line({button("Add Layer", [this] { run([&] { commands::addLayer(document()); }); }), check("Color by layer", model().style.colorByLayer, [this](bool on) {
-                                                 own([&] { document().adjust([on](Model& m) { m.style.colorByLayer = on; }, true); });
-                                             }),
-                                             button("Purge", [this] {
-                                                 run([&] {
-                                                     document().begin("Purge Layers");
-                                                     const int gone = document().change().purge(false, false, true);
-                                                     if (gone > 0)
-                                                         document().commit();
-                                                     else
-                                                         document().abort();
-                                                     context_.editor.tell(gone == 0 ? "Something is on every layer." : gone == 1 ? "One empty layer was removed." : std::to_string(gone) + " empty layers were removed.");
+                if (!model().layers.has(chosen_) || chosen_ == 0)
+                    chosen_ = NONE;
+                rows_.clear();
+                remove_ = tool(Icon::Remove, "Delete the chosen layer", [this] { application::Platform::runLater([this] { askRemove(chosen_); }); }, chosen_ != NONE);
+                auto space = std::make_shared<Region>();
+                HBox::setHgrow(space, Priority::ALWAYS);
+                box->getChildren().add(line({tool(Icon::Add, "Add a layer", [this] { run([&] { chosen_ = commands::addLayer(document()); }); }), remove_, space, menuButton(Icon::Details, "Details", [this](ContextMenu& menu) {
+                                                 add(menu, "Purge", [this] { purge(); });
+                                                 addCheck(menu, "Color by Layer", model().style.colorByLayer, [this] {
+                                                     run([&] { document().adjust([](Model& m) { m.style.colorByLayer = !m.style.colorByLayer; }, true); });
+                                                 });
+                                                 addCheck(menu, "Sort by Name", sorted_, [this] {
+                                                     sorted_ = !sorted_;
+                                                     settings::set("layer order", sorted_ ? "name" : "age");
+                                                     rebuildLater();
                                                  });
                                              })}));
                 auto group = std::make_shared<ToggleGroup>();
@@ -303,12 +313,15 @@ namespace sketch::app
                 auto names = head("Name", 60);
                 names->setMaxWidth(1e6);
                 HBox::setHgrow(names, Priority::ALWAYS);
-                box->getChildren().add(line({head("Draw", 32), head("Visible", 40), names, head("Color", 56), head("", 58)}));
-                for (const Id l : model().layers.ids())
+                box->getChildren().add(line({head("", 24), names, head("Visible", 44), head("Color", 56)}));
+                std::vector<Id> order = model().layers.ids().list();
+                if (sorted_) // the first one stays the first
+                    std::ranges::stable_sort(order.begin() + 1, order.end(), {}, [&](Id l) { return small(model().layers[l].name); });
+                for (const Id l : order)
                 {
                     const Layer layer = model().layers[l];
                     auto active = std::make_shared<RadioButton>();
-                    active->setMinWidth(32);
+                    active->setMinWidth(24);
                     active->setToggleGroup(group);
                     active->setSelected(l == model().activeLayer);
                     active->setTooltip(std::make_shared<Tooltip>("Draw on this layer"));
@@ -317,17 +330,24 @@ namespace sketch::app
                     HBox::setHgrow(name, Priority::ALWAYS);
                     name->setMinWidth(60);
                     auto visible = check("", layer.visible, [this, l](bool on) { edit(l, [&](Layer& to) { to.visible = on; }); });
-                    visible->setMinWidth(40);
+                    visible->setMinWidth(44);
                     visible->setDisable(l == model().activeLayer);
                     auto shade = color(layer.color, [this, l](Color c) { edit(l, [&](Layer& to) { to.color = c; }); });
                     std::static_pointer_cast<Region>(shade)->setPrefWidth(56);
                     std::static_pointer_cast<Region>(shade)->setMinWidth(56);
                     shade->setStyle("-fx-color-label-visible: false;");
-                    auto remove = button("Delete", [this, l] { application::Platform::runLater([this, l] { askRemove(l); }); });
-                    remove->setDisable(l == 0);
-                    box->getChildren().add(line({active, visible, name, shade, remove}));
+                    name->focusedProperty().addListener([this, l](const auto&, const bool&, const bool& on) {
+                        if (on)
+                            choose(l);
+                    });
+                    auto entry = line({active, name, visible, shade});
+                    entry->setPickOnBounds(true);
+                    entry->addEventFilter(MouseEvent::MOUSE_PRESSED, [this, l](MouseEvent&) { choose(l); });
+                    rows_.emplace_back(l, entry);
+                    box->getChildren().add(entry);
                 }
-                return box;
+                mark();
+                return scrolled("layers", box);
             }
 
         private:
@@ -339,6 +359,30 @@ namespace sketch::app
                     Layer to = model().layers[layer];
                     change(to);
                     commands::changeLayer(document(), layer, to);
+                });
+            }
+            /// The one that "Delete" is for. Nothing is built anew, for the user may be about to write its name.
+            void choose(Id layer)
+            {
+                chosen_ = layer == 0 ? NONE : layer;
+                remove_->setDisable(chosen_ == NONE);
+                mark();
+            }
+            void mark()
+            {
+                for (const auto& [layer, entry] : rows_)
+                    entry->setStyle(layer == chosen_ ? "-fx-background-color: #dce8fa;" : "");
+            }
+            void purge()
+            {
+                run([&] {
+                    document().begin("Purge Layers");
+                    const int gone = document().change().purge(false, false, true);
+                    if (gone > 0)
+                        document().commit();
+                    else
+                        document().abort();
+                    context_.editor.tell(gone == 0 ? "Something is on every layer." : gone == 1 ? "One empty layer was removed." : std::to_string(gone) + " empty layers were removed.");
                 });
             }
             void askRemove(Id layer)
@@ -359,6 +403,10 @@ namespace sketch::app
                 if (answer == keep || answer == drop)
                     run([&] { commands::removeLayer(document(), layer, answer == drop); });
             }
+            Id chosen_ = NONE;
+            std::shared_ptr<Button> remove_;
+            std::vector<std::pair<Id, std::shared_ptr<Node>>> rows_;
+            bool sorted_ = settings::get("layer order", "age") == "name";
         };
 
         // ---- Outliner ------------------------------------------------------------------------------
@@ -441,12 +489,6 @@ namespace sketch::app
             {
                 const auto name = context_.file().stem().u8string();
                 return name.empty() ? "Untitled" : std::string(name.begin(), name.end());
-            }
-            static std::string small(std::string text)
-            {
-                for (char& c : text)
-                    c = c >= 'A' && c <= 'Z' ? static_cast<char>(c | 0x20) : c;
-                return text;
             }
             bool fill(TreeItem<std::string>& parent, Id definition, const std::vector<Id>& path, int depth, std::shared_ptr<TreeItem<std::string>>& selected)
             {

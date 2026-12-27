@@ -34,6 +34,7 @@ SketchUp 8; the lists below say what is missing.
 - A user who tries everything in no order (`tests/RandomTests.cpp`): after each step the meshes are sound, at the end the model is read as it was saved and everything can be undone. `SKETCH_RANDOM="first,count,steps"` tries other
   seeds; more than 2000 of them have been tried. What takes longer than two seconds is told then: that happens after Add Detail was used several times over.
 - By eye: Scenes with its row of icons, going to a scene with a double-click, three of the four ways of listing and the menu; the Outliner with its icons. Not tried: Large Pictures, hiding the details, Update the Picture, Sort by Name, a group in the Outliner.
+- By eye: Layers: adding, choosing and deleting an empty one, the menu. Not tried: Sort by Name, Purge.
 - By eye: the grips of Scale, of which those behind the model are hidden.
 - By eye: Move takes a corner of a box by itself, an edge, and a circle at its quarter. Only by tests: the end and the middle of an arc. Not tried: the corners of a polygon.
 - Speed is measured with `tools/measure_speed.cpp` (target `measure_speed`). With 19600 loose boxes in one mesh a line takes 0.16 s, each movement of Push/Pull 0.06 s; drawing the view is not measured.
