@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <format>
@@ -16,6 +17,7 @@
 #include "core/Image.hpp"
 #include "core/Openings.hpp"
 #include "core/Smooth.hpp"
+#include "core/Xml.hpp"
 
 namespace sketch::exports
 {
@@ -579,8 +581,199 @@ namespace sketch::exports
             std::map<std::pair<Id, bool>, int> materials_;
             std::map<std::tuple<Id, Id, std::array<double, 12>>, int> meshes_;
         };
+
+        // ---- COLLADA -----------------------------------------------------------------------------------
+
+        class ColladaWriter
+        {
+        public:
+            ColladaWriter(const Model& model, const ColladaOptions& options) : model_(model), options_(options), textures_(model) {}
+
+            std::vector<File> write(const std::string& name)
+            {
+                const std::string title = model_.title.empty() ? name : model_.title, beside = plain(name, "model");
+                const std::string scene = content(Model::ROOT, NONE, 0);
+                std::string images, effects, materials;
+                for (const auto& [id, count] : materials_)
+                {
+                    const bool isInk = id == INK;
+                    const Material one = isInk ? Material{"Edges", model_.style.edge, "", 1000, 1000} : model_.materials[id];
+                    const auto sheet = textures_.of(id); // edges have none
+                    const std::string n = std::to_string(count);
+                    std::string paint = "<color>" + part(one.color.r) + " " + part(one.color.g) + " " + part(one.color.b) + " 1</color>", samplers, clear = "<color>1 1 1 1</color>";
+                    if (sheet)
+                    {
+                        const std::string image = "image" + std::to_string(*sheet + 1);
+                        samplers = "<newparam sid=\"surface\"><surface type=\"2D\"><init_from>" + image + "</init_from></surface></newparam><newparam sid=\"sampler\"><sampler2D><source>surface</source></sampler2D></newparam>";
+                        paint = "<texture texture=\"sampler\" texcoord=\"UV\"/>";
+                        if (textures_.sheets[*sheet].see != Textures::Sheet::See::Solid)
+                            clear = paint;
+                    }
+                    // Both sides are seen; there is no word for it that all programs share.
+                    effects += "<effect id=\"effect" + n + "\"><profile_COMMON>" + samplers + "<technique sid=\"common\"><" + (isInk ? "constant><emission>" : "lambert><diffuse>") + paint + (isInk ? "</emission>" : "</diffuse>") + "<transparent opaque=\"A_ONE\">" + clear +
+                               "</transparent><transparency><float>" + number(one.color.a / 255.0, 4) + "</float></transparency></" + (isInk ? "constant" : "lambert") + "></technique><extra><technique profile=\"GOOGLEEARTH\"><double_sided>1</double_sided></technique></extra></profile_COMMON></effect>\n";
+                    materials += "<material id=\"material" + n + "\"" + named(one.name) + "><instance_effect url=\"#effect" + n + "\"/>" + inFull(one.name) + "</material>\n";
+                }
+                std::vector<File> files;
+                files.push_back({name + ".dae", {}});
+                for (std::size_t i = 0; i < textures_.sheets.size(); ++i)
+                {
+                    auto& sheet = textures_.sheets[i];
+                    images += "<image id=\"image" + std::to_string(i + 1) + "\"><init_from>" + beside + "/" + sheet.name + "</init_from></image>\n";
+                    files.push_back({beside + "/" + sheet.name, std::move(sheet.data)});
+                }
+                const auto library = [](const std::string& what, const std::string& all) { return all.empty() ? std::string{} : "<library_" + what + ">\n" + all + "</library_" + what + ">\n"; };
+                const std::string now = std::format("{:%FT%TZ}", std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));
+                files.front().data = bytesOf("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<COLLADA xmlns=\"http://www.collada.org/2005/11/COLLADASchema\" version=\"1.4.1\">\n<asset><contributor><authoring_tool>CNA Sketch</authoring_tool></contributor><created>" + now + "</created><modified>" + now +
+                                             "</modified><unit meter=\"1\" name=\"meter\"/><up_axis>Z_UP</up_axis></asset>\n" + library("images", images) + library("effects", effects) + library("materials", materials) + library("geometries", geometries_) + library("nodes", nodes_) +
+                                             "<library_visual_scenes>\n<visual_scene id=\"scene\"><node id=\"model\"" + named(title) + ">\n" + scene + inFull(title) + "</node></visual_scene>\n</library_visual_scenes>\n<scene><instance_visual_scene url=\"#scene\"/></scene>\n</COLLADA>\n");
+                return files;
+            }
+
+        private:
+            static constexpr double METRE = 1000;
+            static constexpr Id INK = NONE - 1; ///< the material of edges
+
+            static std::string part(std::uint8_t v) { return number(v / 255.0, 4); }
+            /// Names have to be like those in programs: letters, digits, no blanks.
+            static std::string simple(const std::string& name)
+            {
+                const std::string result = plain(name, "_");
+                return (result[0] >= '0' && result[0] <= '9') || result[0] == '-' ? "_" + result : result;
+            }
+            static std::string named(const std::string& name) { return name.empty() ? "" : " name=\"" + simple(name) + "\""; }
+            /// The name as it is, if it cannot be written as one, for whoever knows to read it.
+            static std::string inFull(const std::string& name) { return name.empty() || simple(name) == name ? "" : "<extra><technique profile=\"CNA_SKETCH\"><name>" + Xml::escaped(name) + "</name></technique></extra>"; }
+            /// 0 for what is not painted: it has no material in the file either.
+            int material(Id id) { return !model_.materials.has(id) && id != INK ? 0 : materials_.try_emplace(id, static_cast<int>(materials_.size()) + 1).first->second; }
+
+            /// Numbers every value once, as they come.
+            struct Values
+            {
+                std::map<std::string, int> known;
+                std::string text;
+                std::string of(const std::string& value)
+                {
+                    const auto [at, fresh] = known.try_emplace(value, static_cast<int>(known.size()));
+                    if (fresh)
+                        text += value + " ";
+                    return std::to_string(at->second);
+                }
+            };
+            static std::string source(const std::string& id, const Values& values, const std::vector<std::string>& names)
+            {
+                const std::string count = std::to_string(values.known.size());
+                std::string result = "<source id=\"" + id + "\"><float_array id=\"" + id + "-array\" count=\"" + std::to_string(values.known.size() * names.size()) + "\">" + values.text + "</float_array><technique_common><accessor source=\"#" + id + "-array\" count=\"" + count +
+                                     "\" stride=\"" + std::to_string(names.size()) + "\">";
+                for (const auto& one : names)
+                    result += "<param name=\"" + one + "\" type=\"float\"/>";
+                return result + "</accessor></technique_common></source>\n";
+            }
+
+            /// What a definition itself shows as something to be put into a node, or nothing.
+            std::string shape(Id definition, Id around)
+            {
+                const Definition& d = model_.definition(definition);
+                std::map<int, std::vector<Polygon>> groups;
+                for (Polygon& one : polygonsOf(model_, d, around, options_.triangles, options_.bothSides))
+                    groups[material(one.material)].push_back(std::move(one));
+                const auto lines = options_.edges ? linesOf(model_, d.mesh) : std::vector<std::pair<Vec3, Vec3>>{};
+                if (groups.empty() && lines.empty())
+                    return {};
+                const std::string id = "shape" + std::to_string(++shapes_);
+                Values places, normals, textures;
+                const auto three = [](Vec3 v, int digits) { return number(v.x, digits) + " " + number(v.y, digits) + " " + number(v.z, digits); };
+                std::string pieces, bound;
+                const auto bind = [&](int used) -> std::string {
+                    if (used == 0)
+                        return {};
+                    const std::string called = "material" + std::to_string(used);
+                    bound += "<instance_material symbol=\"" + called + "\" target=\"#" + called + "\"><bind_vertex_input semantic=\"UV\" input_semantic=\"TEXCOORD\" input_set=\"0\"/></instance_material>";
+                    return "material=\"" + called + "\"";
+                };
+                const std::string vertices = "<input semantic=\"VERTEX\" source=\"#" + id + "-vertices\" offset=\"0\"/>";
+                for (const auto& [used, polygons] : groups)
+                {
+                    std::string counts, indices;
+                    for (const Polygon& one : polygons)
+                    {
+                        counts += std::to_string(one.corners.size()) + " ";
+                        for (const Corner& corner : one.corners)
+                            indices += places.of(three(corner.at / METRE, 7)) + " " + normals.of(three(corner.normal, 5)) + " " + textures.of(number(corner.texture.x, 6) + " " + number(corner.texture.y, 6)) + " ";
+                    }
+                    pieces += "<polylist count=\"" + std::to_string(polygons.size()) + "\" " + bind(used) + ">" + vertices + "<input semantic=\"NORMAL\" source=\"#" + id + "-normals\" offset=\"1\"/><input semantic=\"TEXCOORD\" source=\"#" + id + "-uv\" offset=\"2\" set=\"0\"/><vcount>" + counts +
+                              "</vcount><p>" + indices + "</p></polylist>\n";
+                }
+                if (!lines.empty())
+                {
+                    std::string indices;
+                    for (const auto& [a, b] : lines)
+                        indices += places.of(three(a / METRE, 7)) + " " + places.of(three(b / METRE, 7)) + " ";
+                    pieces += "<lines count=\"" + std::to_string(lines.size()) + "\" " + bind(material(INK)) + ">" + vertices + "<p>" + indices + "</p></lines>\n";
+                }
+                geometries_ += "<geometry id=\"" + id + "\"" + named(d.name.empty() ? "Model" : d.name) + "><mesh>\n" + source(id + "-places", places, {"X", "Y", "Z"});
+                if (!groups.empty())
+                    geometries_ += source(id + "-normals", normals, {"X", "Y", "Z"}) + source(id + "-uv", textures, {"S", "T"});
+                geometries_ += "<vertices id=\"" + id + "-vertices\"><input semantic=\"POSITION\" source=\"#" + id + "-places\"/></vertices>\n" + pieces + "</mesh></geometry>\n";
+                if (bound.empty())
+                    return "<instance_geometry url=\"#" + id + "\"/>\n";
+                return "<instance_geometry url=\"#" + id + "\"><bind_material><technique_common>" + bound + "</technique_common></bind_material></instance_geometry>\n";
+            }
+
+            /// What stands in the node of a definition.
+            std::string content(Id definition, Id around, int deep)
+            {
+                const Definition& d = model_.definition(definition);
+                std::string all = shape(definition, around);
+                if (deep >= DEEPEST)
+                    return all;
+                for (const Id i : d.instances.ids())
+                {
+                    const Instance& one = d.instances[i];
+                    if (one.hidden || !model_.isLayerVisible(one.layer))
+                        continue;
+                    const Definition& what = model_.definition(one.definition);
+                    const std::string inside = use(one.definition, one.material != NONE ? one.material : around, deep + 1);
+                    if (inside.empty())
+                        continue;
+                    const Transform& t = one.at;
+                    std::string matrix;
+                    for (const auto& [x, y, z, o] : {std::tuple{t.x.x, t.y.x, t.z.x, t.t.x}, {t.x.y, t.y.y, t.z.y, t.t.y}, {t.x.z, t.y.z, t.z.z, t.t.z}})
+                        matrix += number(x, 12) + " " + number(y, 12) + " " + number(z, 12) + " " + number(o / METRE, 9) + " ";
+                    // A component has its name in the library.
+                    const std::string called = one.name.empty() && what.kind != Definition::Kind::Component ? what.name : one.name;
+                    all += "<node" + named(called) + "><matrix>" + matrix + "0 0 0 1</matrix>" + inside + inFull(called) + "</node>\n";
+                }
+                return all;
+            }
+            /// A component is in the library, a group where it is used. @return nothing if there is nothing to see
+            std::string use(Id definition, Id around, int deep)
+            {
+                const Definition& d = model_.definition(definition);
+                if (d.kind != Definition::Kind::Component)
+                    return content(definition, around, deep);
+                const auto [at, fresh] = known_.try_emplace({definition, around}, "");
+                if (fresh)
+                    if (const std::string inside = content(definition, around, deep); !inside.empty())
+                    {
+                        const std::string id = "component" + std::to_string(++components_);
+                        nodes_ += "<node id=\"" + id + "\"" + named(d.name) + ">\n" + inside + inFull(d.name) + "</node>\n";
+                        known_[{definition, around}] = "<instance_node url=\"#" + id + "\"/>";
+                    }
+                return known_[{definition, around}];
+            }
+
+            const Model& model_;
+            ColladaOptions options_;
+            Textures textures_;
+            std::map<Id, int> materials_;
+            std::map<std::pair<Id, Id>, std::string> known_;
+            std::string geometries_, nodes_;
+            int shapes_ = 0, components_ = 0;
+        };
     }
 
     std::vector<File> toObj(const Model& model, const std::string& name, const ObjOptions& options) { return ObjWriter(model, options).write(name); }
+    std::vector<File> toCollada(const Model& model, const std::string& name, const ColladaOptions& options) { return ColladaWriter(model, options).write(name); }
     std::vector<File> toGltf(const Model& model, const std::string& name, const GltfOptions& options) { return GltfWriter(model, options).write(name); }
 }

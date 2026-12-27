@@ -32,4 +32,13 @@ namespace sketch::exports
     };
     /// glTF 2.0: metres, Y up. Components are there once, however often they are used.
     [[nodiscard]] std::vector<File> toGltf(const Model& model, const std::string& name, const GltfOptions& options = {});
+
+    struct ColladaOptions
+    {
+        bool edges = true;
+        bool bothSides = true;  ///< a face with two materials is written twice
+        bool triangles = false; ///< otherwise faces that every program can read stay whole
+    };
+    /// COLLADA 1.4.1 (.dae): metres, the blue axis up. Components are there once, however often they are used; the textures lie beside the file.
+    [[nodiscard]] std::vector<File> toCollada(const Model& model, const std::string& name, const ColladaOptions& options = {});
 }

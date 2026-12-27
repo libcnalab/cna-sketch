@@ -508,4 +508,23 @@ namespace sketch::app
             return all;
         });
     }
+
+    void Exports::collada(const std::filesystem::path& model)
+    {
+        const bool any = !editor_.document.selection().empty();
+        auto only = option("Only what is selected", false), triangles = option("Divide all faces into triangles", collada_.triangles), sides = option("Both sides of faces that have two materials", collada_.bothSides), edges = option("Edges", collada_.edges);
+        only->setDisable(!any);
+        auto box = std::make_shared<VBox>(8);
+        box->getChildren().addAll(only, triangles, sides, edges);
+        if (!dialogs::ask(stage_, "Export COLLADA", box))
+            return;
+        collada_ = {edges->isSelected(), sides->isSelected(), triangles->isSelected()};
+        editor_.tool().cancel();
+        write("Export COLLADA", "COLLADA", {".dae"}, model, [&](const std::filesystem::path& path) {
+            std::vector<std::pair<std::string, Bytes>> all;
+            for (auto& one : exports::toCollada(content(any && only->isSelected()), utf8(path.stem()), collada_))
+                all.emplace_back(std::move(one.name), std::move(one.data));
+            return all;
+        });
+    }
 }

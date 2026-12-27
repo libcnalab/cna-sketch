@@ -26,6 +26,7 @@ namespace sketch
                 {"Picture (PNG)...", "Writes what the view shows as a picture."},
                 {"PDF...", "Writes what the view shows as a page."},
                 {"Export/Animation...", "Writes the way from scene to scene as a film."},
+                {"COLLADA...", "Writes the model with its components for SketchUp, Blender and other 3D programs."},
                 {"Wavefront OBJ...", "Writes faces, materials and textures for other 3D programs."},
                 {"glTF...", "Writes the model for the web and for other 3D programs."},
                 {"Print...", "Prints what the view shows."},

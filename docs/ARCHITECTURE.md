@@ -26,9 +26,9 @@ A module uses only those below it. `core` and `tools` are plain C++ and hold all
 - **`Openings`** finds the face on which a component lies and cuts its outline out of it. The mesh is not changed: `Shapes`, previews, areas and
   exports ask for the faces with their openings, so that a window that is moved leaves no hole behind.
 - **`Solids`** joins solid bodies: both get edges where they meet, then every face is wholly inside the other body, outside or on it, and is kept
-  or not. `Intersect Faces` uses the same lines. **`Export`** writes OBJ and glTF, **`Film`** the scenes as an AVI of JPEGs, **`Smooth`** has the normals of soft edges for it and for the renderer.
+  or not. `Intersect Faces` uses the same lines. **`Export`** writes COLLADA, OBJ and glTF, **`Film`** the scenes as an AVI of JPEGs, **`Smooth`** has the normals of soft edges for it and for the renderer.
   **`Pdf`** lays a picture out on a page, to a scale if wanted, and writes it as a PDF file.
-- **`ObjImport`** reads OBJ: it joins equal points, then the pieces of flat surfaces group by group, so that large files stay quick. **`Lettering`** gets
+- **`ObjImport`** reads OBJ, **`ColladaImport`** COLLADA by way of **`Xml`**. Both are an **`ImportBuilder`**: it joins equal points, then the pieces of flat surfaces group by group, so that large files stay quick. **`Lettering`** gets
   outlines of letters from FreeType and makes faces of them.
 - **`Terrain`** triangulates between points and given lines (Delaunay), and works on meshes seen from above. `Drape` cuts the ground with upright
   curtains, `Stamp` cuts a piece out and puts the flat place and a ring of triangles into the hole; it works on a copy, so that nothing is half done.

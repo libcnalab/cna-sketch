@@ -4,6 +4,7 @@
 #include <filesystem>
 
 #include "app/Viewport.hpp"
+#include "core/Export.hpp"
 #include "core/Pdf.hpp"
 
 /// Writes the model for other programs: asks how, asks where, and does it.
@@ -24,6 +25,7 @@ namespace sketch::app
         void animation(const std::filesystem::path& model);
         void obj(const std::filesystem::path& model);
         void gltf(const std::filesystem::path& model);
+        void collada(const std::filesystem::path& model);
         /// A page of paper with the view, as a file or for a printer.
         void pdf(const std::filesystem::path& model);
         void print(const std::filesystem::path& model);
@@ -68,5 +70,6 @@ namespace sketch::app
         std::string scale_;
         bool white_ = true;
         bool yUp_ = true, triangles_ = false, bothSides_ = false, objEdges_ = false, gltfEdges_ = false;
+        exports::ColladaOptions collada_;
     };
 }

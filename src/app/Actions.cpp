@@ -223,7 +223,7 @@ namespace sketch::app
                 return;
             }
             const Bytes data = file::readBytes(*path);
-            if (extension != ".obj")
+            if (extension != ".obj" && extension != ".dae")
             {
                 if (!decodeImage(data))
                     throw std::runtime_error("It is no picture that can be read.");
@@ -236,11 +236,12 @@ namespace sketch::app
                 update();
                 return;
             }
-            const auto options = dialogs::askObj(stage_);
+            // COLLADA says itself in what it is measured.
+            const auto options = extension == ".dae" ? imports::ObjOptions{} : dialogs::askObj(stage_);
             viewport_->requestFocus();
             if (!options)
                 return;
-            const imports::Imported read = imports::fromObj(data, *options, [&](const std::string& other) -> std::optional<Bytes> {
+            const auto fileBeside = [&](const std::string& other) -> std::optional<Bytes> {
                 std::error_code error;
                 const auto beside = path->parent_path() / std::filesystem::path(std::u8string(other.begin(), other.end()));
                 if (!std::filesystem::is_regular_file(beside, error))
@@ -253,7 +254,8 @@ namespace sketch::app
                 {
                     return std::nullopt;
                 }
-            });
+            };
+            const imports::Imported read = extension == ".dae" ? imports::fromCollada(data, options->merge, fileBeside) : imports::fromObj(data, *options, fileBeside);
             Document& document = editor_.document;
             const commands::Clip clip = commands::clipOf(read.model, name);
             document.begin("Import");

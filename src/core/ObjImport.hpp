@@ -24,4 +24,9 @@ namespace sketch::imports
     /// Wavefront OBJ. Throws std::runtime_error with a sentence for the user.
     /// @param beside reads a file that the first one names: the materials, a texture
     [[nodiscard]] Imported fromObj(const Bytes& data, const ObjOptions& options, const std::function<std::optional<Bytes>(const std::string& name)>& beside);
+
+    /// COLLADA (.dae), which says itself in what it is measured and which axis points up. What is used several times becomes a component.
+    /// Cameras, lights, animation, skins and shapes other than polygons are left out.
+    /// @param merge pieces of one flat surface become one face
+    [[nodiscard]] Imported fromCollada(const Bytes& data, bool merge, const std::function<std::optional<Bytes>(const std::string& name)>& beside);
 }

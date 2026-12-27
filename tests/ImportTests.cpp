@@ -6,6 +6,7 @@
 #include "Hand.hpp"
 #include "core/Commands.hpp"
 #include "core/Export.hpp"
+#include "core/Image.hpp"
 #include "core/Library.hpp"
 #include "core/ObjImport.hpp"
 
@@ -182,4 +183,192 @@ TEST(ImportObj, LargeOnesInTime)
     EXPECT_LT(all.faces, 45000U);
     EXPECT_NEAR(all.model.root().mesh.bounds().high.x, N * 100.0, 1e-6);
     EXPECT_LT(std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(), 20);
+}
+
+namespace
+{
+    /// Writes a model as COLLADA and reads it again.
+    imports::Imported thereAsCollada(const Model& model, const exports::ColladaOptions& options = {})
+    {
+        const auto files = exports::toCollada(model, "model", options);
+        return imports::fromCollada(files.front().data, true, [&](const std::string& name) -> std::optional<Bytes> {
+            for (const auto& file : files)
+                if (file.name == name)
+                    return file.data;
+            return std::nullopt;
+        });
+    }
+    imports::Imported readCollada(const std::string& text)
+    {
+        return imports::fromCollada(bytes(text), true, [](const std::string&) -> std::optional<Bytes> { return std::nullopt; });
+    }
+}
+
+TEST(Collada, ThereAndBack)
+{
+    Hand hand;
+    Document& document = hand.editor.document;
+    hand.box(600, 400, 300);
+    Image picture{2, 1, {255, 0, 0, 255, 0, 0, 255, 255}};
+    const Id paint = [&] {
+        document.begin("Paint");
+        Model& model = document.change();
+        model.textures["a b.png"] = std::make_shared<const Bytes>(encodePng(picture));
+        const Id m = model.materials.add({"Red & <blue>", {200, 100, 50, 128}, "a b.png", 200, 100});
+        FaceLook& look = document.edit(Model::ROOT).mesh.faces[*document.activeContent().mesh.faces.ids().begin()].look;
+        look.front = look.back = m; // painted on one side only, both show it afterwards
+        document.commit();
+        return m;
+    }();
+    hand.editor.selectAll();
+    const Id component = commands::makeInstance(document, Definition::Kind::Component, "Crate No. 1");
+    ASSERT_NE(component, NONE);
+    document.begin("Copy");
+    Instance other = document.model().root().instances[component];
+    other.at = Transform::translation({1000, 0, 0}) * Transform::rotation({}, Z_AXIS, 0.5) * Transform::scaling({}, {1, 2, 1});
+    other.name = "The second";
+    document.edit(Model::ROOT).instances.add(other);
+    document.commit();
+
+    const auto back = thereAsCollada(document.model());
+    ASSERT_EQ(back.model.root().instances.size(), 2U);
+    EXPECT_TRUE(back.missing.empty());
+    std::set<Id> kinds;
+    std::set<std::string> names;
+    for (const Id i : back.model.root().instances.ids())
+    {
+        kinds.insert(back.model.root().instances[i].definition);
+        names.insert(back.model.root().instances[i].name);
+    }
+    ASSERT_EQ(kinds.size(), 1U) << "a component is there once";
+    EXPECT_TRUE(names.contains("The second"));
+    const Definition& crate = back.model.definition(*kinds.begin());
+    EXPECT_EQ(crate.kind, Definition::Kind::Component);
+    EXPECT_EQ(crate.name, "Crate No. 1");
+    EXPECT_TRUE(crate.mesh.problems().empty());
+    EXPECT_EQ(crate.mesh.faces.size(), 6U);
+    EXPECT_EQ(crate.mesh.edges.size(), 12U);
+    EXPECT_TRUE(crate.mesh.isSolid());
+    EXPECT_NEAR(crate.mesh.volume(), 600.0 * 400 * 300, 1);
+    const Box was = extentOf(document.model()), is = extentOf(back.model);
+    EXPECT_NEAR(length(was.low - is.low), 0, 1e-3);
+    EXPECT_NEAR(length(was.high - is.high), 0, 1e-3);
+
+    const Id red = back.model.findMaterial("Red & <blue>");
+    ASSERT_NE(red, NONE);
+    EXPECT_EQ(back.model.materials[red].color.a, 128);
+    EXPECT_NEAR(back.model.materials[red].width, 200, 1e-2);
+    EXPECT_NEAR(back.model.materials[red].height, 100, 1e-2);
+    EXPECT_EQ(back.model.textures.size(), 1U);
+    EXPECT_EQ(back.model.materials.size(), 1U) << "what is not painted stays so";
+    EXPECT_NEAR(commands::areaOf(back.model, red), commands::areaOf(document.model(), paint), 1);
+}
+
+TEST(Collada, WhatFilesLookLike)
+{
+    // Inches, Y up, a face with a hole, a strip, a material by way of its binding, two nodes around each other.
+    const std::string file = R"(<?xml version="1.0"?>
+<!DOCTYPE COLLADA [ <!ELEMENT a (b)> ]>
+<c:COLLADA xmlns:c="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1"><!-- by hand -->
+<asset><unit meter="0.0254" name="inch"/><up_axis>Y_UP</up_axis></asset>
+<library_effects><effect id="e"><profile_COMMON><technique sid="t"><phong><diffuse><color>1 0.5 0 1</color></diffuse>
+<transparent opaque="RGB_ZERO"><color>1 1 1 1</color></transparent><transparency><float>0.25</float></transparency></phong></technique></profile_COMMON></effect></library_effects>
+<library_materials><material id="m" name="Orange"><instance_effect url="#e"/></material></library_materials>
+<library_geometries><geometry id="g"><mesh>
+<source id="p"><float_array id="pa" count="24">0 0 0  10 0 0  10 10 0  0 10 0  2 2 0  2 4 0  4 4 0  4 2 0</float_array><technique_common><accessor source="#pa" count="8" stride="3"/></technique_common></source>
+<vertices id="v"><input semantic="POSITION" source="#p"/></vertices>
+<polygons material="paint" count="1"><input semantic="VERTEX" source="#v" offset="0"/><ph><p>0 1 2 3</p><h>4 5 6 7</h></ph></polygons>
+</mesh></geometry>
+<geometry id="s"><mesh>
+<source id="q"><float_array id="qa" count="12">0 0 0  1 0 0  0 1 0  1 1 0</float_array><technique_common><accessor source="#qa" count="4" stride="3"/></technique_common></source>
+<vertices id="w"><input semantic="POSITION" source="#q"/></vertices>
+<tristrips count="1"><input semantic="VERTEX" source="#w" offset="0"/><p>0 1 2 3</p></tristrips>
+</mesh></geometry></library_geometries>
+<library_visual_scenes><visual_scene id="vs">
+<node id="a" name="Outer"><translate>0 0 -10</translate><rotate>0 1 0 90</rotate>
+<instance_geometry url="#g"><bind_material><technique_common><instance_material symbol="paint" target="#m"/></technique_common></bind_material></instance_geometry>
+<node name="Inner"><scale>2 2 2</scale><instance_geometry url="#s"/></node></node>
+</visual_scene></library_visual_scenes><scene><instance_visual_scene url="#vs"/></scene></c:COLLADA>)";
+    const auto all = readCollada(file);
+    ASSERT_EQ(all.model.root().instances.size(), 1U);
+    const Instance outer = all.model.root().instances[*all.model.root().instances.ids().begin()];
+    const Definition& content = all.model.definition(outer.definition);
+    EXPECT_EQ(content.name, "Outer");
+    ASSERT_EQ(content.mesh.faces.size(), 1U);
+    const Face& face = content.mesh.faces[*content.mesh.faces.ids().begin()];
+    EXPECT_EQ(face.holes.size(), 1U);
+    EXPECT_NEAR(content.mesh.area(*content.mesh.faces.ids().begin()), 96 * 25.4 * 25.4, 1e-3);
+    EXPECT_EQ(all.model.materials[face.look.front].name, "Orange");
+    EXPECT_EQ(all.model.materials[face.look.front].color, (Color{255, 128, 0, 191}));
+    ASSERT_EQ(content.instances.size(), 1U);
+    const Instance inner = content.instances[*content.instances.ids().begin()];
+    EXPECT_EQ(inner.name, "Inner");
+    EXPECT_EQ(all.model.definition(inner.definition).mesh.faces.size(), 1U) << "a square of a strip of two triangles";
+    // Up is the third axis, away from the viewer the second one; 90 degrees about the axis that points up.
+    EXPECT_NEAR(length(outer.at.point({254, 0, 254}) - Vec3{0, 508, 254}), 0, 1e-6);
+    EXPECT_NEAR(length(inner.at.point({1, 1, 1}) - Vec3{2, 2, 2}), 0, 1e-9);
+}
+
+TEST(Collada, AsSketchUpWritesIt)
+{
+    // Every few faces are a geometry of their own, the inch is not quite one, and what is not painted has a material nevertheless.
+    const auto geometry = [](const std::string& id, const std::string& places) {
+        return "<geometry id=\"" + id + "\"><mesh><source id=\"" + id + "p\"><float_array id=\"" + id + "a\" count=\"9\">" + places + "</float_array><technique_common><accessor count=\"3\" source=\"#" + id + "a\" stride=\"3\"/></technique_common></source><vertices id=\"" + id +
+               "v\"><input semantic=\"POSITION\" source=\"#" + id + "p\"/></vertices><triangles count=\"1\" material=\"Material2\"><input offset=\"0\" semantic=\"VERTEX\" source=\"#" + id + "v\"/><p>0 1 2</p></triangles></mesh></geometry>";
+    };
+    const auto use = [](const std::string& id) { return "<instance_geometry url=\"#" + id + "\"><bind_material><technique_common><instance_material symbol=\"Material2\" target=\"#m\"/></technique_common></bind_material></instance_geometry>"; };
+    const auto all = readCollada("<COLLADA><asset><contributor><authoring_tool>SketchUp 8.0.16846</authoring_tool></contributor><unit meter=\"0.02539999969303608\"/><up_axis>Z_UP</up_axis></asset><library_visual_scenes><visual_scene id=\"s\"><node name=\"SketchUp\">" + use("g") +
+                                 "<node name=\"instance_0\"><matrix>1 0 0 10 0 1 0 0 0 0 1 0 0 0 0 1</matrix><instance_node url=\"#n\"/></node></node></visual_scene></library_visual_scenes><library_nodes><node id=\"n\" name=\"Thing\">" + use("g") + use("h") + "</node></library_nodes><library_geometries>" +
+                                 geometry("g", "0 0 0 1 0 0 1 1 0") + geometry("h", "0 0 0 1 1 0 0 1 0") + "</library_geometries><library_materials><material id=\"m\" name=\"material\"/></library_materials><scene><instance_visual_scene url=\"#s\"/></scene></COLLADA>");
+    EXPECT_TRUE(all.model.materials.empty());
+    EXPECT_EQ(all.model.root().mesh.faces.size(), 1U);
+    ASSERT_EQ(all.model.root().instances.size(), 1U);
+    const Instance one = all.model.root().instances[*all.model.root().instances.ids().begin()];
+    EXPECT_TRUE(one.name.empty());
+    EXPECT_NEAR(one.at.t.x, 254, 1e-9);
+    const Definition& thing = all.model.definition(one.definition);
+    EXPECT_EQ(thing.name, "Thing");
+    EXPECT_EQ(thing.kind, Definition::Kind::Component);
+    EXPECT_EQ(thing.mesh.faces.size(), 1U) << "one square of two triangles in two geometries";
+    EXPECT_EQ(thing.mesh.edges.size(), 4U);
+}
+
+TEST(Collada, DamagedFilesAreRefused)
+{
+    EXPECT_THROW((void)readCollada(""), std::runtime_error);
+    EXPECT_THROW((void)readCollada("<x/>"), std::runtime_error);
+    EXPECT_THROW((void)readCollada("<COLLADA/>"), std::runtime_error);
+    EXPECT_THROW((void)readCollada("<COLLADA><asset></COLLADA>"), std::runtime_error);
+    const auto scene = [](const std::string& nodes) { return "<COLLADA><library_nodes>" + nodes + "</library_nodes><library_visual_scenes><visual_scene><node><instance_node url=\"#a\"/></node></visual_scene></library_visual_scenes></COLLADA>"; };
+    EXPECT_THROW((void)readCollada(scene("<node id=\"a\"><instance_node url=\"#a\"/></node>")), std::runtime_error);
+    EXPECT_THROW((void)readCollada(scene("<node id=\"a\"><instance_node url=\"#a\"/><instance_node url=\"#a\"/></node>")), std::runtime_error);
+    std::string deep;
+    for (int i = 0; i < 100000; ++i)
+        deep += "<a>";
+    EXPECT_THROW((void)readCollada(deep), std::runtime_error);
+
+    // Whatever is cut off or changed, it ends with a sentence and not with a crash.
+    Hand hand;
+    hand.box(600, 400, 300);
+    const auto files = exports::toCollada(hand.editor.document.model(), "x");
+    const std::string whole(files[0].data.begin(), files[0].data.end());
+    unsigned seed = 7;
+    for (int i = 0; i < 400; ++i)
+    {
+        std::string broken = whole;
+        for (int k = 0; k < 4; ++k)
+        {
+            seed = seed * 1103515245U + 12345U;
+            broken[(seed >> 8) % broken.size()] = "<>/#0 9-\"x"[(seed >> 4) % 10];
+        }
+        try
+        {
+            const auto all = readCollada(broken);
+            for (const Id d : all.model.definitions.ids())
+                EXPECT_TRUE(all.model.definition(d).mesh.problems().empty());
+        }
+        catch (const std::runtime_error&)
+        {
+        }
+    }
 }
