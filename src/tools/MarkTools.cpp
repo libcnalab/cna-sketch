@@ -595,7 +595,12 @@ namespace sketch
         PointTool::draw(overlay);
         if (!hasSnap_)
             return;
-        const auto corners = cornersOf(section());
+        // Around the mouse and as large wherever it is. What it will be reaches around the whole model, often out of sight.
+        const double pixel = editor_.projection().pixelSize(snap_.point);
+        Section shown = section();
+        shown.center = snap_.point;
+        shown.size = 180 * pixel;
+        const auto corners = cornersOf(shown);
         // In the color of the axis along which one looks.
         const Transform axes = editor_.axes();
         const auto along = [&](Vec3 axis) { return parallel(normal_, axis, 1e-3); };
@@ -603,7 +608,7 @@ namespace sketch
         overlay.add({corners.begin(), corners.end()}, true, color, 1.5);
         overlay.fills.emplace_back(std::vector<Vec3>{corners[0], corners[1], corners[2], corners[0], corners[2], corners[3]}, Color{128, 128, 128, 26});
         // Arrows to where one looks: against the normal, as what is before the plane goes.
-        const double size = 40 * editor_.projection().pixelSize(corners[0]);
+        const double size = 24 * pixel;
         for (const Vec3 c : corners)
         {
             overlay.lines.push_back({c, c - normal_ * size * 0.5, color, 1.5, false});

@@ -95,8 +95,9 @@ SketchUp 8; the lists below say what is missing.
   hiding guides and section planes.
 - By eye: a scene of Blender 4.3 (a textured box, a smooth cylinder, two heads, one of them mirrored) as OBJ, and written on as COLLADA by Assimp, looks right.
 - By eye: ground from contours with a bay in them.
+- Side by side with SketchUp 8: guides by the Tape Measure and the Protractor, texts, a section plane on a side and the look of its cut.
 - Side by side with SketchUp 8: a box, a border made by Offset and pushed in, both repeated on the next side by a double-click. Follow Me along an edge, Scale by a
-  grip and by a typed factor, arcs with typed bulge and segments. Of the size of the original since: the protractor, the grips of Scale, a step of the wheel (10 %).
+  grip and by a typed factor, arcs with typed bulge and segments. A step of the wheel, the protractor and the grips of Scale, the nearer ones larger, are as in the original.
 - Side by side with SketchUp 8: a cylinder in each face style and with its shadow; without Profiles it has no outline at its sides. Soft edges that are selected are dashed.
 - Only by tests: replacing components, `.cskm` and `.csks`, unique textures, Outer Shell, Trim, Split, Intersect (of solids), the axes of a group.
 - By eye: Smoove along selected edges, Drape, Add Detail and Flip Edge.

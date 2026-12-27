@@ -16,7 +16,7 @@ namespace sketch
     namespace
     {
         constexpr double DEGREE = std::numbers::pi / 180;
-        constexpr double DISC = 150; ///< pixels from the centre of the protractor to its border
+        constexpr double DISC = 75; ///< pixels from the centre of the protractor to its border
 
         /// "12", "-12.5" as degrees, "3:12" as a slope.
         std::optional<double> parseAngle(const std::string& text)
@@ -1010,14 +1010,14 @@ namespace sketch
         measureBox();
         hovered_.reset();
         const Projection projection = editor_.projection();
-        double best = 13, depth = INFINITY;
+        double best = 11, depth = INFINITY;
         for (const Grip grip : grips())
             if (const auto at = projection.toPixel(placeOf(grip)))
             {
                 const double away = length(*at - pixel), far = projection.depth(placeOf(grip));
                 if (away >= best + 2 || !isInSight(grip))
                     continue;
-                if (away < best - 2 || (away < best + 2 && far < depth && away < 13))
+                if (away < best - 2 || (away < best + 2 && far < depth && away < 11))
                 {
                     best = away;
                     depth = far;
@@ -1246,13 +1246,13 @@ namespace sketch
             const bool active = showsOne && now == grip, opposite = showsOne && !modifiers_.ctrl && *now == Grip{-grip.x, -grip.y, -grip.z};
             if (!active && !opposite && (isRunning_ || !isInSight(grip)))
                 continue;
-            add(placeOf(grip), active ? colors::RED : opposite ? STILL : Color{20, 205, 40, 255}, active ? 17 : 15);
+            add(placeOf(grip), active ? colors::RED : opposite ? STILL : Color{20, 205, 40, 255}, active ? 11 : 9);
         }
         if (!showsOne)
             return;
         const Vec3 still = modifiers_.ctrl ? frame_.point(box_.center()) : placeOf({-now->x, -now->y, -now->z});
         if (modifiers_.ctrl)
-            add(still, STILL, 15);
+            add(still, STILL, 9);
         overlay.lines.push_back({shown.point(still), shown.point(placeOf(*now)), colors::BLACK, 1, true});
         if (isRunning_ && !snap_.tip.empty())
             overlay.tip = Overlay::Label{{pixel_.x + 18, pixel_.y + 20}, snap_.tip};
