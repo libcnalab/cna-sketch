@@ -893,7 +893,7 @@ namespace sketch::app
             explicit ModelInfo(Context& context) : Panel(context, "Model Info", 520, 400) {}
 
         protected:
-            std::string state() const override { return std::to_string(document().revision()) + ' ' + std::to_string(static_cast<int>(page_)) + (nested_ ? " all" : "") + context_.file().string() + (document().isModified() ? "*" : ""); }
+            std::string state() const override { return std::to_string(document().revision()) + ' ' + std::to_string(static_cast<int>(page_)) + (nested_ ? " all" : "") + (byComponent_ ? " by" : "") + context_.file().string() + (document().isModified() ? "*" : ""); }
             std::shared_ptr<Node> build() override
             {
                 auto list = std::make_shared<VBox>(1);
@@ -945,22 +945,44 @@ namespace sketch::app
                         rebuildLater();
                 });
             }
+            static Row row(const std::string& label, std::shared_ptr<Node> control) { return Panel::row(label, std::move(control), 130); }
             void animation(VBox& box)
             {
                 box.getChildren().add(heading("From one scene to the next"));
-                box.getChildren().add(row("Moving, seconds", seconds(&Model::sceneSeconds, 60)));
-                box.getChildren().add(row("Staying, seconds", seconds(&Model::sceneDelay, 600)));
+                const bool moves = model().sceneSeconds > 0;
+                box.getChildren().add(check("Move the camera there", moves, [this](bool on) { change("Animation", [&](Model& m) { m.sceneSeconds = on ? 2 : 0; }); }));
+                auto time = seconds(&Model::sceneSeconds, 60);
+                time->setDisable(!moves);
+                box.getChildren().add(row("Seconds it takes", time));
+                box.getChildren().add(heading("In an animation"));
+                box.getChildren().add(row("Seconds at a scene", seconds(&Model::sceneDelay, 600)));
+            }
+            /// How pale something is while a group is open, and whether it is there at all.
+            void paling(VBox& box, const char* label, double Surroundings::*fade, bool Surroundings::*hides)
+            {
+                Surroundings& around = context_.editor.surroundings;
+                auto pale = slider(0, 0.95, around.*fade, [this, fade](double value) {
+                    context_.editor.surroundings.*fade = value;
+                    context_.editor.changed();
+                });
+                pale->setDisable(around.*hides);
+                HBox::setHgrow(pale, Priority::ALWAYS);
+                auto hide = check("Hide", around.*hides, [this, hides, pale = pale.get()](bool on) {
+                    context_.editor.surroundings.*hides = on;
+                    pale->setDisable(on);
+                    context_.editor.changed();
+                });
+                hide->setMinWidth(60);
+                box.getChildren().add(row(label, line({pale, hide})));
             }
             void components(VBox& box)
             {
-                Surroundings& around = context_.editor.surroundings;
-                box.getChildren().add(heading("While a group or component is open"));
-                box.getChildren().add(check("Hide the rest of the model", around.hideRest, [this, &around](bool on) {
-                    around.hideRest = on;
-                    context_.editor.changed();
-                }));
-                box.getChildren().add(check("Hide the other places of the same component", around.hideSimilar, [this, &around](bool on) {
-                    around.hideSimilar = on;
+                box.getChildren().add(heading("Paleness while a group or component is open"));
+                paling(box, "Others of its kind", &Surroundings::fadeSimilar, &Surroundings::hideSimilar);
+                paling(box, "Everything else", &Surroundings::fadeRest, &Surroundings::hideRest);
+                box.getChildren().add(heading("Axes"));
+                box.getChildren().add(check("Show the axes of components", context_.editor.surroundings.componentAxes, [this](bool on) {
+                    context_.editor.surroundings.componentAxes = on;
                     context_.editor.changed();
                 }));
             }
@@ -969,6 +991,8 @@ namespace sketch::app
                 box.getChildren().add(heading("General"));
                 box.getChildren().add(row("Title", field(model().title, [this](const std::string& text) { change("Title", [&](Model& m) { m.title = text; }); })));
                 box.getChildren().add(row("Description", about(model().description, [this](const std::string& text) { change("Description", [&](Model& m) { m.description = text; }); })));
+                box.getChildren().add(heading("When it is put into another model"));
+                alignment(box, Model::ROOT);
                 const auto path = context_.file();
                 std::error_code none;
                 const auto size = path.empty() ? 0 : std::filesystem::file_size(path, none);
@@ -1055,25 +1079,53 @@ namespace sketch::app
             }
             void statistics(VBox& box)
             {
-                box.getChildren().add(heading("Entire model"));
-                box.getChildren().add(check("Count what is in groups and components, too", nested_, [this](bool on) {
+                auto what = choice({"The entire model", "Each component"}, byComponent_ ? 1 : 0, [this](int i) {
+                    byComponent_ = i == 1;
+                    rebuildLater();
+                });
+                auto inner = check("Count what is in groups, too", nested_, [this](bool on) {
                     nested_ = on;
                     rebuildLater();
-                }));
-                const commands::Statistics all = commands::statisticsOf(model(), Model::ROOT, nested_);
-                const auto count = [&](const char* label, std::size_t n) { box.getChildren().add(row(label, std::make_shared<Label>(std::to_string(n)))); };
-                count("Edges", static_cast<std::size_t>(all.edges));
-                count("Faces", static_cast<std::size_t>(all.faces));
-                count("Groups", static_cast<std::size_t>(all.groups));
-                count("Instances", static_cast<std::size_t>(all.instances));
-                count("Guides", static_cast<std::size_t>(all.guides + all.guidePoints));
-                count("Sections", static_cast<std::size_t>(all.sections));
-                std::size_t definitions = 0;
+                });
+                inner->setDisable(byComponent_);
+                box.getChildren().add(line({what, inner}));
+                auto list = std::make_shared<VBox>(3);
+                list->setPadding(Insets(6));
+                const auto count = [&](const std::string& label, int n) { list->getChildren().add(Panel::row(label, std::make_shared<Label>(std::to_string(n)), 220)); };
+                std::vector<std::pair<std::string, int>> components;
                 for (const Id id : model().definitions.ids())
-                    definitions += id != Model::ROOT && model().definition(id).kind == Definition::Kind::Component ? 1U : 0U;
-                count("Components", definitions);
-                count("Materials", model().materials.size());
-                count("Layers", model().layers.size());
+                    if (id != Model::ROOT && model().definition(id).kind == Definition::Kind::Component)
+                        components.emplace_back(model().definition(id).name, model().uses(id));
+                if (byComponent_)
+                {
+                    std::ranges::sort(components);
+                    for (const auto& [name, uses] : components)
+                        count(name, uses);
+                    if (components.empty())
+                        list->getChildren().add(note("There are no components in this model."));
+                }
+                else
+                {
+                    const commands::Statistics all = commands::statisticsOf(model(), Model::ROOT, nested_);
+                    count("Edges", all.edges);
+                    count("Faces", all.faces);
+                    count("Arcs and other curves", all.curves);
+                    count("Groups", all.groups);
+                    count("Component instances", all.instances);
+                    count("Component definitions", static_cast<int>(components.size()));
+                    count("Guides", all.guides);
+                    count("Guide points", all.guidePoints);
+                    count("Section planes", all.sections);
+                    count("Texts", all.texts);
+                    count("Dimensions", all.dimensions);
+                    count("Materials", static_cast<int>(model().materials.size()));
+                    count("Layers", static_cast<int>(model().layers.size()));
+                    count("Styles", static_cast<int>(model().styles.size()));
+                    count("Scenes", static_cast<int>(model().scenes.size()));
+                }
+                auto shown = scrolled(byComponent_ ? "statistics by" : "statistics", list);
+                VBox::setVgrow(shown, Priority::ALWAYS);
+                box.getChildren().add(shown);
                 const Vec3 size = model().bounds().size();
                 const Units& units = model().units;
                 box.getChildren().add(row("Size", std::make_shared<Label>(formatLength(size.x, units) + " x " + formatLength(size.y, units) + " x " + formatLength(size.z, units))));
@@ -1128,7 +1180,7 @@ namespace sketch::app
                 box.getChildren().add(row("Snap at", choice(catches, now, [this](int i) { change("Units", [&](Model& m) { m.units.angleStep = steps[static_cast<std::size_t>(i)]; }); })));
             }
             Page page_ = Page::File;
-            bool nested_ = true;
+            bool nested_ = true, byComponent_ = false;
         };
     }
 

@@ -103,8 +103,9 @@ namespace sketch
                     for (const Id s : d.sections.ids())
                         if (d.sections[s].active)
                             place.cuts.push_back(place.world.plane(d.sections[s].plane));
-                const bool similar = place.definition == activeDefinition && place.where != Place::Where::Active;
-                if (path.empty() || place.where != Place::Where::Outside || !(similar ? surroundings.hideSimilar : surroundings.hideRest))
+                // What is in another instance of the open one belongs to that.
+                place.similar = place.where == Place::Where::Outside && (place.similar || (place.definition == activeDefinition && !onPath));
+                if (path.empty() || place.where != Place::Where::Outside || !(place.similar ? surroundings.hideSimilar : surroundings.hideRest))
                     visit(place);
                 for (const Id i : d.instances.ids())
                 {
@@ -123,6 +124,7 @@ namespace sketch
                     inner.castsShadows = place.castsShadows && instance.castsShadows;
                     inner.receivesShadows = place.receivesShadows && instance.receivesShadows;
                     inner.where = place.where;
+                    inner.similar = place.similar;
                     inner.instance = place.instance;
                     if (place.where == Place::Where::Active)
                     {

@@ -255,30 +255,7 @@ namespace sketch::app
                 const Id d = chosen_;
                 const Definition& one = model().definition(d);
                 box.getChildren().add(heading("Alignment"));
-                box.getChildren().add(row("Glue to", choice(GLUE_NAMES, static_cast<int>(one.glue), [this, d](int to) {
-                    run([&] { commands::setGluing(document(), static_cast<Definition::Glue>(to), model().definition(d).cutsOpening, d); });
-                })));
-                auto cuts = check("Cut an opening into the face", one.cutsOpening, [this, d](bool on) { run([&] { commands::setGluing(document(), model().definition(d).glue, on, d); }); });
-                cuts->setDisable(one.glue == Definition::Glue::None);
-                box.getChildren().add(cuts);
-                auto faces = check("Always face the camera", one.facesCamera, [this, d](bool on) {
-                    run([&] {
-                        document().begin("Edit Component");
-                        document().edit(d).facesCamera = on;
-                        document().commit();
-                    });
-                });
-                faces->setDisable(one.glue != Definition::Glue::None);
-                box.getChildren().add(faces);
-                auto shadows = check("Its shadow faces the sun", one.facesCamera && one.shadowsFaceSun, [this, d](bool on) {
-                    run([&] {
-                        document().begin("Edit Component");
-                        document().edit(d).shadowsFaceSun = on;
-                        document().commit();
-                    });
-                });
-                shadows->setDisable(!one.facesCamera);
-                box.getChildren().add(shadows);
+                alignment(box, d);
                 box.getChildren().add(heading("Definition"));
                 Vec3 size = model().bounds(d).isEmpty() ? Vec3{} : model().bounds(d).size();
                 if (one.glue == Definition::Glue::Vertical)

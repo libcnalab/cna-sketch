@@ -142,6 +142,10 @@ namespace sketch::app
                 button->setDisable(!enabled());
         };
         editor_.onMessage = [this](const std::string& message) { showStatus(message); };
+        const auto part = [](const char* key, double usual) { return std::clamp(parseNumber(settings::get(key, "")).value_or(usual * 100) / 100, 0.0, 0.95); };
+        editor_.surroundings.fadeRest = part("fade rest", editor_.surroundings.fadeRest);
+        editor_.surroundings.fadeSimilar = part("fade similar", editor_.surroundings.fadeSimilar);
+        editor_.surroundings.componentAxes = settings::get("component axes") == "on";
         editor_.askText = [this](const std::string& title, const std::string& present, std::function<void(std::string)> done) {
             application::Platform::runLater([this, title, present, done = std::move(done)] {
                 TextInputDialog dialog(present);
@@ -857,6 +861,10 @@ namespace sketch::app
 
     void MainWindow::rememberPanels()
     {
+        const Surroundings& around = editor_.surroundings;
+        settings::set("fade rest", std::to_string(std::lround(around.fadeRest * 100)));
+        settings::set("fade similar", std::to_string(std::lround(around.fadeSimilar * 100)));
+        settings::set("component axes", around.componentAxes ? "on" : "");
         std::string all;
         for (const auto& [kind, one] : panels_)
             if (const auto at = one->place())
@@ -1414,7 +1422,7 @@ namespace sketch::app
         playing_ = false;
         scene_ = NO_SCENE;
         editor_.paint = NONE;
-        editor_.surroundings = {};
+        editor_.surroundings.hideRest = editor_.surroundings.hideSimilar = false;
         hiddenLast_ = {NONE, {}};
         editor_.use(ToolKind::Select);
     }

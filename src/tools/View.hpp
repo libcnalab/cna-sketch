@@ -54,6 +54,8 @@ namespace sketch
     struct Surroundings
     {
         bool hideRest = false, hideSimilar = false;
+        double fadeRest = 0.55, fadeSimilar = 0.35; ///< how far towards white, 0 to 1
+        bool componentAxes = false;                 ///< whether the axes of each component are shown
     };
 
     /// A definition in its place in the model.
@@ -66,6 +68,7 @@ namespace sketch
         bool castsShadows = true, receivesShadows = true;
         bool turnedToSun = false; ///< whether that is something else
         Where where = Where::Active;
+        bool similar = false;     ///< for Outside: another instance of what is open
         Id instance = NONE;       ///< for Inside: the instance in the open group
         Id material = NONE;       ///< of the instances around it, for faces without their own
         std::vector<Plane> cuts;  ///< what is in front of one of these is cut away

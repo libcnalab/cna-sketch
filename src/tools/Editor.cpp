@@ -670,6 +670,19 @@ namespace sketch
             base_->draw(overlay);
         overlay.tip.reset();
         tool_->draw(overlay);
+        if (surroundings.componentAxes)
+        {
+            const Definition& open = document.activeContent();
+            for (const Id i : open.instances.ids())
+            {
+                const Instance& instance = open.instances[i];
+                const Definition& content = document.model().definition(instance.definition);
+                if (content.kind != Definition::Kind::Component || instance.hidden || !document.model().isLayerVisible(instance.layer))
+                    continue;
+                const Transform at = placeOf(instance, content, document.activeTransform(), camera());
+                drawAxes(overlay, {normalized(at.x), normalized(at.y), normalized(at.z), at.t}, 40 * projection().pixelSize(at.t));
+            }
+        }
         if (shownAxes)
             drawAxes(overlay, *shownAxes, 90 * projection().pixelSize(shownAxes->t));
         return overlay;

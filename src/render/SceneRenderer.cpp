@@ -632,6 +632,11 @@ namespace sketch
 
         // The ground is a plane: 1 if its upper side is seen, -1 if its lower one, 0 if none is.
         const int groundSide = !camera.perspective || !style.showGround || picture.behind || picture.photo != nullptr ? 0 : eye.z >= 0 ? 1 : style.groundFromBelow ? -1 : 0;
+        const auto fadeOf = [&](const Place& place) {
+            if (place.where == Place::Where::Outside && !document.path().empty())
+                return place.similar ? picture.surroundings.fadeSimilar : picture.surroundings.fadeRest;
+            return place.hiddenShown ? 0.4 : 0.0;
+        };
         bool veils = groundSide != 0;
         const auto common = [&](gfx::ShaderEffect& effect) {
             Device::set(effect, "Veil", veils ? style.ground : Color{0, 0, 0, 0});
@@ -995,7 +1000,7 @@ namespace sketch
                     // Normals go by the transposed inverse.
                     Device::set(effect, "ToNormal", matrixOf({{back.x.x, back.y.x, back.z.x}, {back.x.y, back.y.y, back.z.y}, {back.x.z, back.y.z, back.z.z}, {}}));
                     cutBy(effect, place.cuts);
-                    Device::set(effect, "Fade", place.where == Place::Where::Outside && !document.path().empty() ? 0.55 : place.hiddenShown ? 0.4 : 0.0);
+                    Device::set(effect, "Fade", fadeOf(place));
                     graphics.SetVertexBuffer(one.solid->faces.get());
                 }
                 // What casts its shadow in another position than it is seen in would lie half in a shadow of its own.
@@ -1110,7 +1115,7 @@ namespace sketch
                 Device::set(effect, "EdgeColor", behind ? Color{line.r, line.g, line.b, 90} : line);
                 Device::set(effect, "EdgeColors", !chosen && style.edgeColors == Style::EdgeColors::ByAxis ? 2 : 0);
                 Device::set(effect, "ToEye", matrixOf(fromEye(place.world)));
-                Device::set(effect, "Fade", place.where == Place::Where::Outside && !document.path().empty() ? 0.6 : place.hiddenShown ? 0.4 : 0.0);
+                Device::set(effect, "Fade", fadeOf(place));
                 cutBy(effect, place.cuts);
                 d.drawEdges(solid.edgeCount, *solid.edges);
             }

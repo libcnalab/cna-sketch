@@ -217,11 +217,11 @@ namespace sketch::app
 
     // ---- parts -------------------------------------------------------------------------------------
 
-    Panel::Row Panel::row(const std::string& label, std::shared_ptr<Node> control)
+    Panel::Row Panel::row(const std::string& label, std::shared_ptr<Node> control, double width)
     {
         auto text = std::make_shared<Label>(label);
-        text->setMinWidth(92);
-        text->setPrefWidth(92);
+        text->setMinWidth(width);
+        text->setPrefWidth(width);
         auto line = std::make_shared<HBox>(6);
         line->setAlignment(Pos::CENTER_LEFT);
         HBox::setHgrow(control, Priority::ALWAYS);
@@ -229,6 +229,30 @@ namespace sketch::app
             region->setMaxWidth(100000);
         line->getChildren().addAll(text, control);
         return line;
+    }
+
+    void Panel::alignment(VBox& box, Id d)
+    {
+        const Definition& one = model().definition(d);
+        box.getChildren().add(row("Glue to", choice(GLUE_NAMES, static_cast<int>(one.glue), [this, d](int to) {
+            run([&] { commands::setGluing(document(), static_cast<Definition::Glue>(to), model().definition(d).cutsOpening, d); });
+        })));
+        auto cuts = check("Cut an opening into the face", one.cutsOpening, [this, d](bool on) { run([&] { commands::setGluing(document(), model().definition(d).glue, on, d); }); });
+        cuts->setDisable(one.glue == Definition::Glue::None);
+        const auto flag = [&](const char* text, bool value, bool Definition::*member) {
+            return check(text, value, [this, d, member](bool on) {
+                run([&] {
+                    document().begin("Edit Component");
+                    document().edit(d).*member = on;
+                    document().commit();
+                });
+            });
+        };
+        auto faces = flag("Always face the camera", one.facesCamera, &Definition::facesCamera);
+        faces->setDisable(one.glue != Definition::Glue::None);
+        auto shadows = flag("Its shadow faces the sun", one.facesCamera && one.shadowsFaceSun, &Definition::shadowsFaceSun);
+        shadows->setDisable(!one.facesCamera);
+        box.getChildren().addAll(cuts, faces, shadows);
     }
 
     std::shared_ptr<Label> Panel::heading(const std::string& text)

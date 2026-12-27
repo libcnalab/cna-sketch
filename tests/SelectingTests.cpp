@@ -419,3 +419,47 @@ TEST(Divide, KeepsAPolygonAsItIs)
     EXPECT_EQ(hand.mesh().curves.size(), 4U);
     EXPECT_NEAR(hand.mesh().area(*hand.mesh().faces.ids().begin()), area, 1e-6);
 }
+
+TEST(Surroundings, OthersOfTheOpenComponentAreToldFromTheRest)
+{
+    Hand hand;
+    hand.box(100, 100, 50);
+    hand.editor.selectAll();
+    Document& document = hand.editor.document;
+    commands::NewComponent wanted = commands::suggestComponent(document);
+    wanted.replaces = true;
+    commands::makeComponent(document, wanted);
+    const Selection chosen = document.selection();
+    ASSERT_EQ(chosen.size(), 1U);
+    const Id first = chosen.begin()->id;
+    // Another one of the same kind, and a lonely line.
+    document.begin("Copy");
+    Instance copy = document.active().instances[first];
+    copy.at.t += Vec3{300, 0, 0};
+    const Id second = document.active().instances.add(copy);
+    (void)document.mesh().addPath({{0, 300, 0}, {100, 300, 0}});
+    document.commit();
+    document.open(first);
+    ASSERT_EQ(document.path().size(), 1U);
+    int active = 0, similar = 0, rest = 0;
+    const auto count = [&](const Place& place) { ++(place.where == Place::Where::Active ? active : place.similar ? similar : rest); };
+    Surroundings around;
+    walk(document, hand.editor.camera(), around, count);
+    EXPECT_EQ(active, 1);
+    EXPECT_EQ(similar, 1);
+    EXPECT_EQ(rest, 1) << "the model itself";
+    around.hideSimilar = true;
+    active = similar = rest = 0;
+    walk(document, hand.editor.camera(), around, count);
+    EXPECT_EQ(similar, 0);
+    EXPECT_EQ(rest, 1);
+    // The axes of components are shown where these are.
+    document.close();
+    const std::size_t lines = hand.editor.overlay().lines.size();
+    hand.editor.surroundings.componentAxes = true;
+    EXPECT_EQ(hand.editor.overlay().lines.size(), lines + 12);
+    document.begin("Hide");
+    document.active().instances[second].hidden = true;
+    document.commit();
+    EXPECT_EQ(hand.editor.overlay().lines.size(), lines + 6);
+}

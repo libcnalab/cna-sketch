@@ -79,7 +79,9 @@ namespace sketch::app
         /// @name Parts of panels
         /// @{
         using Row = std::shared_ptr<Node>;
-        [[nodiscard]] static Row row(const std::string& label, std::shared_ptr<Node> control);
+        [[nodiscard]] static Row row(const std::string& label, std::shared_ptr<Node> control, double width = 92);
+        /// How a component lies on faces, and whether it turns to the viewer.
+        void alignment(VBox& box, Id definition);
         [[nodiscard]] static std::shared_ptr<Label> heading(const std::string& text);
         [[nodiscard]] std::shared_ptr<CheckBox> check(const std::string& text, bool value, std::function<void(bool)> change);
         /// A line of text that takes effect with Enter or when the user goes elsewhere.
