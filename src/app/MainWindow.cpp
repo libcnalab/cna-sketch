@@ -88,7 +88,8 @@ namespace sketch::app
                                     if (const auto at = one->place())
                                         places.push_back({*at, one->size()});
                             return places;
-                        }}
+                        },
+                        [this](std::size_t scene) { removeScene(scene); }, [this](std::size_t scene, bool later) { moveScene(scene, later); }, [this] { return scene_; }}
     {
         std::ifstream recent(configurationFile("recent"));
         for (std::string name; std::getline(recent, name);)
@@ -353,10 +354,14 @@ namespace sketch::app
                                      menuOf("Face Style", {styleItem("X-ray", "", &Style::xray), line(), faces("Wireframe", Style::Faces::Wireframe), faces("Hidden Line", Style::Faces::HiddenLine), faces("Shaded", Style::Faces::Shaded),
                                                            faces("Shaded With Textures", Style::Faces::Textured), faces("Monochrome", Style::Faces::Monochrome)}),
                                      menuOf("Component Edit", {surroundings("Hide Rest Of Model", &Surroundings::hideRest), surroundings("Hide Similar Components", &Surroundings::hideSimilar)}),
-                                     menuOf("Animation", {item("Add Scene", "", [this] { addScene(); }), item("Update Scene", "", [this] { updateScene(scene_); }, [this] { return scene_ < editor_.document.model().scenes.size(); }),
+                                     menuOf("Animation", {item("Add Scene", "", [this] { addScene(); }), item("Update Scene", "", [this] { updateScene(scene_); }, [this] { return scene_ < editor_.document.model().scenes.size(); }), item("Delete Scene", "", [this] { removeScene(scene_); }, [this] { return scene_ < editor_.document.model().scenes.size(); }), line(),
                                                           item("Previous Scene", "Page_Up", [this] { goToScene((scene_ == NO_SCENE || scene_ == 0 ? editor_.document.model().scenes.size() : scene_) - 1); }, [this] { return !editor_.document.model().scenes.empty(); }),
                                                           item("Next Scene", "Page_Down", [this] { goToScene(scene_ == NO_SCENE || scene_ + 1 >= editor_.document.model().scenes.size() ? 0 : scene_ + 1); }, [this] { return !editor_.document.model().scenes.empty(); }), line(),
-                                                          check("Play", "", [this] { play(!playing_); }, [this] { return playing_; }, [this] { return playing_ || editor_.document.model().scenes.size() > 1; })})});
+                                                          check("Play", "", [this] { play(!playing_); }, [this] { return playing_; }, [this] { return playing_ || editor_.document.model().scenes.size() > 1; }),
+                                                          item("Settings...", "", [this] {
+                                                                   panel(PanelKind::ModelInfo).show();
+                                                                   panel(PanelKind::ModelInfo).showAnimation();
+                                                               })})});
 
         auto camera = menuOf("_Camera", {item("Previous", "", [this] { editor_.previousView(); }, [this] { return editor_.hasPreviousView(); }), item("Next", "", [this] { editor_.nextView(); }, [this] { return editor_.hasNextView(); }), line(),
                                          menuOf("Standard Views", {viewItem("Top", StandardView::Top, "F2"), viewItem("Bottom", StandardView::Bottom), viewItem("Front", StandardView::Front, "F3"), viewItem("Back", StandardView::Back), viewItem("Left", StandardView::Left),
@@ -1030,6 +1035,11 @@ namespace sketch::app
                     goToScene(i);
                     viewport_->requestFocus();
                 });
+                tab->setOnContextMenuRequested([this, i, at = tab.get()](ContextMenuEvent& event) {
+                    context_ = sceneMenu(i);
+                    context_->show(*at, event.getScreenX(), event.getScreenY());
+                    event.consume();
+                });
                 tabButtons_.push_back(tab);
                 tabs_->getItems().add(tab);
             }
@@ -1103,6 +1113,47 @@ namespace sketch::app
             editor_.document.adjust([&](Model& m) { m.scenes[scene].picture = std::make_shared<const Bytes>(encodePng(image)); });
             update();
         });
+    }
+
+    void MainWindow::removeScene(std::size_t scene)
+    {
+        if (scene >= editor_.document.model().scenes.size())
+            return;
+        editor_.tool().cancel();
+        commands::removeScene(editor_.document, scene);
+        if (scene_ != NO_SCENE && scene_ >= scene)
+            scene_ = scene_ == scene ? NO_SCENE : scene_ - 1;
+        update();
+    }
+
+    void MainWindow::moveScene(std::size_t scene, bool later)
+    {
+        editor_.tool().cancel();
+        const std::size_t to = commands::moveScene(editor_.document, scene, later);
+        if (scene_ == scene || scene_ == to)
+            scene_ = scene_ == scene ? to : scene;
+        update();
+    }
+
+    std::shared_ptr<ContextMenu> MainWindow::sceneMenu(std::size_t scene)
+    {
+        auto menu = std::make_shared<ContextMenu>();
+        const auto add = [&](const std::string& text, std::function<void()> action, bool enabled = true) {
+            auto entry = item(text, "", std::move(action));
+            entry->setDisable(!enabled);
+            menu->getItems().add(entry);
+        };
+        const std::size_t count = editor_.document.model().scenes.size();
+        add("Move Left", [this, scene] { moveScene(scene, false); }, scene > 0);
+        add("Move Right", [this, scene] { moveScene(scene, true); }, scene + 1 < count);
+        menu->getItems().add(line());
+        add("Add Scene", [this] { addScene(); });
+        add("Update Scene", [this, scene] { updateScene(scene); });
+        add("Delete Scene", [this, scene] { removeScene(scene); });
+        menu->getItems().add(line());
+        add(playing_ ? "Stop" : "Play", [this] { play(!playing_); }, playing_ || count > 1);
+        add("Scenes...", [this] { panel(PanelKind::Scenes).show(); });
+        return menu;
     }
 
     void MainWindow::updateScene(std::size_t scene)

@@ -264,5 +264,8 @@ namespace sketch::commands
     int projectPhoto(Document& document, const std::vector<Id>& faces, const Scene& scene);
     /// Shows the model as a scene keeps it, except for the camera. This is looking, not changing: there is nothing to undo.
     void show(Document& document, const Scene& scene);
+    void removeScene(Document& document, std::size_t scene);
+    /// Changes places with the scene before or after it. @return where it is then
+    std::size_t moveScene(Document& document, std::size_t scene, bool later);
     /// @}
 }

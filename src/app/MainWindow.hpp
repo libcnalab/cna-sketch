@@ -140,6 +140,10 @@ namespace sketch::app
         /// Asks for a photograph and matches a new scene to it.
         void addPhoto();
         void updateScene(std::size_t scene);
+        void removeScene(std::size_t scene);
+        void moveScene(std::size_t scene, bool later);
+        /// What can be done with the scene of a tab.
+        [[nodiscard]] std::shared_ptr<ContextMenu> sceneMenu(std::size_t scene);
         /// Takes a small picture of the view for the list of scenes.
         void pictureScene(std::size_t scene);
         void play(bool on);

@@ -1093,6 +1093,22 @@ namespace sketch::commands
         });
     }
 
+    void removeScene(Document& document, std::size_t scene)
+    {
+        if (scene < document.model().scenes.size())
+            change(document, "Delete Scene", [scene](Model& m) { m.scenes.erase(m.scenes.begin() + static_cast<std::ptrdiff_t>(scene)); });
+    }
+
+    std::size_t moveScene(Document& document, std::size_t scene, bool later)
+    {
+        const std::size_t count = document.model().scenes.size();
+        if (scene >= count || (later ? scene + 1 >= count : scene == 0))
+            return scene;
+        const std::size_t to = later ? scene + 1 : scene - 1;
+        change(document, "Move Scene", [scene, to](Model& m) { std::swap(m.scenes[scene], m.scenes[to]); });
+        return to;
+    }
+
     int repair(Document& document)
     {
         std::vector<Id> unsound;

@@ -314,6 +314,33 @@ TEST(Commands, ScenesKeepTheViewWithoutSteps)
     EXPECT_EQ(document.undoName(), last);
 }
 
+TEST(Commands, ScenesAreMovedAndRemoved)
+{
+    Document document;
+    commands::change(document, "Scenes", [](Model& m) {
+        for (const char* name : {"A", "B", "C"})
+            m.scenes.emplace_back().name = name;
+    });
+    const auto names = [&document] {
+        std::string all;
+        for (const Scene& scene : document.model().scenes)
+            all += scene.name;
+        return all;
+    };
+    EXPECT_EQ(commands::moveScene(document, 0, true), 1U);
+    EXPECT_EQ(names(), "BAC");
+    EXPECT_EQ(commands::moveScene(document, 2, true), 2U);
+    EXPECT_EQ(commands::moveScene(document, 0, false), 0U);
+    EXPECT_EQ(names(), "BAC");
+    EXPECT_EQ(commands::moveScene(document, 2, false), 1U);
+    EXPECT_EQ(names(), "BCA");
+    commands::removeScene(document, 1);
+    commands::removeScene(document, 5);
+    EXPECT_EQ(names(), "BA");
+    document.undo();
+    EXPECT_EQ(names(), "BCA");
+}
+
 TEST(Commands, ScenesKeepWhatIsHidden)
 {
     Hand hand;

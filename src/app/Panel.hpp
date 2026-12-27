@@ -36,6 +36,10 @@ namespace sketch::app
         };
         /// Where the panels are that are shown now, see Panel::place().
         std::function<std::vector<Taken>()> placesTaken;
+        std::function<void(std::size_t scene)> removeScene;
+        std::function<void(std::size_t scene, bool later)> moveScene;
+        /// The one that was shown last; beyond the last one if there is none.
+        std::function<std::size_t()> currentScene;
     };
 
     /// A small window beside the model that shows a part of it. It is built anew when that part has changed from elsewhere.
@@ -61,6 +65,8 @@ namespace sketch::app
         void refresh();
         /// Turns to where what is chosen is changed, if the panel has such a page.
         virtual void showEditing() {}
+        /// Turns to the settings of the animation, if the panel has them.
+        virtual void showAnimation() {}
 
     protected:
         /// Shown at the left of the view at first, away from the others.

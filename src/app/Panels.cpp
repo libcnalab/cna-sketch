@@ -610,13 +610,14 @@ namespace sketch::app
             std::string state() const override
             {
                 std::ostringstream text;
-                text << chosen_ << ' ' << shows_ << details_ << ' ' << model().sceneSeconds << ' ' << model().sceneDelay;
+                text << chosen_ << ' ' << context_.currentScene() << ' ' << shows_ << details_ << ' ' << model().sceneSeconds << ' ' << model().sceneDelay;
                 for (const auto& s : model().scenes)
                     text << '|' << s.name << '/' << s.description << s.inAnimation << s.keepsCamera << s.keepsStyle << s.keepsShadows << s.keepsLayers << s.keepsHidden << s.keepsSections << s.keepsAxes << s.picture.get();
                 return text.str();
             }
             std::shared_ptr<Node> build() override
             {
+                follow();
                 auto box = column();
                 const auto& scenes = model().scenes;
                 const bool any = chosen_ < scenes.size();
@@ -707,9 +708,7 @@ namespace sketch::app
             void remove()
             {
                 run([&] {
-                    if (chosen_ >= model().scenes.size())
-                        return;
-                    commands::change(document(), "Delete Scene", [&](Model& m) { m.scenes.erase(m.scenes.begin() + static_cast<std::ptrdiff_t>(chosen_)); });
+                    context_.removeScene(chosen_);
                     chosen_ = chosen_ == 0 ? 0 : chosen_ - 1;
                 });
             }
@@ -807,10 +806,19 @@ namespace sketch::app
                 if (to < 0 || to >= static_cast<std::ptrdiff_t>(model().scenes.size()))
                     return;
                 run([&] {
-                    commands::change(document(), "Move Scene", [&](Model& m) { std::swap(m.scenes[chosen_], m.scenes[static_cast<std::size_t>(to)]); });
+                    context_.moveScene(chosen_, by > 0);
                     chosen_ = static_cast<std::size_t>(to);
                 });
             }
+            /// Another scene is shown now, by a tab or a key: it is the chosen one here, too.
+            void follow()
+            {
+                const std::size_t now = context_.currentScene();
+                if (now != current_ && now < model().scenes.size())
+                    chosen_ = now;
+                current_ = now;
+            }
+            std::size_t current_ = static_cast<std::size_t>(-1);
             std::size_t chosen_ = 0;
             int shows_ = std::clamp(std::atoi(settings::get("scene list", "2").c_str()), 0, 3); ///< small, large, details, list
             bool details_ = settings::get("scene details", "on") == "on";
@@ -1161,6 +1169,11 @@ namespace sketch::app
         {
         public:
             explicit ModelInfo(Context& context) : Panel(context, "Model Info", 520, 400) {}
+            void showAnimation() override
+            {
+                page_ = Page::Animation;
+                rebuildLater();
+            }
 
         protected:
             std::string state() const override { return std::to_string(document().revision()) + ' ' + std::to_string(static_cast<int>(page_)) + (nested_ ? " all" : "") + (byComponent_ ? " by" : "") + context_.file().string() + (document().isModified() ? "*" : ""); }
