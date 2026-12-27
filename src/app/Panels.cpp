@@ -169,13 +169,7 @@ namespace sketch::app
                     const Id id = first.id;
                     const Instance& instance = d.instances[id];
                     box->getChildren().add(row("Name", field(instance.name, [this, id](const std::string& name) {
-                                                   run([&] {
-                                                       if (!document().activeContent().instances.has(id))
-                                                           return;
-                                                       document().begin("Rename");
-                                                       document().active().instances[id].name = name;
-                                                       document().commit();
-                                                   });
+                                                   run([&] { commands::renameInstance(document(), id, name); });
                                                })));
                     const Id definition = instance.definition;
                     if (model().definition(definition).kind == Definition::Kind::Component)
@@ -560,16 +554,19 @@ namespace sketch::app
                 auto root = std::make_shared<TreeItem<std::string>>(nameOfFile());
                 root->setExpanded(true);
                 places_[root.get()] = {};
-                std::shared_ptr<TreeItem<std::string>> selected;
+                std::vector<std::shared_ptr<TreeItem<std::string>>> selected;
                 fill(*root, Model::ROOT, {}, 0, selected);
                 auto tree = std::make_shared<TreeView<std::string>>(root);
                 tree->setCellFactory([this](auto&) { return std::make_shared<Entry>(*this); });
-                if (selected)
-                    tree->getSelectionModel()->select(selected);
-                tree->getSelectionModel()->selectedItemProperty().addListener([this](const auto&, const auto&, const std::shared_ptr<TreeItem<std::string>>& item) {
-                    const auto at = item ? places_.find(item.get()) : places_.end();
-                    if (at != places_.end())
-                        own([&] { go(at->second, false); });
+                tree->getSelectionModel()->setSelectionMode(SelectionMode::MULTIPLE);
+                for (const auto& item : selected)
+                    tree->getSelectionModel()->select(item);
+                tree->getSelectionModel()->getSelectedItems().addListener([this, weak = std::weak_ptr(tree)](collections::ObservableList<std::shared_ptr<TreeItem<std::string>>>::Change&) {
+                    // Not until all of the selection is as it will be.
+                    application::Platform::runLater([this, weak] {
+                        if (const auto one = weak.lock(); one && one->getScene())
+                            choose(*one);
+                    });
                 });
                 tree->setOnMouseClicked([this, tree = tree.get()](MouseEvent& event) {
                     const auto item = tree->getSelectionModel()->getSelectedItem();
@@ -582,7 +579,7 @@ namespace sketch::app
                     const auto at = item ? places_.find(item.get()) : places_.end();
                     if (at == places_.end() || at->second.empty())
                         return;
-                    own([&] { go(at->second, false); });
+                    choose(*tree);
                     context_.showMenu(*tree, event.getScreenX(), event.getScreenY());
                     event.consume();
                 });
@@ -664,13 +661,31 @@ namespace sketch::app
                 if (!why.empty())
                     context_.editor.tell(why);
             }
+            /// Selects in the model what is selected in the list: that which was clicked last, and what is in the same group.
+            void choose(TreeView<std::string>& tree)
+            {
+                const auto* last = placeOf(tree.getSelectionModel()->getSelectedItem());
+                if (!last)
+                    return;
+                const std::vector<Id> place = *last;
+                Selection some;
+                if (!place.empty())
+                    for (const auto& item : tree.getSelectionModel()->getSelectedItems())
+                        if (const auto* other = placeOf(item); other && other->size() == place.size() && std::equal(place.begin(), place.end() - 1, other->begin()))
+                            some.insert({Entity::Kind::Instance, other->back()});
+                own([&] {
+                    go(place, false);
+                    if (some.size() > 1 && document().path().size() + 1 == place.size())
+                        document().select(some);
+                });
+            }
             std::vector<Id> dragged_;
             [[nodiscard]] std::string nameOfFile() const
             {
                 const auto name = context_.file().stem().u8string();
                 return name.empty() ? "Untitled" : std::string(name.begin(), name.end());
             }
-            bool fill(TreeItem<std::string>& parent, Id definition, const std::vector<Id>& path, int depth, std::shared_ptr<TreeItem<std::string>>& selected)
+            bool fill(TreeItem<std::string>& parent, Id definition, const std::vector<Id>& path, int depth, std::vector<std::shared_ptr<TreeItem<std::string>>>& selected)
             {
                 bool any = false;
                 if (depth > 20)
@@ -702,7 +717,7 @@ namespace sketch::app
                     item->setExpanded(!filter_.empty() || expandAll_ || expanded_.contains(place) || (place.size() <= open.size() && std::equal(place.begin(), place.end(), open.begin())));
                     places_[item.get()] = place;
                     if (path == open && document().isSelected({Entity::Kind::Instance, i}))
-                        selected = item;
+                        selected.push_back(item);
                     parent.getChildren().add(item);
                     any = true;
                 }

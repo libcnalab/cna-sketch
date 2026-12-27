@@ -69,6 +69,8 @@ namespace sketch::commands
     void makeUnique(Document& document);
     [[nodiscard]] bool canMakeUnique(const Document& document);
     void setLocked(Document& document, bool locked);
+    /// Names one group or component of the open group.
+    void renameInstance(Document& document, Id instance, const std::string& name);
     void rename(Document& document, Id definition, const std::string& name, const std::string& description);
     /// @}
 

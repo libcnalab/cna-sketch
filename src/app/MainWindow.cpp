@@ -77,7 +77,22 @@ namespace sketch::app
           panelContext_{stage_, editor_, [this](const std::string& header, const std::string& text) { showError(header, text); }, [this](std::size_t scene) { goToScene(scene); }, [this] { addScene(); },
                         [this](const std::set<std::size_t>& scenes) { updateScenes(scenes); }, [this](const std::set<std::size_t>& scenes) { pictureScenes(scenes); }, [this](Vec2 pixel, std::function<void(sketch::Color)> done) { viewport_->askColor(pixel, std::move(done)); }, [this] { return viewport_->thumbnail(); }, [this] { return path_; },
                         [this](Node& at, double x, double y) {
-                            context_ = buildContextMenu(true);
+                            // Of what is selected; where the mouse was in the view does not matter here.
+                            context_ = buildContextMenu(false);
+                            Document& document = editor_.document;
+                            if (const auto some = document.selected(Entity::Kind::Instance); some.size() == 1 && document.selection().size() == 1)
+                            {
+                                auto rename = std::make_shared<MenuItem>("Rename...");
+                                rename->setOnAction([this, id = *some.begin()] {
+                                    application::Platform::runLater([this, id] {
+                                        const auto& all = editor_.document.activeContent().instances;
+                                        if (!all.has(id))
+                                            return;
+                                        editor_.askText("Name", all[id].name, [this, id](const std::string& name) { commands::renameInstance(editor_.document, id, name); });
+                                    });
+                                });
+                                context_->getItems().addAll(line(), rename);
+                            }
                             if (!context_->getItems().isEmpty())
                                 context_->show(at, x, y);
                         },

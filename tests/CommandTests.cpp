@@ -279,6 +279,22 @@ TEST(Commands, LayersKeepWhatIsOnThem)
     EXPECT_TRUE(hand.mesh().empty());
 }
 
+TEST(Commands, AGroupGetsAName)
+{
+    Hand hand;
+    hand.box(200, 100, 80);
+    Document& document = hand.editor.document;
+    hand.editor.selectAll();
+    const Id box = commands::makeInstance(document, Definition::Kind::Group);
+    commands::renameInstance(document, box, "Chest");
+    EXPECT_EQ(document.activeContent().instances[box].name, "Chest");
+    EXPECT_EQ(document.undoName(), "Rename");
+    hand.editor.undo();
+    commands::renameInstance(document, box, "");
+    commands::renameInstance(document, box + 7, "Nobody");
+    EXPECT_EQ(document.undoName(), "Make Group") << "nothing has changed";
+}
+
 TEST(Commands, SeveralLayersAtOnce)
 {
     Hand hand;

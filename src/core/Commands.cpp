@@ -607,6 +607,13 @@ namespace sketch::commands
         changeAxes(document, instance == NONE ? document.activeDefinition() : active.instances[instance].definition, to);
     }
 
+    void renameInstance(Document& document, Id instance, const std::string& name)
+    {
+        const auto& all = document.activeContent().instances;
+        if (all.has(instance) && all[instance].name != name)
+            run(document, "Rename", [&] { document.active().instances[instance].name = name; });
+    }
+
     void rename(Document& document, Id definition, const std::string& name, const std::string& description)
     {
         const Definition& d = document.model().definition(definition);
