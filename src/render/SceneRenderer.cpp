@@ -132,6 +132,13 @@ namespace sketch
                 Id front, back, layer;
                 bool casts, receives; ///< shadows
                 int first, triangles;
+                /// One face of it. What one can see through is drawn face by face, the farthest first.
+                struct Part
+                {
+                    Vec3 center;
+                    int first, triangles;
+                };
+                std::vector<Part> parts;
             };
             std::vector<Batch> batches;
             std::unique_ptr<gfx::VertexBuffer> faces, edges;
@@ -340,13 +347,16 @@ namespace sketch
         std::vector<FaceVertex> corners;
         for (const auto& [look, some] : groups)
         {
-            Solid::Batch batch{std::get<0>(look), std::get<1>(look), std::get<2>(look), std::get<3>(look), std::get<4>(look), static_cast<int>(corners.size()), 0};
+            Solid::Batch batch{std::get<0>(look), std::get<1>(look), std::get<2>(look), std::get<3>(look), std::get<4>(look), static_cast<int>(corners.size()), 0, {}};
             for (const Id f : some)
             {
+                const auto begin = corners.size();
+                Box around;
                 const Face& face = mesh.faces[f];
                 const PlaneFrame frame(face.plane);
                 const Placement onFront = mesh.shownPlacement(face, false), onBack = mesh.shownPlacement(face, true);
                 const auto add = [&](Vec3 p, Vec3 normal) {
+                    around.add(p);
                     FaceVertex& corner = corners.emplace_back();
                     const Vec2 at = onPlane(frame, p);
                     const Vec3 front = onFront.raw(at), back = onBack.raw(at);
@@ -366,6 +376,8 @@ namespace sketch
                 else
                     for (const Id v : mesh.triangleVertices(f))
                         add(mesh.position(v), smooth.at(f, v));
+                if (corners.size() > begin)
+                    batch.parts.push_back({around.center(), static_cast<int>(begin), static_cast<int>(corners.size() - begin) / 3});
             }
             batch.triangles = (static_cast<int>(corners.size()) - batch.first) / 3;
             if (batch.triangles > 0)
@@ -974,6 +986,7 @@ namespace sketch
             const Device::Solid* solid;
             const Device::Solid::Batch* batch;
             double depth;
+            int first, triangles;
         };
         std::vector<Draw> opaque, transparent;
         const bool materials = style.faces == Style::Faces::Shaded || style.faces == Style::Faces::Textured;
@@ -996,8 +1009,24 @@ namespace sketch
             {
                 const bool clearly = style.xray || (materials && !style.colorByLayer && style.transparency &&
                                                     (isClear(batch.front != NONE ? batch.front : place.material) || isClear(batch.back != NONE ? batch.back : place.material)));
-                (clearly ? transparent : opaque).push_back({&place, &solid, &batch, depth});
+                (clearly ? transparent : opaque).push_back({&place, &solid, &batch, depth, batch.first, batch.triangles});
             }
+        }
+        // One by one, unless there are so many that it would take too long.
+        std::size_t count = 0;
+        for (const Draw& one : transparent)
+            count += one.batch->parts.size();
+        if (count <= 5000)
+        {
+            std::vector<Draw> single;
+            single.reserve(count);
+            for (const Draw& one : transparent)
+                for (const auto& face : one.batch->parts)
+                {
+                    const Vec3 center = one.place->world.point(face.center);
+                    single.push_back({one.place, one.solid, one.batch, camera.perspective ? distance(center, eye) : projection.depth(center), face.first, face.triangles});
+                }
+            transparent = std::move(single);
         }
         std::ranges::stable_sort(transparent, std::greater{}, &Draw::depth);
 
@@ -1024,8 +1053,15 @@ namespace sketch
             Device::set(effect, "BackMap", 1);
             Device::set(effect, "ShadowMap", 2);
             const Place* last = nullptr;
+            const Device::Solid::Batch* like = nullptr;
             for (const Draw& one : draws)
             {
+                if (one.place == last && one.batch == like)
+                {
+                    graphics.DrawPrimitives(gfx::PrimitiveType::TriangleList, one.first, one.triangles);
+                    continue;
+                }
+                like = one.batch;
                 const Place& place = *one.place;
                 if (&place != last)
                 {
@@ -1073,7 +1109,7 @@ namespace sketch
                 graphics.getSamplerStatesProperty()[0] = d.repeat;
                 graphics.getSamplerStatesProperty()[1] = d.repeat;
                 graphics.getSamplerStatesProperty()[2] = gfx::SamplerState::PointClamp;
-                graphics.DrawPrimitives(gfx::PrimitiveType::TriangleList, one.batch->first, one.batch->triangles);
+                graphics.DrawPrimitives(gfx::PrimitiveType::TriangleList, one.first, one.triangles);
             }
             graphics.SetVertexBuffer(nullptr);
         };
@@ -1173,8 +1209,45 @@ namespace sketch
             if (style.endpoints)
                 drawEdges(false, style.endpointLength);
         }
+        // ---- the selection ----
+        Loose chosenLines{eye, {}, {}}, dots{eye, {}, {}};
+        if (!marked.empty())
+        {
+            const Definition& active = document.activeContent();
+            for (const Entity& entity : marked)
+            {
+                if (!document.exists(entity))
+                    continue;
+                if (entity.kind == Entity::Kind::Edge)
+                {
+                    // What is not to be seen otherwise shows that it is selected, too.
+                    const Edge& edge = active.mesh.edges[entity.id];
+                    const auto [a, b] = active.mesh.ends(entity.id);
+                    chosenLines.line(world.point(a), world.point(b), selected, 3 * scale, edge.soft || edge.hidden);
+                }
+                else if (entity.kind == Entity::Kind::Face)
+                {
+                    const auto& corners = picture.shapes.corners(model, active, entity.id);
+                    for (std::size_t i = 0; i + 2 < corners.size(); i += 3)
+                        dots.triangle(world.point(corners[i]), world.point(corners[i + 1]), world.point(corners[i + 2]), selectedDots);
+                }
+                else if (entity.kind == Entity::Kind::Instance)
+                {
+                    const Instance& instance = active.instances[entity.id];
+                    const Box box = model.bounds(instance.definition);
+                    if (!box.isEmpty())
+                        chosenLines.box(box, placeOf(instance, model.definition(instance.definition), world, camera), instance.locked ? style.locked : selected, 1.6 * scale);
+                }
+            }
+        }
+
+        // What lies behind faces that one can see through is paler: it is there before them.
+        graphics.setDepthStencilStateProperty(gfx::DepthStencilState::Default);
+        if (style.showAxes)
+            drawAxes(toClip, farthest, 0);
         if (!transparent.empty())
         {
+            drawLoose(chosenLines, toClip, 0.00005);
             graphics.setBlendStateProperty(d.over);
             graphics.setDepthStencilStateProperty(reading);
             graphics.setRasterizerStateProperty(facesBehind);
@@ -1384,46 +1457,14 @@ namespace sketch
                 box.high += room;
                 loose.box(box, world, GROUP_BOX, scale, true);
             }
-        graphics.setDepthStencilStateProperty(gfx::DepthStencilState::Default);
-        if (style.showAxes)
-            drawAxes(toClip, farthest, 0);
         graphics.setDepthStencilStateProperty(reading);
         drawGuides(toClip, farthest * 2.5, 0.00001);
         drawLoose(loose, toClip, 0.00001);
 
         // ---- the selection ----
-        if (!marked.empty())
-        {
-            Loose chosen{eye, {}, {}}, dots{eye, {}, {}};
-            const Definition& active = document.activeContent();
-            for (const Entity& entity : marked)
-            {
-                if (!document.exists(entity))
-                    continue;
-                if (entity.kind == Entity::Kind::Edge)
-                {
-                    // What is not to be seen otherwise shows that it is selected, too.
-                    const Edge& edge = active.mesh.edges[entity.id];
-                    const auto [a, b] = active.mesh.ends(entity.id);
-                    chosen.line(world.point(a), world.point(b), selected, 3 * scale, edge.soft || edge.hidden);
-                }
-                else if (entity.kind == Entity::Kind::Face)
-                {
-                    const auto& corners = picture.shapes.corners(model, active, entity.id);
-                    for (std::size_t i = 0; i + 2 < corners.size(); i += 3)
-                        dots.triangle(world.point(corners[i]), world.point(corners[i + 1]), world.point(corners[i + 2]), selectedDots);
-                }
-                else if (entity.kind == Entity::Kind::Instance)
-                {
-                    const Instance& instance = active.instances[entity.id];
-                    const Box box = model.bounds(instance.definition);
-                    if (!box.isEmpty())
-                        chosen.box(box, placeOf(instance, model.definition(instance.definition), world, camera), instance.locked ? style.locked : selected, 1.6 * scale);
-                }
-            }
-            drawLoose(dots, toClip, 0.00002, true);
-            drawLoose(chosen, toClip, 0.00005);
-        }
+        drawLoose(dots, toClip, 0.00002, true);
+        if (transparent.empty())
+            drawLoose(chosenLines, toClip, 0.00005);
 
         // ---- over everything ----
         veils = false;
