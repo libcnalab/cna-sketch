@@ -39,7 +39,7 @@ a trademark of its owner, who has nothing to do with this program.
   section planes, scenes with animated transitions, walking and looking around, perspective with two vanishing points. A camera can be matched to a photo,
   which then is drawn over and projected onto the faces.
 - **One's own ways**: keys for every command of the menus, one's own drawings as templates for new ones.
-- **Importing**: COLLADA with its components, 3DS and Wavefront OBJ with materials and textures, other `.csk` models as components, pictures onto faces, as textures or to match the camera with.
+- **Importing**: COLLADA with its components, 3DS and Wavefront OBJ with materials and textures, other `.csk` models as components, ground from heights (`.dem`, `.asc`), pictures onto faces, as textures or to match the camera with.
 - **Exporting**: pictures (PNG, in any size, also with a transparent background), the scenes as a film (AVI) or as single pictures, PDF, COLLADA, Wavefront OBJ, glTF.
 - **Printing**: on a page of any usual size, without perspective also to a scale such as 1 : 50. It needs CUPS (Linux, macOS).
 - **Measuring**: axes that can be placed anywhere, tape measure, protractor, guides, dimensions that follow what they measure, radius and

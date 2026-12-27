@@ -180,6 +180,23 @@ namespace sketch::app::dialogs
         return imports::ObjOptions{units()[static_cast<std::size_t>(unit)].second, up, merge};
     }
 
+    std::optional<imports::GroundOptions> askGround(stage::Window& owner)
+    {
+        static imports::GroundOptions last;
+        auto points = std::make_shared<TextField>(std::to_string(last.points));
+        points->setPrefColumnCount(6);
+        auto low = option("Put the lowest place at the height of the origin", last.fromZero), colored = option("Color by height", last.colored);
+        auto box = std::make_shared<VBox>(8);
+        box->getChildren().addAll(std::make_shared<Label>("More points follow the ground better, fewer are quicker to work with."), line("Points", points), low, colored);
+        if (!ask(owner, "Import Ground", box))
+            return std::nullopt;
+        if (const auto wanted = parseNumber(points->getText()); wanted && *wanted >= 3)
+            last.points = static_cast<std::size_t>(std::min(*wanted, 20000.0));
+        last.fromZero = low->isSelected();
+        last.colored = colored->isSelected();
+        return last;
+    }
+
     std::optional<commands::SceneParts> askSceneParts(stage::Window& owner, std::size_t scenes)
     {
         static commands::SceneParts last{.camera = false};

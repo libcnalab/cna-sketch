@@ -32,6 +32,8 @@ namespace sketch::app::dialogs
     /// What was chosen the last time is offered again. @{
     [[nodiscard]] std::optional<lettering::Options> askText(stage::Window& owner, const Units& units);
     [[nodiscard]] std::optional<imports::ObjOptions> askObj(stage::Window& owner, const std::string& title, bool& yUp);
+    /// How ground is made of a file with heights.
+    [[nodiscard]] std::optional<imports::GroundOptions> askGround(stage::Window& owner);
     [[nodiscard]] std::optional<commands::SceneParts> askSceneParts(stage::Window& owner, std::size_t scenes);
     /// @}
 }

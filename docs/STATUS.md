@@ -14,7 +14,7 @@ SketchUp 8; the lists below say what is missing.
 
 ## How it was tested
 
-- 302 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
+- 307 tests of geometry, tools, commands and files, without a window, with AddressSanitizer and UndefinedBehaviorSanitizer.
 - By eye, in a private X server with software OpenGL (`tools/run_in_window.sh`): drawing and typed dimensions, most tools, all panels, styles,
   shadows, fog, sections, scenes and their animation, components, opening and saving.
 - By eye, for Materials, Components and Styles: choosing and applying from the library, the color wheel, tinted textures, opacity, both ways of
@@ -64,6 +64,7 @@ SketchUp 8; the lists below say what is missing.
 - By tests and by eye: COLLADA is written and read. SketchUp 8 takes a file of this program without complaint and shows the same model with the same textures, and its own export comes in as one group with
   its component; the files are valid by the schema of COLLADA 1.4.1. Not tried: files of other programs, more than a small model.
 - By tests and by eye: 3DS is read. A house written by Assimp looks the same here and in SketchUp 8, where its colors are missing. Not tried: textures of a 3DS file, files of other programs.
+- By tests and by eye: ground from heights. A hill written for the test has the same shape here and in SketchUp 8; 1201 x 1201 heights take a few seconds. Not tried: files of a surveying office.
 - By tests and by eye: while a menu is open, also one of a window, the status line tells what the entry under the mouse does.
 - By eye: renaming a scene from its menu, deleting two at once, a dimension that changes from radius to diameter.
 - By tests and by eye: File > Import takes pictures, as a picture that lies on a face or the ground and goes with it, or as the texture of a face; by eye alone: as a photograph, the menu of a picture, exporting and reloading it, Ctrl while placing; not tried in the window: the arrow keys while placing.
@@ -96,7 +97,7 @@ SketchUp 8; the lists below say what is missing.
 
 ## Missing compared with SketchUp 8
 
-- import of terrain (DEM); DXF, DWG and the other formats of SketchUp Pro
+- DXF, DWG and the other formats of SketchUp Pro
 - Generate Report
 
 Left out on purpose: `.skp`, Google Earth, 3D Warehouse, Building Maker, places on a map and Photo Textures, LayOut, Ruby, dynamic components,
@@ -116,6 +117,7 @@ Known limits of what is new:
 - Two-point perspective ends when the view is turned.
 - 3D text uses the fonts that are installed. Fonts are not kept in the file: the letters are faces like others.
 - Import reads faces, lines, materials, textures, groups and smooth edges of OBJ. Curved surfaces (`curv`, `surf`) are left out.
+- Ground is read from digital elevation models of the USGS in their old form (`.dem`) and from Esri ASCII grids (`.asc`), not from SDTS (`.ddf`) or GeoTIFF.
 - Of 3DS files the meshes and materials are read; no cameras, lights, movement or hierarchy.
 - COLLADA says nothing of layers, guides, texts and scenes, so they are not written. Read are polygons, lines, places, materials and textures; no cameras, lights, animation, skins or splines.
 - Ground is worked on along the blue axis. Smoove, Add Detail and Flip Edge work in the group that is open, Stamp and Drape also from outside.

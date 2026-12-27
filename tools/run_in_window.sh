@@ -27,8 +27,17 @@ xvfb-run -a -s "-screen 0 ${SCREEN:-1280x800}x24" bash -c '
 "$WM" & manager=$!; sleep 0.2
 "$PROGRAM" ${MODEL:+"$MODEL"} > "$OUT/log" 2>&1 & program=$!
 for i in $(seq 100); do window=$(xdotool search --onlyvisible --pid $program 2>/dev/null | head -1); [ -n "$window" ] && break; sleep 0.1; done
+# It puts itself in the middle until the model is open, which takes its time on a busy computer.
+name=$(basename "${MODEL%.csk}"); [ -n "$MODEL" ] || name=" - CNA Sketch"
+for i in $(seq 200); do case "$(xdotool getwindowname "$window")" in *"$name"*) break ;; esac; sleep 0.1; done
 sleep 1.5
-xdotool windowmove "$window" 0 0 windowsize "$window" $(echo "${SCREEN:-1280x800}" | tr x " "); sleep 0.6
+size=$(echo "${SCREEN:-1280x800}" | tr x " ")
+for i in $(seq 20); do
+    xdotool windowmove "$window" 0 0 windowsize "$window" $size; sleep 0.6
+    eval "$(xdotool getwindowgeometry --shell "$window" | grep -E "^(X|Y|WIDTH|HEIGHT)=")"
+    [ "$X $Y $WIDTH $HEIGHT" = "0 0 $size" ] && break
+done
+[ "$X $Y $WIDTH $HEIGHT" = "0 0 $size" ] || echo "the window is at $X $Y, $WIDTH x $HEIGHT"
 xdotool windowfocus "$window"; sleep 0.4; n=0
 while IFS= read -r line; do
     case "$line" in

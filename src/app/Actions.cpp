@@ -223,7 +223,8 @@ namespace sketch::app
                 return;
             }
             const Bytes data = file::readBytes(*path);
-            if (extension != ".obj" && extension != ".3ds" && extension != ".dae")
+            const bool isGround = extension == ".dem" || extension == ".asc";
+            if (extension != ".obj" && extension != ".3ds" && extension != ".dae" && !isGround)
             {
                 if (!decodeImage(data))
                     throw std::runtime_error("It is no picture that can be read.");
@@ -238,9 +239,10 @@ namespace sketch::app
             }
             // COLLADA says itself in what it is measured.
             static bool objUp = true, threeUp = false;
-            const auto options = extension == ".dae" ? imports::ObjOptions{} : extension == ".3ds" ? dialogs::askObj(stage_, "Import 3DS", threeUp) : dialogs::askObj(stage_, "Import Wavefront OBJ", objUp);
+            const auto ground = isGround ? dialogs::askGround(stage_) : std::nullopt;
+            const auto options = extension == ".dae" || isGround ? imports::ObjOptions{} : extension == ".3ds" ? dialogs::askObj(stage_, "Import 3DS", threeUp) : dialogs::askObj(stage_, "Import Wavefront OBJ", objUp);
             viewport_->requestFocus();
-            if (!options)
+            if (!options || (isGround && !ground))
                 return;
             const auto fileBeside = [&](const std::string& other) -> std::optional<Bytes> {
                 std::error_code error;
@@ -256,7 +258,7 @@ namespace sketch::app
                     return std::nullopt;
                 }
             };
-            const imports::Imported read = extension == ".dae" ? imports::fromCollada(data, options->merge, fileBeside) : extension == ".3ds" ? imports::from3ds(data, *options, fileBeside) : imports::fromObj(data, *options, fileBeside);
+            const imports::Imported read = isGround ? imports::fromHeights(data, *ground) : extension == ".dae" ? imports::fromCollada(data, options->merge, fileBeside) : extension == ".3ds" ? imports::from3ds(data, *options, fileBeside) : imports::fromObj(data, *options, fileBeside);
             Document& document = editor_.document;
             const commands::Clip clip = commands::clipOf(read.model, name);
             document.begin("Import");

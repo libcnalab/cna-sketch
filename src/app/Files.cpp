@@ -67,12 +67,18 @@ namespace sketch::app::files
         void prepare(stage::FileChooser& chooser, const std::string& title, const Kind& kind, const std::filesystem::path& beside, const std::filesystem::path& usual)
         {
             chooser.setTitle(title);
-            std::vector<std::string> patterns;
-            for (const auto& extension : kind.extensions)
-                patterns.push_back("*" + extension);
-            if (patterns.empty())
-                patterns.emplace_back("*");
-            chooser.getExtensionFilters().add(stage::FileChooser::ExtensionFilter(kind.name, patterns));
+            const auto add = [&](const std::string& name, const std::vector<std::string>& extensions) {
+                std::vector<std::string> patterns;
+                for (const auto& extension : extensions)
+                    patterns.push_back("*" + extension);
+                if (patterns.empty())
+                    patterns.emplace_back("*");
+                chooser.getExtensionFilters().add(stage::FileChooser::ExtensionFilter(name, patterns));
+            };
+            if (kind.parts.empty())
+                add(kind.name, kind.extensions);
+            for (const auto& [name, extensions] : kind.parts)
+                add(name, extensions);
             chooser.setInitialDirectory(beginning(kind.place, beside, usual));
         }
     }
@@ -103,7 +109,7 @@ namespace sketch::app::files
     }
     const Kind& imports()
     {
-        static const Kind kind{"Models and pictures", {".csk", ".dae", ".3ds", ".obj", ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tga"}, "imports"};
+        static const Kind kind{"Models and pictures", {}, "imports", {{"Models", {".csk", ".dae", ".3ds", ".obj"}}, {"Ground", {".dem", ".asc"}}, {"Pictures", pictures().extensions}, {"All files", {}}}};
         return kind;
     }
     const Kind& pictures()
@@ -124,9 +130,18 @@ namespace sketch::app::files
         stage::FileChooser chooser;
         const auto usual = usualDirectory(kind.place);
         prepare(chooser, title, kind, usual.empty() ? beside : std::filesystem::path(), usual);
+        // The same part is offered the next time.
+        static std::map<std::string, int> parts;
+        const auto& filters = chooser.getExtensionFilters();
+        if (const int part = parts[kind.place]; part > 0 && part < filters.size())
+            chooser.setSelectedExtensionFilter(filters.get(part));
         const auto path = chooser.showOpenDialog(&owner);
         if (path)
+        {
             remember(kind.place, path->parent_path());
+            if (const auto& used = chooser.getSelectedExtensionFilter())
+                parts[kind.place] = std::max(0, filters.indexOf(*used));
+        }
         return path;
     }
 

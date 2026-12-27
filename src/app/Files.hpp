@@ -16,6 +16,8 @@ namespace sketch::app::files
         std::string name;                    ///< for the user, as "Pictures"
         std::vector<std::string> extensions; ///< with the point; the first one is given to what is saved without one of them
         std::string place;                   ///< under what the directory is remembered
+        /// What the user chooses from when it is opened, if these are several kinds: names and extensions, none for all files.
+        std::vector<std::pair<std::string, std::vector<std::string>>> parts{};
     };
     [[nodiscard]] const Kind& models();
     [[nodiscard]] const Kind& components();

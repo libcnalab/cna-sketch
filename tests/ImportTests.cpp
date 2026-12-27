@@ -467,3 +467,171 @@ TEST(Import3ds, DamagedFilesAreRefused)
         }
     }
 }
+
+namespace
+{
+    double hill(int x, int y) { return std::round(200 + 150 * std::exp(-((x - 28) * (x - 28) + (y - 10) * (y - 10)) / 60.0) + 1.5 * y); }
+    std::string text(const char* format, auto... values)
+    {
+        std::array<char, 64> made{};
+        std::snprintf(made.data(), made.size(), format, values...);
+        std::string all(made.data());
+        std::ranges::replace(all, 'E', 'D');
+        return all;
+    }
+    std::string filled(std::string record)
+    {
+        record.resize(1024, ' ');
+        return record;
+    }
+    /// 41 profiles of 31 heights, every 30 m. SketchUp 8 reads a file like this one.
+    std::string dem(int missing = -1)
+    {
+        std::string head = "HILL";
+        head.resize(144, ' ');
+        for (const int v : {1, 1, 1, 13})
+            head += text("%6d", v);
+        for (int i = 0; i < 15; ++i)
+            head += text("%24.15E", 0.0);
+        for (const int v : {2, 2, 4})
+            head += text("%6d", v);
+        for (int i = 0; i < 11; ++i)
+            head += text("%24.15E", 0.0);
+        head += text("%6d", 0) + text("%12.6E", 30.0) + text("%12.6E", 30.0) + text("%12.6E", 1.0) + text("%6d", 1) + text("%6d", 41);
+        std::string all = filled(head);
+        for (int x = 0; x < 41; ++x)
+        {
+            std::string one = text("%6d", 1) + text("%6d", x + 1) + text("%6d", 31) + text("%6d", 1) + text("%24.15E", 500000 + x * 30.0) + text("%24.15E", 4400000.0);
+            for (int i = 0; i < 3; ++i)
+                one += text("%24.15E", 0.0);
+            for (int y = 0; y < 31; ++y)
+                one += text("%6d", x < missing ? -32767 : static_cast<int>(hill(x, y)));
+            all += filled(one);
+        }
+        return all;
+    }
+}
+
+TEST(ImportGround, ADigitalElevationModel)
+{
+    const auto all = imports::heightsOf(bytes(dem()));
+    ASSERT_EQ(all.columns, 41);
+    ASSERT_EQ(all.rows, 31);
+    EXPECT_NEAR(all.stepX, 30000, 1e-6);
+    for (int x = 0; x < 41; ++x)
+        for (int y = 0; y < 31; ++y)
+            ASSERT_NEAR(all.up[all.at(x, y)], hill(x, y) * 1000, 1e-6);
+    // Few points already come near to it, more of them nearer, all of them exactly.
+    double before = 1e9;
+    for (const std::size_t points : {60U, 250U, 5000U})
+    {
+        const Mesh mesh = imports::groundOf(all, points);
+        EXPECT_TRUE(mesh.problems().empty());
+        EXPECT_LE(mesh.vertices.size(), points);
+        double area = 0, worst = 0;
+        for (const Id f : mesh.faces.ids())
+        {
+            EXPECT_GT(mesh.faces[f].plane.normal.z, 0);
+            area += mesh.area(f) * mesh.faces[f].plane.normal.z;
+            const auto corners = mesh.points(mesh.faces[f].outer);
+            for (int x = 0; x < 41; ++x)
+                for (int y = 0; y < 31; ++y)
+                {
+                    const Plane& plane = mesh.faces[f].plane;
+                    const Vec3 p{x * 30000.0, y * 30000.0, (plane.offset - plane.normal.x * x * 30000.0 - plane.normal.y * y * 30000.0) / plane.normal.z};
+                    if (mesh.faceContains(f, p))
+                        worst = std::max(worst, std::abs(p.z - hill(x, y) * 1000));
+                }
+        }
+        EXPECT_NEAR(area, 1.2e6 * 0.9e6, 1);
+        EXPECT_LT(worst, before) << points;
+        before = worst;
+    }
+    EXPECT_LT(before, 1.5);
+}
+
+TEST(ImportGround, WhereNothingIsKnownIsNoGround)
+{
+    const Mesh mesh = imports::groundOf(imports::heightsOf(bytes(dem(12))), 500);
+    EXPECT_NEAR(mesh.bounds().low.x, 12 * 30000, 1e-6);
+    // A hole in the middle.
+    std::string file = "ncols 9\nnrows 9\nxllcorner 100\nyllcorner 100\ncellsize 10\nNODATA_value -9999\n";
+    for (int y = 0; y < 9; ++y)
+        for (int x = 0; x < 9; ++x)
+            file += (x > 2 && x < 6 && y > 2 && y < 6 ? "-9999" : std::to_string((x * 7 + y * 5) % 4) + ".5") + (x == 8 ? "\n" : " ");
+    const auto all = imports::heightsOf(bytes(file));
+    EXPECT_NEAR(all.up[all.at(0, 8)], 500, 1e-9) << "the first line is in the north";
+    const Mesh holed = imports::groundOf(all, 1000);
+    EXPECT_TRUE(holed.problems().empty());
+    double area = 0;
+    for (const Id f : holed.faces.ids())
+        area += holed.area(f) * holed.faces[f].plane.normal.z;
+    EXPECT_LT(area, 80000.0 * 80000 - 20000.0 * 20000 + 1);
+    EXPECT_GT(area, 0.6 * 80000 * 80000);
+}
+
+TEST(ImportGround, FlatGroundNeedsFourPoints)
+{
+    std::string file = "NCOLS 50\nNROWS 40\nXLLCENTER 14.4\nYLLCENTER 50\nCELLSIZE 0.001\n";
+    for (int i = 0; i < 2000; ++i)
+        file += "250 ";
+    const auto read = imports::fromHeights(bytes(file), {1000, true});
+    const Mesh& mesh = read.model.root().mesh;
+    EXPECT_EQ(mesh.vertices.size(), 4U);
+    EXPECT_NEAR(mesh.bounds().high.z, 0, 1e-9);
+    // Degrees: 49 of a thousandth to the east at 50 degrees north.
+    EXPECT_NEAR(mesh.bounds().high.x, 49 * 71.52e3, 100e3);
+    EXPECT_NEAR(mesh.bounds().high.y, 39 * 111.13e3, 1e3);
+}
+
+TEST(ImportGround, IsPaintedByHeight)
+{
+    const auto read = imports::fromHeights(bytes(dem()), {300, false, true});
+    const Mesh& mesh = read.model.root().mesh;
+    ASSERT_EQ(read.model.materials.size(), 1U);
+    const Material& material = read.model.materials[*read.model.materials.ids().begin()];
+    const auto picture = decodeImage(*read.model.textures.at(material.texture));
+    ASSERT_TRUE(picture);
+    const auto colorOver = [&](double x, double y) {
+        for (const Id f : mesh.faces.ids())
+        {
+            const Plane& plane = mesh.faces[f].plane;
+            const Vec3 p{x, y, (plane.offset - plane.normal.x * x - plane.normal.y * y) / plane.normal.z};
+            if (!mesh.faceContains(f, p))
+                continue;
+            const Vec2 at = mesh.faces[f].look.frontPlacement->at(onPlane(PlaneFrame(plane), p));
+            EXPECT_TRUE(at.x > 0 && at.y > 0 && at.x < material.width && at.y < material.height);
+            const int column = static_cast<int>(at.x / material.width * picture->width), row = static_cast<int>((1 - at.y / material.height) * picture->height);
+            return static_cast<int>(picture->rgba[static_cast<std::size_t>((row * picture->width + column) * 4)]);
+        }
+        return -1;
+    };
+    // The top is nearly white, what is low is green, and the corners belong to no other tile.
+    EXPECT_GT(colorOver(28 * 30000.0, 10 * 30000.0), 225);
+    EXPECT_NEAR(colorOver(1, 1), 74, 3);
+    EXPECT_GT(colorOver(1, 30 * 30000.0 - 1), 90);
+}
+
+TEST(ImportGround, DamagedFilesAreRefused)
+{
+    for (const std::string file : {"", "ncols", "ncols 5\nnrows 5\ncellsize 1\n1 2 3", "ncols 1e9\nnrows 1e9\ncellsize 1\n", "ncols 3\nnrows 3\ncellsize 0\n1 2 3 4 5 6 7 8 9", "nonsense"})
+        EXPECT_THROW((void)imports::fromHeights(bytes(file), {}), std::runtime_error) << file;
+    const std::string whole = dem();
+    unsigned seed = 11;
+    for (std::size_t i = 0; i < 400; ++i)
+    {
+        std::string broken = i % 4 == 0 ? whole.substr(0, whole.size() * i / 400) : whole;
+        for (int k = 0; i % 4 != 0 && k < 3; ++k)
+        {
+            seed = seed * 1103515245U + 12345U;
+            broken[(seed >> 8) % (i % 2 == 0 ? broken.size() : 1200)] = static_cast<char>('0' + (seed >> 20) % 10);
+        }
+        try
+        {
+            EXPECT_TRUE(imports::fromHeights(bytes(broken), {100, false}).model.root().mesh.problems().empty());
+        }
+        catch (const std::runtime_error&)
+        {
+        }
+    }
+}

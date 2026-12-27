@@ -32,4 +32,24 @@ namespace sketch::imports
     /// Cameras, lights, animation, skins and shapes other than polygons are left out.
     /// @param merge pieces of one flat surface become one face
     [[nodiscard]] Imported fromCollada(const Bytes& data, bool merge, const std::function<std::optional<Bytes>(const std::string& name)>& beside);
+
+    /// Heights of the ground in rows and columns, in millimetres.
+    struct Heights
+    {
+        int columns = 0, rows = 0;
+        double stepX = 0, stepY = 0;
+        std::vector<double> up; ///< from west to east, the rows from south to north; not a number where nothing is known
+        [[nodiscard]] std::size_t at(int x, int y) const { return static_cast<std::size_t>(y) * static_cast<std::size_t>(columns) + static_cast<std::size_t>(x); }
+    };
+    struct GroundOptions
+    {
+        std::size_t points = 1000; ///< at most so many of the heights are taken: those that matter most
+        bool fromZero = false;     ///< the lowest place comes to the height of the origin
+        bool colored = false;      ///< painted by height, as on a map
+    };
+    /// A digital elevation model of the USGS (.dem) or an Esri ASCII grid (.asc).
+    [[nodiscard]] Heights heightsOf(const Bytes& data);
+    /// Triangles with soft edges, more of them where the ground goes up and down.
+    [[nodiscard]] Mesh groundOf(const Heights& heights, std::size_t points);
+    [[nodiscard]] Imported fromHeights(const Bytes& data, const GroundOptions& options);
 }
